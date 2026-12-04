@@ -1,0 +1,226 @@
+/**
+ * Step 3 — Verification of the findings, in two stages.
+ *
+ * 1. Deterministic check: does the quoted file exist? is the extract in it?
+ *    If so, the line number is realigned on the extract.
+ * 2. Contradicting agent: it reads the code again and confirms or rejects each
+ *    finding. Findings are grouped by file, all axes together, which also
+ *    lets it spot duplicates.
+ */
+import Anthropic from '@anthropic-ai/sdk';
+import {betaZodTool} from '@anthropic-ai/sdk/helpers/beta/zod';
+import {runAgent} from './agents.ts';
+import {findFile, readLines} from './inventory.ts';
+import {VERIFIER_SYSTEM_PROMPT} from './prompts.ts';
+import {createReadTools} from './tools.ts';
+import {
+    AXIS_LABELS,
+    VerdictSchema,
+    emptyUsage,
+    type Config,
+    type Finding,
+    type Inventory,
+    type Trace
+} from './types.ts';
+
+/** Below this length, an extract is too short to be searched reliably. */
+const MIN_EXTRACT_LENGTH = 4;
+/**
+ * When the extract is longer than the line (the agent copied several lines),
+ * the line must cover at least this share of the extract to count as a match.
+ * Without it, any short line such as `</div>` would validate an invented extract.
+ */
+const MIN_LINE_COVERAGE = 0.5;
+const VERIFICATION_CONCURRENCY = 4;
+const REPOSITORY_GROUP = '(repository)';
+
+const normalizeWhitespace = (text: string): string => text.replace(/\s+/g, ' ').trim();
+
+function isExtractOnLine(extract: string, line: string): boolean {
+    if (line.length < MIN_EXTRACT_LENGTH) {
+        return false;
+    }
+    if (line.includes(extract)) {
+        return true;
+    }
+
+    return extract.includes(line) && line.length >= extract.length * MIN_LINE_COVERAGE;
+}
+
+/** Deterministic check: mutates the findings in place. */
+export function checkExtracts(inventory: Inventory, findings: Finding[]): void {
+    for (const finding of findings) {
+        if (finding.file === null) {
+            continue;
+        }
+        const file = findFile(inventory, finding.file);
+        if (!file) {
+            finding.status = 'rejected';
+            finding.justification = `Rejet automatique : le fichier « ${finding.file} » n'existe pas dans le dépôt.`;
+            continue;
+        }
+        finding.file = file.path;
+        const lines = readLines(inventory, file.path);
+        // Binary file (e.g. an image that is too heavy): there is no extract to check.
+        if (lines === null) {
+            continue;
+        }
+        if (finding.line !== null && (finding.line < 1 || finding.line > lines.length)) {
+            finding.line = null;
+        }
+        const extract = normalizeWhitespace(finding.extract ?? '');
+        if (extract.length < MIN_EXTRACT_LENGTH) {
+            continue;
+        }
+
+        const matchingLines: number[] = [];
+        lines.forEach((line, index) => {
+            if (isExtractOnLine(extract, normalizeWhitespace(line))) {
+                matchingLines.push(index + 1);
+            }
+        });
+        finding.isExtractFound = matchingLines.length > 0;
+        if (matchingLines.length > 0) {
+            const reference = finding.line ?? matchingLines[0]!;
+            finding.line = matchingLines.reduce((closest, candidate) =>
+                Math.abs(candidate - reference) < Math.abs(closest - reference) ? candidate : closest
+            );
+        }
+    }
+}
+
+function describeExtractCheck(finding: Finding): string {
+    if (finding.isExtractFound === null) {
+        return 'not applicable';
+    }
+
+    return finding.isExtractFound ? 'found in file' : 'not found';
+}
+
+async function verifyGroup(
+    client: Anthropic,
+    config: Config,
+    inventory: Inventory,
+    agentName: string,
+    group: Finding[]
+): Promise<Trace> {
+    const list = group.map((finding) => ({
+        id: finding.id,
+        axis: AXIS_LABELS[finding.axis],
+        title: finding.title,
+        severity: finding.severity,
+        file: finding.file,
+        line: finding.line,
+        extract: finding.extract,
+        extract_check: describeExtractCheck(finding),
+        rule: finding.rule,
+        description: finding.description
+    }));
+    const scope = group[0]?.file
+        ? `portant sur le fichier « ${group[0].file} »`
+        : 'portant sur le dépôt dans son ensemble';
+
+    return runAgent(client, config, {
+        agent: agentName,
+        system: VERIFIER_SYSTEM_PROMPT,
+        instruction: `Vérifie les ${group.length} constats suivants ${scope}.\n\n<constats>\n${JSON.stringify(list, null, 2)}\n</constats>`,
+        tools: (journal) => [
+            ...createReadTools(inventory, journal),
+            betaZodTool({
+                name: 'submit_verdict',
+                description:
+                    'Records the verification verdict of a finding. Call it once for each finding of the list.',
+                inputSchema: VerdictSchema,
+                run: async (input) => {
+                    const finding = group.find((candidate) => candidate.id === input.id.trim());
+                    if (!finding) {
+                        const validIds = group.map((candidate) => candidate.id).join(', ');
+
+                        return `Error: no finding "${input.id}" in the list. Valid identifiers: ${validIds}.`;
+                    }
+                    journal({type: 'verdict', verdict: input});
+                    finding.status = input.verdict;
+                    finding.justification = input.justification;
+                    if (input.severity !== finding.severity) {
+                        finding.initialSeverity = finding.severity;
+                        finding.severity = input.severity;
+                    }
+                    const lines = finding.file === null ? null : readLines(inventory, finding.file);
+                    const isLineValid =
+                        lines !== null &&
+                        input.line !== null &&
+                        input.line >= 1 &&
+                        input.line <= lines.length;
+                    if (input.verdict === 'confirmed' && isLineValid) {
+                        finding.line = input.line;
+                    }
+
+                    return `Verdict recorded for ${finding.id}.`;
+                }
+            })
+        ]
+    });
+}
+
+/** Runs tasks with a limited number of simultaneous calls. */
+async function runWithConcurrency<T, R>(
+    items: T[],
+    limit: number,
+    task: (item: T) => Promise<R>
+): Promise<R[]> {
+    const results: R[] = new Array(items.length);
+    let nextIndex = 0;
+    const worker = async () => {
+        while (nextIndex < items.length) {
+            const index = nextIndex++;
+            results[index] = await task(items[index]!);
+        }
+    };
+    await Promise.all(Array.from({length: Math.min(limit, items.length)}, worker));
+
+    return results;
+}
+
+export async function verifyFindings(
+    client: Anthropic,
+    config: Config,
+    inventory: Inventory,
+    findings: Finding[],
+    log: (message: string) => void
+): Promise<Trace[]> {
+    const groups = new Map<string, Finding[]>();
+    for (const finding of findings) {
+        // Already rejected by the deterministic check.
+        if (finding.status === 'rejected') {
+            continue;
+        }
+        const key = finding.file ?? REPOSITORY_GROUP;
+        groups.set(key, [...(groups.get(key) ?? []), finding]);
+    }
+
+    return runWithConcurrency([...groups.entries()], VERIFICATION_CONCURRENCY, async ([key, group]) => {
+        const agentName = `verification-${key.replace(/[^a-zA-Z0-9.-]+/g, '_')}`;
+        try {
+            const trace = await verifyGroup(client, config, inventory, agentName, group);
+            const confirmedCount = group.filter((finding) => finding.status === 'confirmed').length;
+            log(`  ${key}: ${confirmedCount}/${group.length} confirmed`);
+
+            return trace;
+        } catch (error) {
+            // A failed verification does not lose the findings: they stay "unverified".
+            const message = (error as Error).message;
+            log(`  ${key}: verification failed (${message})`);
+
+            return {
+                agent: agentName,
+                model: config.model,
+                system: VERIFIER_SYSTEM_PROMPT,
+                instruction: '',
+                events: [{type: 'error', message}],
+                stopReason: 'error',
+                usage: emptyUsage(),
+                durationMs: 0
+            };
+        }
+    });
+}
