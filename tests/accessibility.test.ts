@@ -1,0 +1,134 @@
+/**
+ * Offline tests of the accessibility pre-scan.
+ */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {after, before, test} from 'node:test';
+import {contrastRatio, formatAccessibilityScan, parseColor, scanAccessibility} from '../src/accessibility.ts';
+import type {RepoFile} from '../src/types.ts';
+
+const FILES: Record<string, string> = {
+    'views/partials/header.ejs': [
+        '<!DOCTYPE html>',
+        '<html>',
+        '<head><title>Shop</title></head>',
+        '<body>',
+        '<header class="top"><nav><a href="/"><i class="fa fa-home"></i></a></nav></header>'
+    ].join('\n'),
+    'views/index.ejs': [
+        '<%- include("partials/header") %>',
+        '<main>',
+        '  <h1>Welcome</h1>',
+        '  <h3>Offers</h3>',
+        '  <label for="q">Search</label>',
+        '  <input id="q" name="q">',
+        '  <input name="city" placeholder="City">',
+        '  <label>Email <input type="email" name="email"></label>',
+        '  <input type="hidden" name="token">',
+        '  <img src="/img/<%= item.photo %>">',
+        '  <img src="/img/deco.png" alt="">',
+        '  <div class="card" onclick="open()">Open</div>',
+        '  <iframe src="https://maps.example.com/embed?key=SECRET123"></iframe>',
+        '</main>',
+        '<%- include("partials/footer") %>'
+    ].join('\n'),
+    'views/partials/footer.ejs': '<footer><p>Footer</p></footer>\n</body>\n</html>',
+    'public/style.css': [
+        ':root { --muted: #aaaaaa; }',
+        'body { background: #ffffff; color: #222; }',
+        '.top { background: #2e7d32; }',
+        '.top nav a { color: #ffffff; }',
+        '.muted { color: var(--muted); }',
+        '.button { color: #fff; background: #8bc34a; }',
+        '.title { color: #767676; font-size: 32px; }',
+        'button:focus { outline: none; }'
+    ].join('\n')
+};
+
+let root: string;
+
+function repoFiles(): RepoFile[] {
+    return Object.entries(FILES).map(([filePath, content]) => ({
+        path: filePath,
+        bytes: Buffer.byteLength(content),
+        isBinary: false,
+        lineCount: content.split('\n').length,
+        isGenerated: false,
+        isGitTracked: true
+    }));
+}
+
+before(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-test-'));
+    for (const [filePath, content] of Object.entries(FILES)) {
+        fs.mkdirSync(path.join(root, path.dirname(filePath)), {recursive: true});
+        fs.writeFileSync(path.join(root, filePath), content);
+    }
+});
+
+after(() => fs.rmSync(root, {recursive: true, force: true}));
+
+test('contrast ratios match the WCAG reference values', () => {
+    const white = parseColor('#fff')!;
+    assert.equal(contrastRatio(parseColor('#000')!, white).toFixed(2), '21.00');
+    assert.equal(contrastRatio(parseColor('#767676')!, white).toFixed(2), '4.54');
+    assert.equal(contrastRatio(parseColor('rgb(119, 119, 119)')!, white).toFixed(2), '4.48');
+    assert.deepEqual(parseColor('white'), [255, 255, 255]);
+    assert.equal(parseColor('rgba(0, 0, 0, 0.5)'), null, 'a translucent color has no fixed contrast');
+    assert.equal(parseColor('transparent'), null);
+});
+
+test('a page is assembled with its EJS includes and its outline is computed', () => {
+    const scan = scanAccessibility(root, repoFiles());
+    assert.equal(scan.pages.length, 1, 'partials are not pages');
+    const [page] = scan.pages;
+    assert.deepEqual(page.files, [
+        'views/index.ejs',
+        'views/partials/header.ejs',
+        'views/partials/footer.ejs'
+    ]);
+    assert.equal(page.lang, null);
+    assert.equal(page.htmlTag, 'views/partials/header.ejs:2');
+    assert.equal(page.title, 'Shop');
+    assert.deepEqual(page.landmarks, ['header', 'nav', 'main', 'footer']);
+    assert.equal(page.h1Count, 1);
+    assert.deepEqual(
+        page.headings.map((heading) => heading.level),
+        [1, 3]
+    );
+    assert.equal(page.hasSkipLink, false);
+});
+
+test('elements without an accessible name are listed with their line', () => {
+    const scan = scanAccessibility(root, repoFiles());
+    const found = scan.facts.map((fact) => `${fact.file}:${fact.line} ${fact.check}`);
+    assert.ok(found.includes('views/index.ejs:7 form field without label'), 'placeholder only');
+    assert.ok(!found.some((fact) => fact.startsWith('views/index.ejs:6 ')), 'label for');
+    assert.ok(!found.some((fact) => fact.startsWith('views/index.ejs:8 ')), 'wrapping label');
+    assert.ok(!found.some((fact) => fact.startsWith('views/index.ejs:9 ')), 'hidden field');
+    assert.ok(found.includes('views/index.ejs:10 img without alt'));
+    assert.ok(!found.some((fact) => fact.startsWith('views/index.ejs:11 ')), 'decorative image with alt=""');
+    assert.ok(found.includes('views/index.ejs:12 clickable non-interactive element'));
+    assert.ok(found.includes('views/index.ejs:13 iframe without title'));
+    assert.ok(found.includes('views/partials/header.ejs:5 a without accessible name'));
+    assert.ok(found.includes('public/style.css:8 focus indicator removed'));
+});
+
+test('contrast uses the rule, ancestor or page background and the large text threshold', () => {
+    const scan = scanAccessibility(root, repoFiles());
+    const bySelector = new Map(scan.contrasts.map((contrast) => [contrast.selector, contrast]));
+    assert.ok(!bySelector.has('.top nav a'), 'white on the green of the ancestor .top passes');
+    assert.equal(bySelector.get('.muted')?.backgroundSource, 'page', 'variable resolved, page background');
+    assert.equal(bySelector.get('.muted')?.ratio, 2.32);
+    assert.equal(bySelector.get('.button')?.backgroundSource, 'rule');
+    assert.ok(!bySelector.has('.title'), '4.54:1 passes, and large text only needs 3:1');
+});
+
+test('the pre-scan text does not quote URL query strings', () => {
+    const text = formatAccessibilityScan(scanAccessibility(root, repoFiles())).join('\n');
+    assert.ok(text.includes('https://maps.example.com/embed?…'));
+    assert.ok(!text.includes('SECRET123'));
+    assert.ok(text.includes('MISSING (views/partials/header.ejs:2)'));
+});

@@ -1,0 +1,851 @@
+/**
+ * Step 1 bis — Accessibility pre-scan (no model call).
+ *
+ * Parses the markup and the style sheets to give the accessibility agent
+ * measured facts to start from, as gitleaks does for the security agent:
+ * - each page assembled with its template includes (EJS), and its outline:
+ *   lang, title, landmarks, headings, skip link;
+ * - elements that miss an accessible name (images, form fields, links,
+ *   buttons, frames) and other markup patterns (clickable div, positive
+ *   tabindex, blocked zoom, duplicated ids);
+ * - text/background contrast ratios computed from the declared CSS colors,
+ *   which a model gets wrong when it computes them itself;
+ * - focus indicators removed in CSS.
+ *
+ * It is a static scan: JavaScript is not run and the page is not rendered.
+ * Every fact must still be checked in the file by the agent.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import type {RepoFile} from './types.ts';
+
+export interface AccessibilityFact {
+    file: string;
+    line: number;
+    check: string;
+    detail: string;
+}
+
+export interface PageOutline {
+    /** The page file and the templates it includes, in order. */
+    files: string[];
+    lang: string | null;
+    /** Location of the <html> tag, or null when the page has none. */
+    htmlTag: string | null;
+    title: string | null;
+    landmarks: string[];
+    h1Count: number;
+    headings: Array<{level: number; location: string}>;
+    hasSkipLink: boolean;
+}
+
+export interface ContrastFact {
+    file: string;
+    line: number;
+    selector: string;
+    color: string;
+    background: string;
+    /** Where the background comes from: the same rule, or assumed from the page. */
+    backgroundSource: 'rule' | 'page' | 'browser default' | `ancestor ${string}`;
+    ratio: number;
+    required: number;
+}
+
+export interface AccessibilityScan {
+    pages: PageOutline[];
+    facts: AccessibilityFact[];
+    contrasts: ContrastFact[];
+    /** Number of color/background pairs computed, failing or not. */
+    checkedContrasts: number;
+}
+
+const MARKUP_FILES = /\.(html?|ejs|hbs|handlebars|njk|twig|php|vue|jsx|tsx|svelte|erb|liquid)$/i;
+const PAGE_FILES = /\.(html?|ejs|hbs|handlebars|njk|twig|php|erb|liquid)$/i;
+const STYLE_FILES = /\.css$/i;
+const MAX_INCLUDE_DEPTH = 6;
+
+// A tag, letting template expressions (<%= %>, {{ }}, JSX { }) contain ">".
+const TAG = /<([a-zA-Z][a-zA-Z0-9-]*)\b((?:<%[\s\S]*?%>|\{\{[\s\S]*?\}\}|\{[^{}]*\}|[^<>])*)>/g;
+const EJS_INCLUDE = /<%[-=_]?\s*include\s*\(?\s*['"]?([^'")\s%]+)['"]?/g;
+const COMMENT = /<!--[\s\S]*?-->/g;
+const TEMPLATE_EXPRESSION = /<%|\{\{|\{[^}]*\}/;
+const INTERACTIVE_ROLES = /^(button|link|checkbox|menuitem|tab|switch|option|radio)$/;
+
+// ---------------------------------------------------------------------------
+// Markup helpers
+// ---------------------------------------------------------------------------
+
+/** Value of an attribute: '' when present without a value, null when absent. */
+export function getAttribute(attributes: string, name: string): string | null {
+    const match = new RegExp(
+        `(?:^|[\\s"'}])${name}(?:\\s*=\\s*(?:"([^"]*)"|'([^']*)'|\\{([^}]*)\\}|([^\\s>]+)))?(?=[\\s/>]|$)`,
+        'i'
+    ).exec(attributes);
+    if (!match) {
+        return null;
+    }
+
+    return match[1] ?? match[2] ?? match[3] ?? match[4] ?? '';
+}
+
+/** A URL quoted in a fact, without its query string: it may carry an API key. */
+function shortenUrl(url: string | null): string {
+    if (url === null) {
+        return '?';
+    }
+    const index = url.search(/[?#]/);
+
+    return index > 0 ? `${url.slice(0, index)}?…` : url;
+}
+
+function blankOut(text: string): string {
+    return text.replace(/[^\n]/g, ' ');
+}
+
+function lineAt(text: string, offset: number): number {
+    let line = 1;
+    for (let index = 0; index < offset; index++) {
+        if (text.charCodeAt(index) === 10) {
+            line++;
+        }
+    }
+
+    return line;
+}
+
+function hasAccessibleNameAttribute(attributes: string): boolean {
+    return ['aria-label', 'aria-labelledby', 'title'].some((name) =>
+        Boolean(getAttribute(attributes, name)?.trim())
+    );
+}
+
+interface Tag {
+    name: string;
+    attributes: string;
+    offset: number;
+    end: number;
+}
+
+function parseTags(text: string): Tag[] {
+    return [...text.matchAll(TAG)].map((match) => ({
+        name: match[1].toLowerCase(),
+        attributes: match[2],
+        offset: match.index,
+        end: match.index + match[0].length
+    }));
+}
+
+// ---------------------------------------------------------------------------
+// Element checks, file by file
+// ---------------------------------------------------------------------------
+
+function scanMarkupFile(file: string, source: string): AccessibilityFact[] {
+    const text = source.replace(COMMENT, blankOut);
+    const facts: AccessibilityFact[] = [];
+    const add = (offset: number, check: string, detail: string) =>
+        facts.push({file, line: lineAt(text, offset), check, detail});
+    const tags = parseTags(text);
+    const labelTargets = new Set(
+        tags
+            .filter((tag) => tag.name === 'label')
+            .flatMap((tag) => [getAttribute(tag.attributes, 'for'), getAttribute(tag.attributes, 'htmlFor')])
+            .filter((value): value is string => Boolean(value))
+    );
+    const ids = new Map<string, number[]>();
+
+    for (const tag of tags) {
+        const {name, attributes, offset} = tag;
+        const role = getAttribute(attributes, 'role');
+        const id = getAttribute(attributes, 'id');
+        if (id && !TEMPLATE_EXPRESSION.test(id)) {
+            ids.set(id, [...(ids.get(id) ?? []), offset]);
+        }
+
+        if (
+            name === 'img' &&
+            getAttribute(attributes, 'alt') === null &&
+            !hasAccessibleNameAttribute(attributes)
+        ) {
+            if (
+                role !== 'presentation' &&
+                role !== 'none' &&
+                getAttribute(attributes, 'aria-hidden') !== 'true'
+            ) {
+                add(
+                    offset,
+                    'img without alt',
+                    `<img src="${shortenUrl(getAttribute(attributes, 'src'))}"> has no alt attribute`
+                );
+            }
+        }
+        if (name === 'input' && (getAttribute(attributes, 'type') ?? '').toLowerCase() === 'image') {
+            if (!getAttribute(attributes, 'alt')?.trim()) {
+                add(offset, 'image button without alt', '<input type="image"> has no text alternative');
+            }
+        }
+        if (name === 'input' || name === 'select' || name === 'textarea') {
+            const type = (getAttribute(attributes, 'type') ?? 'text').toLowerCase();
+            const isLabelable = !['hidden', 'submit', 'button', 'reset', 'image'].includes(type);
+            const before = text.slice(0, offset);
+            const isWrapped = before.lastIndexOf('<label') > before.lastIndexOf('</label');
+            const isLabelled =
+                (id !== null && labelTargets.has(id)) || hasAccessibleNameAttribute(attributes);
+            if (isLabelable && !isWrapped && !isLabelled) {
+                const placeholder = getAttribute(attributes, 'placeholder');
+                add(
+                    offset,
+                    'form field without label',
+                    `<${name}${name === 'input' ? ` type="${type}"` : ''} name="${getAttribute(attributes, 'name') ?? '?'}"> has no <label for>, wrapping label, aria-label or aria-labelledby` +
+                        (placeholder !== null ? ` (only a placeholder: "${placeholder}")` : '')
+                );
+            }
+        }
+        if (name === 'iframe' && !getAttribute(attributes, 'title')?.trim()) {
+            add(
+                offset,
+                'iframe without title',
+                `<iframe src="${shortenUrl(getAttribute(attributes, 'src'))}"> has no title`
+            );
+        }
+        if (
+            getAttribute(attributes, 'onclick') !== null &&
+            !['a', 'button', 'input', 'select', 'summary', 'label', 'option'].includes(name)
+        ) {
+            const isFocusable = getAttribute(attributes, 'tabindex') !== null;
+            if (!role || !INTERACTIVE_ROLES.test(role) || !isFocusable) {
+                add(
+                    offset,
+                    'clickable non-interactive element',
+                    `<${name} onclick> without ${[!role ? 'role' : '', !isFocusable ? 'tabindex' : ''].filter(Boolean).join(' and ') || 'an interactive role'}: not reachable or usable with the keyboard`
+                );
+            }
+        }
+        if (name === 'a' && getAttribute(attributes, 'onclick') !== null) {
+            const href = (getAttribute(attributes, 'href') ?? '').trim();
+            if (href === '' || href === '#' || href.startsWith('javascript:')) {
+                add(
+                    offset,
+                    'link used as a button',
+                    `<a href="${href}" onclick>: an action exposed as a link`
+                );
+            }
+        }
+        const tabindex = Number(getAttribute(attributes, 'tabindex'));
+        if (Number.isFinite(tabindex) && tabindex > 0) {
+            add(offset, 'positive tabindex', `tabindex="${tabindex}" changes the natural focus order`);
+        }
+        if (name === 'meta' && (getAttribute(attributes, 'name') ?? '').toLowerCase() === 'viewport') {
+            const content = (getAttribute(attributes, 'content') ?? '').replace(/\s/g, '').toLowerCase();
+            if (
+                /user-scalable=(no|0)/.test(content) ||
+                /maximum-scale=(1(\.0+)?|0?\.\d+)(,|$)/.test(content)
+            ) {
+                add(
+                    offset,
+                    'zoom blocked',
+                    `viewport content="${getAttribute(attributes, 'content')}" prevents zooming`
+                );
+            }
+        }
+        if ((name === 'video' || name === 'audio') && getAttribute(attributes, 'autoplay') !== null) {
+            add(
+                offset,
+                'media autoplay',
+                `<${name} autoplay>${getAttribute(attributes, 'controls') === null ? ' without controls' : ''}`
+            );
+        }
+        if (
+            name === 'video' &&
+            !/<track\b[^>]*kind\s*=\s*["']?(captions|subtitles)/i.test(
+                text.slice(tag.end, text.indexOf('</video', tag.end))
+            )
+        ) {
+            add(offset, 'video without captions', '<video> has no <track kind="captions">');
+        }
+        if (
+            getAttribute(attributes, 'aria-hidden') === 'true' &&
+            (['a', 'button', 'input', 'select', 'textarea'].includes(name) ||
+                getAttribute(attributes, 'tabindex') !== null)
+        ) {
+            add(
+                offset,
+                'aria-hidden on a focusable element',
+                `<${name} aria-hidden="true"> can still receive focus`
+            );
+        }
+    }
+
+    for (const [id, offsets] of ids) {
+        if (offsets.length > 1) {
+            add(
+                offsets[1],
+                'duplicated id',
+                `id="${id}" is used ${offsets.length} times in this file (lines ${offsets.map((offset) => lineAt(text, offset)).join(', ')})`
+            );
+        }
+    }
+
+    // Links and buttons whose content gives no accessible name (icon only, empty).
+    for (const match of text.matchAll(/<(a|button)\b((?:<%[\s\S]*?%>|[^<>])*)>([\s\S]*?)<\/\1\s*>/gi)) {
+        const [, name, attributes, content] = match;
+        if (hasAccessibleNameAttribute(attributes)) {
+            continue;
+        }
+        const imageAlts = [...content.matchAll(/<img\b[^>]*>/gi)].map(
+            (image) => getAttribute(image[0], 'alt') ?? ''
+        );
+        const svgTitle = /<title>[^<]*\S[^<]*<\/title>/i.test(content);
+        const visibleText = content.replace(/<(?!%)[^>]*>/g, '').trim();
+        if (!visibleText && !imageAlts.some((alt) => alt.trim()) && !svgTitle) {
+            const icon = /<(i|svg|span)\b[^>]*class\s*=\s*["']([^"']*)/i.exec(content);
+            add(
+                match.index,
+                `${name.toLowerCase()} without accessible name`,
+                `<${name.toLowerCase()}> has no text, no image alt and no aria-label` +
+                    (icon ? ` (icon only: ${icon[2]})` : '')
+            );
+        } else if (
+            /^(click here|here|read more|more|cliquez ici|ici|en savoir plus|lire la suite|voir|plus)$/i.test(
+                visibleText
+            )
+        ) {
+            add(
+                match.index,
+                'unclear link text',
+                `<${name.toLowerCase()}> text "${visibleText}" does not make sense out of context`
+            );
+        }
+    }
+
+    return facts;
+}
+
+// ---------------------------------------------------------------------------
+// Page outlines: each page assembled with its includes
+// ---------------------------------------------------------------------------
+
+interface PageEvent {
+    tag: Tag;
+    file: string;
+    line: number;
+    text: string;
+}
+
+function resolveInclude(fromFile: string, target: string, known: Set<string>): string | null {
+    const base = path.posix.join(path.posix.dirname(fromFile), target);
+    const candidates = [base, `${base}.ejs`, `${base}.html`];
+    // EJS also resolves includes against the views directory.
+    const viewsRoot = fromFile.match(/^(.*?\bviews)\//)?.[1];
+    if (viewsRoot) {
+        const fromViews = path.posix.join(viewsRoot, target);
+        candidates.push(fromViews, `${fromViews}.ejs`);
+    }
+
+    return candidates.find((candidate) => known.has(candidate)) ?? null;
+}
+
+function collectEvents(
+    file: string,
+    read: (file: string) => string | null,
+    known: Set<string>,
+    included: string[],
+    depth: number
+): PageEvent[] {
+    const source = read(file);
+    if (source === null || depth > MAX_INCLUDE_DEPTH) {
+        return [];
+    }
+    included.push(file);
+    const text = source.replace(COMMENT, blankOut);
+    const items: Array<{offset: number; events: PageEvent[]}> = parseTags(text).map((tag) => ({
+        offset: tag.offset,
+        events: [{tag, file, line: lineAt(text, tag.offset), text}]
+    }));
+    for (const match of text.matchAll(EJS_INCLUDE)) {
+        const target = resolveInclude(file, match[1], known);
+        if (target && !included.includes(target)) {
+            items.push({
+                offset: match.index,
+                events: collectEvents(target, read, known, included, depth + 1)
+            });
+        }
+    }
+
+    return items.sort((a, b) => a.offset - b.offset).flatMap((item) => item.events);
+}
+
+function buildOutline(
+    page: string,
+    read: (file: string) => string | null,
+    known: Set<string>
+): PageOutline | null {
+    const files: string[] = [];
+    const events = collectEvents(page, read, known, files, 0);
+    const find = (name: string) => events.find((event) => event.tag.name === name);
+    const location = (event: PageEvent) => `${event.file}:${event.line}`;
+    const html = find('html');
+    const titleEvent = find('title');
+    const isPage = Boolean(html || find('body') || find('main') || find('h1'));
+    if (!isPage) {
+        return null;
+    }
+    let title: string | null = null;
+    if (titleEvent) {
+        const end = titleEvent.text.indexOf('</title', titleEvent.tag.end);
+        title = end >= 0 ? titleEvent.text.slice(titleEvent.tag.end, end).trim() : '';
+    }
+    const landmarkNames = ['header', 'nav', 'main', 'footer', 'aside'];
+    const landmarks = landmarkNames.filter((name) => find(name));
+    for (const event of events) {
+        const role = getAttribute(event.tag.attributes, 'role');
+        if (
+            role &&
+            ['banner', 'navigation', 'main', 'contentinfo', 'search'].includes(role) &&
+            !landmarks.includes(`role=${role}`)
+        ) {
+            landmarks.push(`role=${role}`);
+        }
+    }
+    const headings = events
+        .filter((event) => /^h[1-6]$/.test(event.tag.name))
+        .map((event) => ({level: Number(event.tag.name[1]), location: location(event)}));
+    const firstLink = events.find((event) => event.tag.name === 'a');
+    const firstHref = firstLink ? (getAttribute(firstLink.tag.attributes, 'href') ?? '') : '';
+
+    return {
+        files,
+        lang: html ? getAttribute(html.tag.attributes, 'lang') : null,
+        htmlTag: html ? location(html) : null,
+        title,
+        landmarks,
+        h1Count: headings.filter((heading) => heading.level === 1).length,
+        headings,
+        hasSkipLink: firstHref.startsWith('#') && firstHref.length > 1
+    };
+}
+
+// ---------------------------------------------------------------------------
+// CSS: contrast and focus
+// ---------------------------------------------------------------------------
+
+const NAMED_COLORS: Record<string, string> = {
+    black: '#000000',
+    white: '#ffffff',
+    red: '#ff0000',
+    green: '#008000',
+    blue: '#0000ff',
+    yellow: '#ffff00',
+    orange: '#ffa500',
+    gray: '#808080',
+    grey: '#808080',
+    silver: '#c0c0c0',
+    lightgray: '#d3d3d3',
+    lightgrey: '#d3d3d3',
+    darkgray: '#a9a9a9',
+    darkgrey: '#a9a9a9',
+    gainsboro: '#dcdcdc',
+    whitesmoke: '#f5f5f5',
+    navy: '#000080',
+    purple: '#800080',
+    pink: '#ffc0cb',
+    beige: '#f5f5dc',
+    ivory: '#fffff0',
+    lightyellow: '#ffffe0',
+    gold: '#ffd700',
+    khaki: '#f0e68c'
+};
+
+type Rgb = [number, number, number];
+
+/** Parses a solid CSS color. Returns null for transparent, gradients or unknown values. */
+export function parseColor(value: string): Rgb | null {
+    const color = value
+        .trim()
+        .toLowerCase()
+        .replace(/\s*!important$/, '');
+    const named = NAMED_COLORS[color];
+    if (named) {
+        return parseColor(named);
+    }
+    const hex = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(color);
+    if (hex) {
+        let digits = hex[1];
+        if (digits.length <= 4) {
+            digits = [...digits].map((digit) => digit + digit).join('');
+        }
+        if (digits.length === 8 && parseInt(digits.slice(6, 8), 16) < 250) {
+            return null;
+        }
+
+        return [0, 2, 4].map((index) => parseInt(digits.slice(index, index + 2), 16)) as Rgb;
+    }
+    const rgb = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)(?:[\s,/]+([\d.]+%?))?\s*\)$/.exec(color);
+    if (rgb) {
+        const alpha =
+            rgb[4] === undefined ? 1 : rgb[4].endsWith('%') ? parseFloat(rgb[4]) / 100 : parseFloat(rgb[4]);
+
+        return alpha >= 0.98 ? [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])] : null;
+    }
+
+    return null;
+}
+
+function relativeLuminance([red, green, blue]: Rgb): number {
+    const channel = (value: number) => {
+        const ratio = value / 255;
+
+        return ratio <= 0.03928 ? ratio / 12.92 : ((ratio + 0.055) / 1.055) ** 2.4;
+    };
+
+    return 0.2126 * channel(red) + 0.7152 * channel(green) + 0.0722 * channel(blue);
+}
+
+/** WCAG contrast ratio between two colors, from 1 to 21. */
+export function contrastRatio(first: Rgb, second: Rgb): number {
+    const [lighter, darker] = [relativeLuminance(first), relativeLuminance(second)].sort((a, b) => b - a);
+
+    return (lighter + 0.05) / (darker + 0.05);
+}
+
+function toHex(color: Rgb): string {
+    return `#${color.map((channel) => channel.toString(16).padStart(2, '0')).join('')}`;
+}
+
+interface CssRule {
+    selector: string;
+    declarations: Map<string, {value: string; offset: number}>;
+}
+
+function parseCss(source: string): {rules: CssRule[]; text: string} {
+    const text = source.replace(/\/\*[\s\S]*?\*\//g, blankOut);
+    const rules: CssRule[] = [];
+    for (const match of text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        const declarations = new Map<string, {value: string; offset: number}>();
+        const bodyOffset = match.index + match[0].indexOf('{') + 1;
+        for (const declaration of match[2].matchAll(/([\w-]+)\s*:\s*([^;]+)/g)) {
+            declarations.set(declaration[1].toLowerCase(), {
+                value: declaration[2].trim(),
+                offset: bodyOffset + declaration.index
+            });
+        }
+        rules.push({selector: match[1].trim().replace(/\s+/g, ' '), declarations});
+    }
+
+    return {rules, text};
+}
+
+function resolveVariables(value: string, variables: Map<string, string>, depth = 0): string {
+    if (depth > 5) {
+        return value;
+    }
+
+    return value.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*([^)]+))?\)/g, (_, name: string, fallback?: string) =>
+        resolveVariables(variables.get(name) ?? fallback ?? '', variables, depth + 1)
+    );
+}
+
+/** First solid color found in a background / background-color value. */
+function backgroundColor(value: string): Rgb | null {
+    // Text over a gradient has no single background color: no reliable pair.
+    if (/gradient/i.test(value)) {
+        return null;
+    }
+    const tokens =
+        value.replace(/url\([^)]*\)/g, '').match(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|\b[a-z]+\b/gi) ?? [];
+
+    return tokens.map(parseColor).find((color): color is Rgb => color !== null) ?? null;
+}
+
+function isLargeText(declarations: CssRule['declarations']): boolean {
+    const size = declarations.get('font-size')?.value ?? '';
+    const match = /^([\d.]+)(px|rem|em|pt)$/.exec(size);
+    if (!match) {
+        return false;
+    }
+    const pixels = parseFloat(match[1]) * (match[2] === 'px' ? 1 : match[2] === 'pt' ? 4 / 3 : 16);
+    const weight = declarations.get('font-weight')?.value ?? '';
+    const isBold = weight === 'bold' || weight === 'bolder' || Number(weight) >= 700;
+
+    return pixels >= 24 || (isBold && pixels >= 18.66);
+}
+
+const PAGE_SELECTOR = /(^|,)\s*(html|body|:root)\s*(,|$)/;
+
+function scanCss(files: Array<{file: string; source: string}>): {
+    contrasts: ContrastFact[];
+    facts: AccessibilityFact[];
+    checked: number;
+} {
+    const parsed = files.map(({file, source}) => ({file, ...parseCss(source)}));
+    const variables = new Map<string, string>();
+    for (const {rules} of parsed) {
+        for (const rule of rules) {
+            for (const [name, {value}] of rule.declarations) {
+                if (name.startsWith('--')) {
+                    variables.set(name, value);
+                }
+            }
+        }
+    }
+    let pageBackground: Rgb | null = null;
+    for (const {rules} of parsed) {
+        for (const rule of rules.filter((candidate) => PAGE_SELECTOR.test(candidate.selector))) {
+            const declaration =
+                rule.declarations.get('background-color') ?? rule.declarations.get('background');
+            const color = declaration
+                ? backgroundColor(resolveVariables(declaration.value, variables))
+                : null;
+            pageBackground = color ?? pageBackground;
+        }
+    }
+
+    // Background of every selector (null when it is a gradient or an image), to find the background of an
+    // ancestor: for ".header nav a" without a background, ".header nav" then ".header" are looked up.
+    const backgrounds = new Map<string, Rgb | null>();
+    for (const {rules} of parsed) {
+        for (const rule of rules) {
+            const declaration =
+                rule.declarations.get('background-color') ?? rule.declarations.get('background');
+            if (declaration) {
+                for (const selector of rule.selector.split(',')) {
+                    backgrounds.set(
+                        selector.trim(),
+                        backgroundColor(resolveVariables(declaration.value, variables))
+                    );
+                }
+            }
+        }
+    }
+    const ancestorBackground = (selector: string): {selector: string; color: Rgb | null} | null => {
+        const compounds = selector
+            .split(',')[0]
+            .trim()
+            .split(/\s*>\s*|\s+/);
+        for (let length = compounds.length - 1; length >= 1; length--) {
+            for (const candidate of [compounds.slice(0, length).join(' '), compounds[length - 1]]) {
+                if (backgrounds.has(candidate) && !PAGE_SELECTOR.test(candidate)) {
+                    return {selector: candidate, color: backgrounds.get(candidate)!};
+                }
+            }
+        }
+
+        return null;
+    };
+
+    const contrasts: ContrastFact[] = [];
+    const facts: AccessibilityFact[] = [];
+    let checked = 0;
+    for (const {file, rules, text} of parsed) {
+        for (const rule of rules) {
+            const colorDeclaration = rule.declarations.get('color');
+            const backgroundDeclaration =
+                rule.declarations.get('background-color') ?? rule.declarations.get('background');
+            const color = colorDeclaration
+                ? parseColor(resolveVariables(colorDeclaration.value, variables))
+                : null;
+            if (color && !rule.selector.startsWith('@')) {
+                const ownBackground = backgroundDeclaration
+                    ? backgroundColor(resolveVariables(backgroundDeclaration.value, variables))
+                    : null;
+                const isPageRule = PAGE_SELECTOR.test(rule.selector);
+                const ancestor =
+                    ownBackground || backgroundDeclaration ? null : ancestorBackground(rule.selector);
+                // A background declared but not readable (gradient, image): no reliable pair.
+                const hasUnreadableBackground =
+                    (Boolean(backgroundDeclaration) && !ownBackground) ||
+                    (ancestor !== null && !ancestor.color);
+                const background = ownBackground ??
+                    ancestor?.color ??
+                    (isPageRule ? null : pageBackground) ?? [255, 255, 255];
+                const source: ContrastFact['backgroundSource'] = ownBackground
+                    ? 'rule'
+                    : ancestor
+                      ? `ancestor ${ancestor.selector}`
+                      : pageBackground && !isPageRule
+                        ? 'page'
+                        : 'browser default';
+                if (!hasUnreadableBackground) {
+                    checked++;
+                    const ratio = contrastRatio(color, background as Rgb);
+                    const required = isLargeText(rule.declarations) ? 3 : 4.5;
+                    if (ratio < required) {
+                        contrasts.push({
+                            file,
+                            line: lineAt(text, colorDeclaration!.offset),
+                            selector: rule.selector,
+                            color: toHex(color),
+                            background: toHex(background as Rgb),
+                            backgroundSource: source,
+                            ratio: Math.round(ratio * 100) / 100,
+                            required
+                        });
+                    }
+                }
+            }
+            for (const property of ['outline', 'outline-style', 'outline-width']) {
+                const declaration = rule.declarations.get(property);
+                if (declaration && /^(none|0(px)?)(\s*!important)?$/.test(declaration.value)) {
+                    const hasReplacement = [
+                        'box-shadow',
+                        'border',
+                        'border-color',
+                        'text-decoration',
+                        'background',
+                        'background-color'
+                    ].some((name) => rule.declarations.has(name));
+                    facts.push({
+                        file,
+                        line: lineAt(text, declaration.offset),
+                        check: 'focus indicator removed',
+                        detail: `"${rule.selector}" sets ${property}: ${declaration.value}${hasReplacement ? ' (the same rule declares another style: check it is a visible replacement)' : ' with no replacement style in the same rule'}`
+                    });
+                }
+            }
+        }
+    }
+
+    return {contrasts, facts, checked};
+}
+
+// ---------------------------------------------------------------------------
+// Entry point and text rendering
+// ---------------------------------------------------------------------------
+
+export function scanAccessibility(root: string, files: RepoFile[]): AccessibilityScan {
+    const candidates = files.filter((file) => !file.isBinary && !file.isGenerated && file.lineCount !== null);
+    const known = new Set(candidates.map((file) => file.path));
+    const cache = new Map<string, string>();
+    const read = (file: string): string | null => {
+        if (!known.has(file)) {
+            return null;
+        }
+        if (!cache.has(file)) {
+            cache.set(file, fs.readFileSync(path.join(root, file), 'utf8'));
+        }
+
+        return cache.get(file)!;
+    };
+
+    const markup = candidates.filter((file) => MARKUP_FILES.test(file.path));
+    const facts = markup.flatMap((file) => scanMarkupFile(file.path, read(file.path)!));
+
+    // A page is a page-like template that no other template includes.
+    const includedFiles = new Set<string>();
+    for (const file of markup) {
+        for (const match of read(file.path)!.matchAll(EJS_INCLUDE)) {
+            const target = resolveInclude(file.path, match[1], known);
+            if (target) {
+                includedFiles.add(target);
+            }
+        }
+    }
+    const pages = markup
+        .filter((file) => PAGE_FILES.test(file.path) && !includedFiles.has(file.path))
+        .map((file) => buildOutline(file.path, read, known))
+        .filter((outline): outline is PageOutline => outline !== null);
+
+    // Style sheets and <style> blocks of the markup (kept at their position to preserve line numbers).
+    const styles = candidates
+        .filter((file) => STYLE_FILES.test(file.path))
+        .map((file) => ({file: file.path, source: read(file.path)!}));
+    for (const file of markup) {
+        const source = read(file.path)!;
+        const blocks = [...source.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)];
+        if (blocks.length > 0) {
+            let masked = blankOut(source);
+            for (const block of blocks) {
+                const start = block.index + block[0].indexOf('>') + 1;
+                masked = masked.slice(0, start) + block[1] + masked.slice(start + block[1].length);
+            }
+            styles.push({file: file.path, source: masked});
+        }
+    }
+    const css = scanCss(styles);
+
+    return {
+        pages,
+        facts: [...facts, ...css.facts].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
+        contrasts: css.contrasts,
+        checkedContrasts: css.checked
+    };
+}
+
+function formatOutline(page: PageOutline): string[] {
+    const [main, ...includes] = page.files;
+    const headingSkips: string[] = [];
+    for (let index = 1; index < page.headings.length; index++) {
+        const previous = page.headings[index - 1];
+        const current = page.headings[index];
+        if (current.level > previous.level + 1) {
+            headingSkips.push(`h${previous.level} → h${current.level} at ${current.location}`);
+        }
+    }
+    const sequence = page.headings.map((heading) => `h${heading.level}`).join(' → ') || 'none';
+    const lines = [
+        `- ${main}${includes.length > 0 ? ` (assembled with ${includes.join(', ')})` : ''}`,
+        `  - <html lang>: ${page.htmlTag === null ? 'no <html> tag found' : page.lang ? `"${page.lang}" (${page.htmlTag})` : `MISSING (${page.htmlTag})`}`,
+        `  - <title>: ${page.title === null ? 'MISSING' : page.title === '' ? 'EMPTY' : `"${page.title}"`}`,
+        `  - landmarks: ${page.landmarks.join(', ') || 'none'}${page.landmarks.includes('main') || page.landmarks.includes('role=main') ? '' : ' (no <main>)'}`,
+        `  - headings: ${sequence}; ${page.h1Count} h1${headingSkips.length > 0 ? `; skipped levels: ${headingSkips.join('; ')}` : ''}`,
+        `  - skip link as first link: ${page.hasSkipLink ? 'yes' : 'no'}`
+    ];
+
+    return lines;
+}
+
+/** Text of the pre-scan, as appended to the inventory. */
+export function formatAccessibilityScan(scan: AccessibilityScan): string[] {
+    const lines = [
+        'Static pre-scan computed by code, for the accessibility agent. These are starting points: check each one in the file before reporting it, and look for what a static scan cannot see. Headings inside a template loop are counted once.'
+    ];
+    lines.push('', '### Pages (templates assembled with their includes)');
+    if (scan.pages.length === 0) {
+        lines.push('No HTML page or page template found.');
+    }
+    for (const page of scan.pages) {
+        lines.push(...formatOutline(page));
+    }
+
+    lines.push('', '### Elements and focus');
+    if (scan.facts.length === 0) {
+        lines.push('Nothing detected.');
+    }
+    for (const fact of scan.facts) {
+        lines.push(`- ${fact.file}:${fact.line} — ${fact.check} — ${fact.detail}`);
+    }
+
+    lines.push(
+        '',
+        `### Contrast (WCAG 1.4.3, computed from the declared CSS colors: ${scan.checkedContrasts} text/background pair(s) checked)`
+    );
+    const isKnown = (contrast: ContrastFact) =>
+        contrast.backgroundSource === 'rule' || contrast.backgroundSource.startsWith('ancestor ');
+    const known = scan.contrasts.filter(isKnown);
+    const assumed = scan.contrasts.filter((contrast) => !isKnown(contrast));
+    const formatContrast = (contrast: ContrastFact) => {
+        const source =
+            contrast.backgroundSource === 'rule'
+                ? 'background of the same rule'
+                : contrast.backgroundSource.startsWith('ancestor ')
+                  ? `background of the ancestor rule "${contrast.backgroundSource.slice('ancestor '.length)}"`
+                  : contrast.backgroundSource === 'page'
+                    ? 'page background'
+                    : 'no background declared, browser white';
+
+        return `- ${contrast.file}:${contrast.line} — "${contrast.selector}" — text ${contrast.color} on ${contrast.background} (${source}) — ${contrast.ratio.toFixed(2)}:1, required ${contrast.required}:1`;
+    };
+    if (scan.contrasts.length === 0) {
+        lines.push('No pair below the required ratio.');
+    }
+    if (known.length > 0) {
+        lines.push('Failing, background declared in the CSS (reliable):', ...known.map(formatContrast));
+    }
+    if (assumed.length > 0) {
+        lines.push(
+            'Failing if the background is the assumed one: the element has no background of its own, so find in the markup the element it sits on (parent with a background color or an image) before reporting:',
+            ...assumed.map(formatContrast)
+        );
+    }
+
+    return lines;
+}

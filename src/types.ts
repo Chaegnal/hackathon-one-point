@@ -1,5 +1,6 @@
 import type {BetaRunnableTool} from '@anthropic-ai/sdk/lib/tools/BetaRunnableTool';
 import {z} from 'zod';
+import type {AccessibilityScan} from './accessibility.ts';
 
 export const AXES = ['accessibility', 'security', 'green-it'] as const;
 export type Axis = (typeof AXES)[number];
@@ -156,6 +157,7 @@ export interface Inventory {
     manifests: PackageManifest[];
     gitleaks: ToolResult<SecretLeak>;
     npmAudit: ToolResult<Vulnerability>;
+    accessibility: AccessibilityScan;
 }
 
 export interface Usage {
