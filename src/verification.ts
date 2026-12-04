@@ -146,13 +146,17 @@ export function describeNpmAuditFacts(inventory: Inventory, file: string | null)
     if (!npmAudit.isAvailable || (file !== null && path.posix.basename(file) !== 'package.json')) {
         return '';
     }
+    // A manifest that was not audited (failure, timeout) must not be presented as clean: say nothing about it.
+    if (file !== null && !npmAudit.auditedManifests.includes(file)) {
+        return '';
+    }
     const results =
         file === null
             ? npmAudit.results
             : npmAudit.results.filter((vulnerability) => vulnerability.manifest === file);
     const facts = formatNpmAuditSection({...npmAudit, results}).join('\n');
 
-    return `\n\nnpm audit results, computed by code on the resolved dependency tree. When the repository commits no lockfile, the audit ran on one generated with the latest versions the package.json allows, which is what a fresh install gets. These results are facts: an advisory listed here does affect the installed version. Do not reject a dependency finding because the advisory cannot be checked offline or because a fresh install would resolve patched versions. A finding that claims a known vulnerability for a package absent from these results is not backed by npm audit. Judge every other kind of finding as usual.\n<npm_audit>\n${facts}\n</npm_audit>`;
+    return `\n\nnpm audit results, computed by code on the resolved dependency tree. When the repository commits no lockfile, the audit ran on one generated with the latest versions the package.json allows, which is what a fresh install gets. These results are facts: an advisory listed here does affect the installed version. Do not reject a dependency finding because the advisory cannot be checked offline or because a fresh install would resolve patched versions. A finding that claims a known vulnerability for an npm package absent from these results is not backed by npm audit. Judge every other kind of finding as usual.\n<npm_audit>\n${facts}\n</npm_audit>`;
 }
 
 function describeExtractCheck(finding: Finding): string {

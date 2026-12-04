@@ -160,6 +160,11 @@ export interface ToolResult<T> {
     results: T[];
 }
 
+export interface NpmAuditResult extends ToolResult<Vulnerability> {
+    /** The package.json files npm audit ran on: a manifest missing here was not audited (failure or skipped). */
+    auditedManifests: string[];
+}
+
 export interface SecretLeak {
     file: string;
     line: number;
@@ -200,7 +205,7 @@ export interface Inventory {
     files: RepoFile[];
     manifests: PackageManifest[];
     gitleaks: ToolResult<SecretLeak>;
-    npmAudit: ToolResult<Vulnerability>;
+    npmAudit: NpmAuditResult;
     accessibility: AccessibilityScan;
 }
 

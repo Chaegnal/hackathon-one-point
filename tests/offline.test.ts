@@ -517,6 +517,23 @@ test('a vulnerable transitive package is traced to the declared dependency that 
     assert.deepEqual(dependents.get('qs'), ['express']);
     // A declared dependency is not its own dependent.
     assert.equal(dependents.has('express'), false);
+    // Peer dependencies are installed by npm 7+, a workspace is a link to the folder holding its dependencies.
+    const peerAndWorkspace = findDirectDependents(
+        {
+            packages: {
+                '': {dependencies: {host: '1.0.0', ws: '1.0.0'}},
+                'node_modules/host': {peerDependencies: {tar: '^6.0.0'}},
+                'node_modules/tar': {},
+                'node_modules/ws': {resolved: 'packages/ws', link: true},
+                'packages/ws': {dependencies: {qs: '6.13.0'}},
+                'node_modules/qs': {}
+            }
+        },
+        ['host', 'ws'],
+        new Set(['tar', 'qs'])
+    );
+    assert.deepEqual(peerAndWorkspace.get('tar'), ['host']);
+    assert.deepEqual(peerAndWorkspace.get('qs'), ['ws']);
     // A version 1 lockfile has no packages map: nothing is traced, nothing breaks.
     assert.equal(findDirectDependents({dependencies: {}}, ['bcrypt'], new Set(['tar'])).size, 0);
 });
@@ -538,7 +555,7 @@ test('the npm audit section names the declared dependency behind each transitive
         lines,
         /^- bcrypt \(not flagged by npm audit itself\): @mapbox\/node-pre-gyp \(high\), tar \(critical\) \[package\.json\]$/m
     );
-    assert.match(lines, /^- declared dependency not found in the lockfile: orphan \(low\)/m);
+    assert.match(lines, /^- declared dependency not identified: orphan \(low\)/m);
 });
 
 test('the verifier receives the npm audit results of a package.json, and only there', () => {
@@ -547,6 +564,7 @@ test('the verifier receives the npm audit results of a package.json, and only th
         npmAudit: {
             isAvailable: true,
             note: null,
+            auditedManifests: ['package.json'],
             results: [
                 makeVulnerability({packageName: 'express', severity: 'high', isDirect: true}),
                 makeVulnerability({packageName: 'koa', isDirect: true, manifest: 'api/package.json'})
@@ -559,5 +577,7 @@ test('the verifier receives the npm audit results of a package.json, and only th
     assert.match(facts, /Do not reject a dependency finding because the advisory cannot be checked offline/);
     assert.match(describeNpmAuditFacts(audited, null), /koa/);
     assert.equal(describeNpmAuditFacts(audited, 'index.html'), '');
+    // A manifest that was not audited is not presented as clean.
+    assert.equal(describeNpmAuditFacts(audited, 'api/package.json'), '');
     assert.equal(describeNpmAuditFacts(inventory, 'package.json'), '');
 });

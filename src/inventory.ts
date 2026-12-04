@@ -11,7 +11,15 @@ import os from 'node:os';
 import path from 'node:path';
 import {formatAccessibilityScan, scanAccessibility} from './accessibility.ts';
 import {collectSecretValues, registerKnownSecrets} from './secrets.ts';
-import type {Inventory, PackageManifest, RepoFile, SecretLeak, ToolResult, Vulnerability} from './types.ts';
+import type {
+    Inventory,
+    NpmAuditResult,
+    PackageManifest,
+    RepoFile,
+    SecretLeak,
+    ToolResult,
+    Vulnerability
+} from './types.ts';
 
 const MAX_SECRET_SCAN_BYTES = 2 * 1024 * 1024;
 const IGNORED_DIRECTORIES = new Set(['.git', 'node_modules']);
@@ -231,9 +239,16 @@ function describeAdvisoryFix(fixAvailable: unknown): string {
     return `fix: ${fix.name}@${fix.version}${fix.isSemVerMajor ? ' (major version bump)' : ''}`;
 }
 
+/**
+ * An entry of the `packages` map of an npm lockfile (version 2 or 3), keyed by its install location. A
+ * workspace is a `link` entry whose `resolved` is the key of the entry that holds its dependencies.
+ */
 interface LockfilePackage {
     dependencies?: Record<string, string>;
     optionalDependencies?: Record<string, string>;
+    peerDependencies?: Record<string, string>;
+    link?: boolean;
+    resolved?: string;
 }
 
 /**
@@ -259,6 +274,7 @@ function resolveLockfilePath(
     }
 }
 
+/** The package name of a lockfile install location: `node_modules/a/node_modules/@b/c` → `@b/c`. */
 const packageNameOf = (lockfilePath: string): string =>
     lockfilePath.slice(lockfilePath.lastIndexOf('node_modules/') + 'node_modules/'.length);
 
@@ -286,9 +302,20 @@ export function findDirectDependents(
             if (current !== start && targetNames.has(name) && !dependents.get(name)?.includes(direct)) {
                 dependents.set(name, [...(dependents.get(name) ?? []), direct]);
             }
-            const entry = packages[current] ?? {};
-            for (const dependency of Object.keys({...entry.dependencies, ...entry.optionalDependencies})) {
-                const next = resolveLockfilePath(packages, current, dependency);
+            // A workspace is installed as a link: its dependencies are under the folder it points to, and
+            // Node looks them up from there.
+            const linked = packages[current];
+            const location =
+                linked?.link && linked.resolved && linked.resolved in packages ? linked.resolved : current;
+            const entry = packages[location] ?? {};
+            // npm 7+ installs peer dependencies, so they are part of the tree.
+            const dependencyNames = Object.keys({
+                ...entry.dependencies,
+                ...entry.optionalDependencies,
+                ...entry.peerDependencies
+            });
+            for (const dependency of dependencyNames) {
+                const next = resolveLockfilePath(packages, location, dependency);
                 if (next && !seen.has(next)) {
                     seen.add(next);
                     queue.push(next);
@@ -305,10 +332,10 @@ export function findDirectDependents(
  * never executes a script of the audited repository (--ignore-scripts,
  * --package-lock-only: nothing is installed).
  */
-function runNpmAudit(root: string, manifests: PackageManifest[]): ToolResult<Vulnerability> {
+function runNpmAudit(root: string, manifests: PackageManifest[]): NpmAuditResult {
     const results: Vulnerability[] = [];
     const failures: string[] = [];
-    let auditedManifests = 0;
+    const auditedManifests: string[] = [];
     for (const manifest of manifests) {
         const dependencyCount =
             Object.keys(manifest.dependencies).length + Object.keys(manifest.devDependencies).length;
@@ -353,10 +380,16 @@ function runNpmAudit(root: string, manifests: PackageManifest[]): ToolResult<Vul
                 }
             }
             const report = JSON.parse(output) as {vulnerabilities?: Record<string, any>};
-            // The lockfile npm audit ran on: the committed one, or the one generated above.
-            const lockfile = JSON.parse(
-                fs.readFileSync(path.join(temporaryDirectory, 'package-lock.json'), 'utf8')
-            ) as unknown;
+            // The lockfile npm audit ran on: the committed one, or the one generated above. Only `pulledBy`
+            // depends on it, so the npm audit results are kept when it cannot be read.
+            let lockfile: unknown = null;
+            try {
+                lockfile = JSON.parse(
+                    fs.readFileSync(path.join(temporaryDirectory, 'package-lock.json'), 'utf8')
+                ) as unknown;
+            } catch {
+                lockfile = null;
+            }
             const dependents = findDirectDependents(
                 lockfile,
                 [...Object.keys(manifest.dependencies), ...Object.keys(manifest.devDependencies)],
@@ -379,7 +412,7 @@ function runNpmAudit(root: string, manifests: PackageManifest[]): ToolResult<Vul
                     pulledBy: advisory.isDirect ? [] : (dependents.get(packageName) ?? [])
                 });
             }
-            auditedManifests++;
+            auditedManifests.push(manifest.path);
         } catch (error) {
             failures.push(`${manifest.path}: ${(error as Error).message.split('\n')[0]}`);
         } finally {
@@ -389,11 +422,11 @@ function runNpmAudit(root: string, manifests: PackageManifest[]): ToolResult<Vul
     let note: string | null = null;
     if (failures.length > 0) {
         note = `npm audit failed for ${failures.join('; ')}`;
-    } else if (auditedManifests === 0) {
+    } else if (auditedManifests.length === 0) {
         note = 'no package.json with dependencies: npm audit not applicable';
     }
 
-    return {isAvailable: auditedManifests > 0, note, results};
+    return {isAvailable: auditedManifests.length > 0, note, results, auditedManifests};
 }
 
 /**
@@ -469,7 +502,12 @@ export function buildInventory(root: string, options: {isNpmAuditEnabled: boolea
         gitleaks: runGitleaks(root),
         npmAudit: options.isNpmAuditEnabled
             ? runNpmAudit(root, manifests)
-            : {isAvailable: false, note: 'npm audit disabled (--no-npm-audit)', results: []},
+            : {
+                  isAvailable: false,
+                  note: 'npm audit disabled (--no-npm-audit)',
+                  results: [],
+                  auditedManifests: []
+              },
         accessibility: scanAccessibility(root, files)
     };
 }
@@ -605,7 +643,7 @@ function formatTransitiveVulnerabilities(direct: Vulnerability[], transitive: Vu
         direct.map((vulnerability) => `${vulnerability.manifest}\u0000${vulnerability.packageName}`)
     );
     for (const {manifest, parent, packages} of groups.values()) {
-        let label = 'declared dependency not found in the lockfile';
+        let label = 'declared dependency not identified';
         if (parent !== null) {
             label = flaggedDirect.has(`${manifest}\u0000${parent}`)
                 ? parent
