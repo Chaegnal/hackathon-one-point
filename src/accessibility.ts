@@ -62,6 +62,14 @@ export interface AccessibilityScan {
 const MARKUP_FILES = /\.(html?|ejs|hbs|handlebars|njk|twig|php|vue|jsx|tsx|svelte|erb|liquid)$/i;
 const PAGE_FILES = /\.(html?|ejs|hbs|handlebars|njk|twig|php|erb|liquid)$/i;
 const STYLE_FILES = /\.css$/i;
+const SCRIPT_FILES = /\.(js|mjs|cjs|ts|jsx|tsx|vue|svelte)$/i;
+const LIVE_ROLES = /^(status|alert|log|timer|marquee|progressbar)$/;
+// A script that writes into an element found by its id: getElementById / querySelector('#id') / jQuery('#id').
+const DYNAMIC_WRITES = [
+    /getElementById\(\s*['"]([\w-]+)['"]\s*\)\s*\.\s*(textContent|innerHTML|innerText|outerHTML)\s*\+?=/g,
+    /querySelector\(\s*['"]#([\w-]+)['"]\s*\)\s*\.\s*(textContent|innerHTML|innerText|outerHTML)\s*\+?=/g,
+    /\$\(\s*['"]#([\w-]+)['"]\s*\)\s*\.\s*(text|html|append|prepend)\s*\(\s*(?!\))/g
+];
 const MAX_INCLUDE_DEPTH = 6;
 
 // A tag, letting template expressions (<%= %>, {{ }}, JSX { }) contain ">".
@@ -708,6 +716,93 @@ function scanCss(files: Array<{file: string; source: string}>): {
 }
 
 // ---------------------------------------------------------------------------
+// Dynamic content and motion
+// ---------------------------------------------------------------------------
+
+/**
+ * Elements whose content a script replaces, without aria-live or a live role: a screen reader is not told
+ * that the content changed (search results, form messages, live scores, carousels).
+ */
+function scanDynamicContent(
+    markup: Array<{file: string; source: string}>,
+    scripts: Array<{file: string; source: string}>
+): AccessibilityFact[] {
+    const writes = new Map<string, string[]>();
+    for (const {file, source} of scripts) {
+        for (const pattern of DYNAMIC_WRITES) {
+            for (const match of source.matchAll(pattern)) {
+                const location = `${file}:${lineAt(source, match.index)}`;
+                writes.set(match[1], [...(writes.get(match[1]) ?? []), location]);
+            }
+        }
+    }
+    const facts: AccessibilityFact[] = [];
+    for (const {file, source} of markup) {
+        const text = source.replace(COMMENT, blankOut);
+        for (const tag of parseTags(text)) {
+            const id = getAttribute(tag.attributes, 'id');
+            const locations = id ? writes.get(id) : undefined;
+            if (!id || !locations) {
+                continue;
+            }
+            const live = getAttribute(tag.attributes, 'aria-live');
+            const role = getAttribute(tag.attributes, 'role') ?? '';
+            if ((live === null || live === 'off') && !LIVE_ROLES.test(role)) {
+                facts.push({
+                    file,
+                    line: lineAt(text, tag.offset),
+                    check: 'dynamic content not announced',
+                    detail: `<${tag.name} id="${id}"> has its content replaced by a script (${locations.join(', ')}) but has no aria-live or live role: screen reader users are not told it changed`
+                });
+            }
+        }
+    }
+
+    return facts;
+}
+
+/** Motion (CSS transitions and animations, style changes on scroll) with no prefers-reduced-motion anywhere. */
+function scanMotion(
+    styles: Array<{file: string; source: string}>,
+    scripts: Array<{file: string; source: string}>
+): AccessibilityFact[] {
+    const all = [...styles, ...scripts];
+    if (all.some(({source}) => /prefers-reduced-motion/.test(source))) {
+        return [];
+    }
+    const facts: AccessibilityFact[] = [];
+    const cssMotion = styles.flatMap(({file, source}) =>
+        [...source.matchAll(/(?:^|[;{\s])(transition|animation)\s*:/g)].map(
+            (match) => `${file}:${lineAt(source, match.index + match[0].indexOf(match[1]))}`
+        )
+    );
+    if (cssMotion.length > 0) {
+        const [first] = cssMotion;
+        facts.push({
+            file: first.slice(0, first.lastIndexOf(':')),
+            line: Number(first.slice(first.lastIndexOf(':') + 1)),
+            check: 'motion without prefers-reduced-motion',
+            detail: `${cssMotion.length} CSS transition/animation declaration(s) (${cssMotion.slice(0, 5).join(', ')}) and no @media (prefers-reduced-motion) in the project`
+        });
+    }
+    for (const {file, source} of scripts) {
+        for (const match of source.matchAll(/addEventListener\(\s*['"]scroll['"]/g)) {
+            const body = source.slice(match.index, match.index + 600);
+            if (/\.style\.|classList|animate\(/.test(body)) {
+                facts.push({
+                    file,
+                    line: lineAt(source, match.index),
+                    check: 'motion without prefers-reduced-motion',
+                    detail: 'a scroll listener changes styles (animation on scroll) and no prefers-reduced-motion check exists in the project'
+                });
+            }
+        }
+    }
+
+    return facts;
+}
+
+// ---------------------------------------------------------------------------
 // Entry point and text rendering
 // ---------------------------------------------------------------------------
 
@@ -761,10 +856,25 @@ export function scanAccessibility(root: string, files: RepoFile[]): Accessibilit
         }
     }
     const css = scanCss(styles);
+    const markupSources = markup.map((file) => ({file: file.path, source: read(file.path)!}));
+    // External scripts and inline <script> blocks (kept at their position to preserve line numbers).
+    const scripts = candidates
+        .filter((file) => SCRIPT_FILES.test(file.path))
+        .map((file) => ({file: file.path, source: read(file.path)!}));
+    for (const {file, source} of markupSources) {
+        if (/<script\b[^>]*>[^<]/i.test(source)) {
+            scripts.push({file, source});
+        }
+    }
 
     return {
         pages,
-        facts: [...facts, ...css.facts].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
+        facts: [
+            ...facts,
+            ...css.facts,
+            ...scanDynamicContent(markupSources, scripts),
+            ...scanMotion(styles, scripts)
+        ].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
         contrasts: css.contrasts,
         checkedContrasts: css.checked
     };
