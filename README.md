@@ -13,8 +13,9 @@ gate, a grade per axis, the findings next to their code, and what changed betwee
 Built for the Epitech × onepoint hackathon of December 4, 2026.
 
 **On this page:** [Quick start](#quick-start) · [Usage](#usage) · [Audit Studio](#audit-studio-local-dashboard) ·
-[Reports](#reports) · [How it works](#how-it-works) · [Design choices](#design-choices) · [Limits](#limits) ·
-[What leaves the machine](#what-leaves-the-machine) · [Cost](#cost) · [Development](#development)
+[Reports](#reports) · [How it works](#how-it-works) · [Prompts](#prompts) · [Design choices](#design-choices) ·
+[Limits](#limits) · [What leaves the machine](#what-leaves-the-machine) · [Cost](#cost) ·
+[Development](#development)
 
 ## Quick start
 
@@ -124,13 +125,26 @@ the incomplete axis, and the audit should be run again.
 
 ### Which model
 
-The default model, `claude-haiku-5-5`, is the cheapest one and is meant for testing. On
-`audit-00-echauffement` it found the same problems as `claude-opus-5-5`, with less well calibrated severities
-and a less demanding verifier. Generate the reports that are delivered with Opus:
+The default model, `claude-haiku-5-5`, is the cheapest one and is meant for testing and for iterating on
+the checklists. Generate the reports that are delivered with `claude-opus-5-5`:
 
 ```bash
 npm run audit -- ../repos/audit-finale --model claude-opus-5-5
 ```
+
+Why Opus for the delivered reports, from the runs on `audit-finale` kept in [reports/](reports/):
+
+- **Where we can measure, the two models are close.** Scored against our [evaluation sets](eval/README.md),
+  the last Haiku run and the Opus run both find 13 of the 14 expected Green IT problems and the 18 expected
+  accessibility problems, with no false positive.
+- **The difference is on the Security axis, which has no evaluation set.** Two of the three Haiku runs miss
+  the comment route open without authentication, which Opus reports. In one Haiku run the verifier rejected
+  six findings, some of them right.
+- **The price is small for a deliverable**: about $4 for the two reports, against $0.20 with Haiku (see
+  [Cost](#cost)).
+
+The Haiku runs were made on earlier versions of the checklists, so this is a comparison of runs, not a
+controlled test.
 
 ### Effort and iteration cap
 
@@ -286,6 +300,22 @@ Where the other steps live:
 - **Agents:** [src/agents.ts](src/agents.ts), [src/prompts.ts](src/prompts.ts), [src/tools.ts](src/tools.ts).
 - **Verification:** [src/verification.ts](src/verification.ts).
 - **Report:** [src/report.ts](src/report.ts), [src/html.ts](src/html.ts), [src/secrets.ts](src/secrets.ts).
+
+### Prompts
+
+Every prompt is in the repository, in plain text:
+
+| Prompt                    | What it holds                                                                               | Where                                                             |
+| ------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Checklist of an axis      | The standards to quote and the list of problems to look for, one file per agent             | [src/checklists/](src/checklists/)                                |
+| Method and severity scale | How to explore, what a finding must contain, the severity scale; shared by the three agents | `METHOD` and `SEVERITY_SCALE` in [src/prompts.ts](src/prompts.ts) |
+| First message of an agent | The inventory of the audited repository                                                     | `buildAxisInstruction` in [src/prompts.ts](src/prompts.ts)        |
+| Verifier                  | How to contradict a finding: read the code again, then confirm, correct or reject           | `VERIFIER_SYSTEM_PROMPT` in [src/prompts.ts](src/prompts.ts)      |
+| Summary of the report     | How to write the "where to start" summary from the retained findings                        | `SUMMARY_SYSTEM_PROMPT` in [src/prompts.ts](src/prompts.ts)       |
+
+The system prompt of an axis agent is its checklist, then the method, then the severity scale. The prompts
+actually sent during a run are saved with it, in `traces/`: one file per axis agent and one per verified file
+(for example [the Security agent on `audit-finale`](reports/audit-finale/2026-12-04_15-12-22Z/traces/axis-security.json)).
 
 ## Design choices
 
@@ -443,6 +473,8 @@ prices of December 2026:
 | `audit-05-piscine`      | `claude-haiku-5-5` | 147 s    | 553 k (378 k)                  | 78 k          | about $0.06    |
 | `audit-finale`          | `claude-haiku-5-5` | 262 s    | 922 k (602 k)                  | 172 k         | about $0.13    |
 | `audit-00-echauffement` | `claude-opus-5-5`  | 111 s    | 154 k (104 k)                  | 26 k          | about $0.80    |
+| `audit-05-piscine`      | `claude-opus-5-5`  | 124 s    | 418 k (297 k)                  | 33 k          | about $1.30    |
+| `audit-finale`          | `claude-opus-5-5`  | 219 s    | 792 k (577 k)                  | 72 k          | about $2.50    |
 
 The inventory and the checklist are the same at every request of an agent, so they are read from the prompt
 cache: most input tokens are billed at the cache price.
