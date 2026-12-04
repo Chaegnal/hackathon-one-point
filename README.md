@@ -8,6 +8,8 @@ bad practice is sorted by axis, with a severity, the file and line, the proof an
 The **[Audit Studio](#audit-studio-local-dashboard)**, a local dashboard, then shows every run: a quality
 gate, a grade per axis, the findings next to their code, and what changed between two runs.
 
+![The results of audit-finale in the Audit Studio: quality gate failed, grade E on the three axes, the list of problems, and one problem opened on its code](docs/studio-results.png)
+
 Built for the Epitech × onepoint hackathon of December 4, 2026.
 
 **On this page:** [Quick start](#quick-start) · [Usage](#usage) · [Audit Studio](#audit-studio-local-dashboard) ·
