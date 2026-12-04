@@ -509,3 +509,80 @@ test('chart series, decorative canvases, commented timers and homonym delays are
         fs.rmSync(directory, {recursive: true, force: true});
     }
 });
+
+test('a title shared by several pages, a single-page app title, and toggles shown only visually', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-title-'));
+    const write = (files: Record<string, string>) => {
+        for (const [filePath, content] of Object.entries(files)) {
+            fs.mkdirSync(path.join(directory, path.dirname(filePath)), {recursive: true});
+            fs.writeFileSync(path.join(directory, filePath), content);
+        }
+        return Object.entries(files).map(([filePath, content]) => ({
+            path: filePath,
+            bytes: Buffer.byteLength(content),
+            isBinary: false,
+            lineCount: content.split('\n').length,
+            isGenerated: false,
+            isGitTracked: true
+        }));
+    };
+    try {
+        const site = write({
+            'partials/head.ejs': '<html lang="en">\n<head><title>Shop</title></head>\n<body>',
+            'home.ejs': '<%- include("partials/head") %>\n<main><h1>Home</h1></main></body></html>',
+            'cart.ejs': '<%- include("partials/head") %>\n<main><h1>Cart</h1></main></body></html>',
+            'about.html':
+                '<html lang="en"><head><title>About - Shop</title></head><body><h1>About</h1></body></html>',
+            'item.ejs':
+                '<html lang="en"><head><title><%= item.name %></title></head><body><h1>x</h1></body></html>'
+        });
+        const siteFacts = scanAccessibility(directory, site).facts.filter(
+            (fact) => fact.check === 'same title on several pages'
+        );
+        assert.equal(siteFacts.length, 1, 'distinct and template titles are not reported');
+        assert.equal(`${siteFacts[0].file}:${siteFacts[0].line}`, 'partials/head.ejs:2');
+
+        fs.rmSync(directory, {recursive: true, force: true});
+        fs.mkdirSync(directory);
+        const app = write({
+            'index.html':
+                '<html lang="en"><head><title>Agenda</title></head><body><div id="root"></div></body></html>',
+            'App.jsx': [
+                'export default function App() {',
+                '  return <nav>',
+                '    <div className={view === "a" ? "tab active" : "tab"} onClick={() => setView("a")}>A</div>',
+                '    <button className={view === "b" ? "on" : ""} aria-current={view === "b"} onClick={b}>B</button>',
+                '    <IconButton icon={liked ? "fa-solid fa-heart" : "fa-regular fa-heart"} onClick={toggle} />',
+                '    <IconButton icon={liked ? "a" : "b"} aria-pressed={liked} onClick={toggle} />',
+                '  </nav>;',
+                '}'
+            ].join('\n')
+        });
+        const found = scanAccessibility(directory, app).facts.map(
+            (fact) => `${fact.file}:${fact.line} ${fact.check}`
+        );
+        assert.ok(
+            found.includes('index.html:1 same title on several pages'),
+            'the app never sets document.title'
+        );
+        assert.ok(found.includes('App.jsx:3 toggle state shown only visually'), 'active tab by class only');
+        assert.ok(
+            !found.some((fact) => fact.startsWith('App.jsx:4 toggle')),
+            'aria-current exposes the state'
+        );
+        assert.ok(found.includes('App.jsx:5 toggle state shown only visually'), 'icon that changes');
+        assert.ok(
+            !found.some((fact) => fact.startsWith('App.jsx:6 toggle')),
+            'aria-pressed exposes the state'
+        );
+
+        fs.writeFileSync(path.join(directory, 'App.jsx'), 'useEffect(() => { document.title = view; });');
+        const titled = scanAccessibility(directory, app).facts;
+        assert.ok(
+            !titled.some((fact) => fact.check === 'same title on several pages'),
+            'document.title is set'
+        );
+    } finally {
+        fs.rmSync(directory, {recursive: true, force: true});
+    }
+});

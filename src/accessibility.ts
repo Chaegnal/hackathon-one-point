@@ -33,6 +33,8 @@ export interface PageOutline {
     /** Location of the <html> tag, or null when the page has none. */
     htmlTag: string | null;
     title: string | null;
+    /** Location of the <title> tag, or null when the page has none. */
+    titleTag: string | null;
     landmarks: string[];
     h1Count: number;
     headings: Array<{level: number; location: string}>;
@@ -461,6 +463,7 @@ function buildOutline(
         lang: html ? getAttribute(html.tag.attributes, 'lang') : null,
         htmlTag: html ? location(html) : null,
         title,
+        titleTag: titleEvent ? location(titleEvent) : null,
         landmarks,
         h1Count: headings.filter((heading) => heading.level === 1).length,
         headings,
@@ -1261,6 +1264,89 @@ function scanCharts(markup: Array<{file: string; source: string}>): Accessibilit
     return facts;
 }
 
+/** Static <title> shared by several pages, or a single-page app that never changes it: every view has the same title. */
+function scanTitles(
+    pages: PageOutline[],
+    scripts: Array<{file: string; source: string}>,
+    hasComponents: boolean
+): AccessibilityFact[] {
+    const facts: AccessibilityFact[] = [];
+    const at = (location: string) => {
+        const separator = location.lastIndexOf(':');
+        return {file: location.slice(0, separator), line: Number(location.slice(separator + 1))};
+    };
+    const byTitle = new Map<string, PageOutline[]>();
+    for (const page of pages) {
+        if (page.title && page.titleTag && !TEMPLATE_EXPRESSION.test(page.title)) {
+            byTitle.set(page.title, [...(byTitle.get(page.title) ?? []), page]);
+        }
+    }
+    for (const [title, shared] of byTitle) {
+        if (shared.length >= 2) {
+            facts.push({
+                ...at(shared[0].titleTag!),
+                check: 'same title on several pages',
+                detail: `<title>${title}</title> is the same on ${shared.length} pages (${shared.map((page) => page.files[0]).join(', ')}): the title does not tell users of a screen reader or of tabs which page they are on`
+            });
+        }
+    }
+    const setsTitle = scripts.some(({source}) =>
+        /\bdocument\s*\.\s*title\s*=|\b(Helmet|useHead|useTitle|useDocumentTitle|useMeta)\b|<title\b|\btitle\s*:\s*['"`]/.test(
+            source
+        )
+    );
+    if (hasComponents && !setsTitle && pages.length === 1 && pages[0].titleTag) {
+        facts.push({
+            ...at(pages[0].titleTag),
+            check: 'same title on several pages',
+            detail: `single-page app: its <title> "${pages[0].title ?? ''}" is never changed by the scripts (no document.title, Helmet or useHead), so every view has the same title`
+        });
+    }
+
+    return facts;
+}
+
+/** A button whose icon or class changes with a state (favorite, play/pause) without aria-pressed: the state is only visual. */
+function scanIconToggles(markup: Array<{file: string; source: string}>): AccessibilityFact[] {
+    const facts: AccessibilityFact[] = [];
+    const STATE_ATTRIBUTES = [
+        'aria-pressed',
+        'aria-checked',
+        'aria-expanded',
+        'aria-selected',
+        'aria-current'
+    ];
+    for (const {file, source} of markup) {
+        const text = source.replace(COMMENT, blankOut);
+        for (const match of text.matchAll(TAG)) {
+            const attributes = match[2];
+            if (!/\bon[Cc]lick\s*=/.test(attributes)) {
+                continue;
+            }
+            // An icon or a class chosen by a condition: icone={on ? "fa-solid fa-heart" : "fa-regular fa-heart"}.
+            const toggle = /\b(icon|icone|className|class|src)\s*=\s*\{([^{}]*\?[^{}]*:[^{}]*)\}/.exec(
+                attributes
+            );
+            if (!toggle) {
+                continue;
+            }
+            const hasState = STATE_ATTRIBUTES.some((name) => getAttribute(attributes, name) !== null);
+            const label = getAttribute(attributes, 'aria-label') ?? getAttribute(attributes, 'title') ?? '';
+            if (hasState || /\?/.test(label)) {
+                continue;
+            }
+            facts.push({
+                file,
+                line: lineAt(text, match.index),
+                check: 'toggle state shown only visually',
+                detail: `<${match[1]}> changes its ${toggle[1]} with a condition (${toggle[2].trim().replace(/\s+/g, ' ').slice(0, 90)}) but no state attribute (aria-pressed for a toggle button, aria-current or aria-selected for the active tab or item) and no label that changes: screen reader users cannot tell its state`
+            });
+        }
+    }
+
+    return facts;
+}
+
 /** Motion (CSS transitions and animations, style changes on scroll) with no prefers-reduced-motion anywhere. */
 function scanMotion(
     styles: Array<{file: string; source: string}>,
@@ -1451,6 +1537,12 @@ export function scanAccessibility(root: string, files: RepoFile[]): Accessibilit
             ...scanDynamicContent(markupSources, writes),
             ...scanColorOnly(markupSources, styles, writes),
             ...scanMotion(styles, scripts),
+            ...scanTitles(
+                pages,
+                scripts,
+                candidates.some((file) => COMPONENT_FILES.test(file.path))
+            ),
+            ...scanIconToggles(markupSources),
             ...scanAutoUpdate(scripts),
             ...scanCharts(markupSources)
         ].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
