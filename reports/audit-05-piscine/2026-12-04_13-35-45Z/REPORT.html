@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Audit report — audit-05-piscine</title>
+<style>
+:root {
+    color-scheme: light dark;
+    --text: #14161c; --muted: #565b6b; --background: #f4f5f8; --surface: #ffffff; --sunken: #f0f1f5;
+    --border: #dcdfe7; --accent: #3b4cca; --accent-soft: #e8ebfd; --shadow: 0 1px 2px rgb(20 22 28 / 6%), 0 4px 16px rgb(20 22 28 / 5%);
+    --critical: #c8261b; --critical-text: #8c1d18; --critical-soft: #fde7e5;
+    --major: #c2590a; --major-text: #7a3b00; --major-soft: #fdecd8;
+    --minor: #8f7400; --minor-text: #5a4b00; --minor-soft: #f8efc4;
+    --ok-text: #14603a; --ok-soft: #e2f4e9;
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --text: #eceef4; --muted: #a9aebd; --background: #0e1014; --surface: #181b22; --sunken: #10131a;
+        --border: #2c313d; --accent: #a5b4ff; --accent-soft: #232a52; --shadow: 0 1px 2px rgb(0 0 0 / 40%);
+        --critical: #ff6b5e; --critical-text: #ffb4ab; --critical-soft: #451613;
+        --major: #ff9d45; --major-text: #ffcf9e; --major-soft: #40250b;
+        --minor: #e3c64a; --minor-text: #f0df8a; --minor-soft: #383007;
+        --ok-text: #8fe0b0; --ok-soft: #12321f;
+    }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 5.5rem; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+    margin: 0 auto; padding: 2.5rem 1.25rem 5rem; max-width: 68rem;
+    font: 1rem/1.6 system-ui, -apple-system, 'Segoe UI', sans-serif; color: var(--text); background: var(--background);
+}
+a { color: var(--accent); text-underline-offset: 0.15em; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 0.25rem; }
+.skip-link { position: absolute; left: -999rem; }
+.skip-link:focus { position: static; }
+.eyebrow { margin: 0; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); line-height: 1.15; letter-spacing: -0.02em; margin: 0.25rem 0 0.4rem; overflow-wrap: anywhere; }
+h2 { font-size: 1.4rem; letter-spacing: -0.01em; margin: 3rem 0 1rem; }
+h3 { font-size: 1.05rem; margin: 0; }
+.lead { margin: 0 0 1rem; color: var(--muted); }
+.muted { color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.chip { padding: 0.2rem 0.7rem; border: 1px solid var(--border); border-radius: 2rem; background: var(--surface); font-size: 0.875rem; color: var(--muted); }
+.chip strong { color: var(--text); font-weight: 600; }
+code, pre { font: 0.875em/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; }
+code { background: var(--sunken); padding: 0.12em 0.35em; border-radius: 0.3rem; overflow-wrap: anywhere; }
+pre { tab-size: 4; background: var(--sunken); border: 1px solid var(--border); padding: 0.75rem 0.9rem; border-radius: 0.5rem; overflow-x: auto; margin: 0.4rem 0; }
+pre code { background: none; padding: 0; overflow-wrap: normal; font-size: 1em; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 0.9rem; box-shadow: var(--shadow); }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.9rem; margin: 2rem 0 0.9rem; padding: 0; list-style: none; }
+.tile { padding: 1rem 1.15rem; border-top: 4px solid var(--border); }
+.tile.critical { border-top-color: var(--critical); }
+.tile.major { border-top-color: var(--major); }
+.tile.minor { border-top-color: var(--minor); }
+.tile.total { border-top-color: var(--accent); }
+.tile-value { display: block; font-size: 2.3rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.tile-label { color: var(--muted); font-size: 0.9rem; }
+.axes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.9rem; margin: 0; padding: 0; list-style: none; }
+.axis-card { padding: 1rem 1.15rem; }
+.axis-card a { font-weight: 700; font-size: 1.05rem; }
+.axis-total { float: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bar { display: flex; gap: 2px; height: 0.6rem; margin: 0.75rem 0 0.6rem; border-radius: 1rem; overflow: hidden; background: var(--sunken); }
+.bar span { min-width: 0.4rem; }
+.bar .critical { background: var(--critical); }
+.bar .major { background: var(--major); }
+.bar .minor { background: var(--minor); }
+.axis-detail { margin: 0; font-size: 0.875rem; color: var(--muted); }
+.summary { margin-top: 0.9rem; padding: 1.25rem 1.4rem; }
+.summary p { margin: 0 0 1rem; max-width: 75ch; }
+.summary h3 { margin-bottom: 0.75rem; }
+.summary .eyebrow { margin: 0 0 0.6rem; }
+.priorities { margin: 0; padding: 0; list-style: none; counter-reset: priority; }
+.priorities li { counter-increment: priority; position: relative; padding: 0.55rem 0 0.55rem 2.6rem; border-top: 1px solid var(--border); }
+.priorities li::before {
+    content: counter(priority); position: absolute; left: 0; top: 0.55rem; width: 1.7rem; height: 1.7rem; border-radius: 50%;
+    background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 0.875rem; line-height: 1.7rem; text-align: center;
+}
+.filters {
+    position: sticky; top: 0.6rem; z-index: 1; display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; padding: 0.6rem 0.9rem; margin: 0 0 1rem;
+}
+fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; border: 0; margin: 0; padding: 0; min-width: 0; }
+legend { float: left; padding: 0; margin-right: 0.5rem; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+fieldset label {
+    display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.25rem 0.75rem; border: 1px solid var(--border);
+    border-radius: 2rem; font-size: 0.9rem; cursor: pointer; user-select: none;
+}
+fieldset label:has(input:checked) { background: var(--accent-soft); border-color: var(--accent); }
+fieldset label:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
+fieldset input { accent-color: var(--accent); margin: 0; }
+.table-card { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 0.55rem 0.9rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+thead th { font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: var(--sunken); }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover { background: var(--sunken); }
+td p { margin: 0; }
+caption { text-align: left; font-weight: 700; padding: 0.8rem 0.9rem; }
+.badge { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.1rem 0.6rem; border-radius: 2rem; font-size: 0.8rem; font-weight: 700; white-space: nowrap; }
+.badge::before { content: ''; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: currentColor; }
+.badge.critical { color: var(--critical-text); background: var(--critical-soft); }
+.badge.major { color: var(--major-text); background: var(--major-soft); }
+.badge.minor { color: var(--minor-text); background: var(--minor-soft); }
+.badge.confirmed { color: var(--ok-text); background: var(--ok-soft); }
+.section-count { color: var(--muted); font-weight: 400; }
+.finding { margin: 0 0 1rem; border-left: 5px solid var(--border); overflow: hidden; }
+.finding[data-severity='critical'] { border-left-color: var(--critical); }
+.finding[data-severity='major'] { border-left-color: var(--major); }
+.finding[data-severity='minor'] { border-left-color: var(--minor); }
+.finding:target { outline: 3px solid var(--accent); outline-offset: 2px; }
+.finding-header { padding: 1rem 1.25rem 0.9rem; border-bottom: 1px solid var(--border); }
+.finding-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0 0 0.45rem; font-size: 0.875rem; }
+.finding-id { font: 700 0.875rem ui-monospace, 'SF Mono', Menlo, Consolas, monospace; color: var(--muted); }
+.finding h3 { font-size: 1.15rem; line-height: 1.35; }
+.finding dl { margin: 0; padding: 1rem 1.25rem; display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.75rem 1rem; }
+.finding dt { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding-top: 0.15rem; }
+.finding dd { margin: 0; min-width: 0; }
+.finding dd p { margin: 0 0 0.4rem; max-width: 80ch; }
+.finding dd > :last-child { margin-bottom: 0; }
+.extract-location { margin: 0 0 0.3rem; }
+.dependency { margin: 0.5rem 0 0; padding: 0.45rem 0.75rem; border-left: 4px solid var(--major); border-radius: 0.3rem; background: var(--major-soft); color: var(--major-text); }
+.back { margin: 0; padding: 0 1.25rem 0.9rem; font-size: 0.875rem; }
+details { margin: 0.6rem 0; padding: 0.7rem 1rem; }
+summary { cursor: pointer; font-weight: 600; }
+details[open] summary { margin-bottom: 0.5rem; }
+@media (max-width: 46rem) {
+    .tiles { grid-template-columns: repeat(2, 1fr); }
+    .axes { grid-template-columns: 1fr; }
+    .filters { position: static; }
+    .finding dl { grid-template-columns: 1fr; gap: 0.15rem; }
+    .finding dd { margin-bottom: 0.6rem; }
+}
+@media print {
+    body { background: none; max-width: none; padding: 0; }
+    .filters, .back { display: none; }
+    .card { box-shadow: none; }
+    .finding { break-inside: avoid; }
+}
+body:has(#filter-axis-accessibility:not(:checked)) main [data-axis="accessibility"],
+body:has(#filter-axis-security:not(:checked)) main [data-axis="security"],
+body:has(#filter-axis-green-it:not(:checked)) main [data-axis="green-it"],
+body:has(#filter-severity-critical:not(:checked)) main [data-severity="critical"],
+body:has(#filter-severity-major:not(:checked)) main [data-severity="major"],
+body:has(#filter-severity-minor:not(:checked)) main [data-severity="minor"] { display: none; }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#findings">Skip to the findings</a>
+<header>
+<p class="eyebrow">Audit report</p>
+<h1>audit-05-piscine</h1>
+<p class="lead">Automatic audit on three axes: accessibility, security, green IT.</p>
+<ul class="chips"><li class="chip">Commit <strong>27b258a</strong></li><li class="chip"><strong>19</strong> files</li><li class="chip">Model <strong>claude-haiku-5-5</strong></li><li class="chip"><strong>2026-12-04 at 13:35 UTC</strong></li><li class="chip">Every finding reviewed by a verifier agent</li></ul>
+</header>
+<main>
+<ul class="tiles">
+<li class="tile card total"><span class="tile-value">15</span> <span class="tile-label">findings retained</span></li>
+<li class="tile card critical"><span class="tile-value">0</span> <span class="tile-label">critical</span></li>
+<li class="tile card major"><span class="tile-value">7</span> <span class="tile-label">major</span></li>
+<li class="tile card minor"><span class="tile-value">8</span> <span class="tile-label">minor</span></li>
+</ul>
+<ul class="axes">
+<li class="axis-card card"><span class="axis-total">5</span><a href="#axis-accessibility">Accessibility</a>
+<div class="bar" aria-hidden="true"><span class="major" style="flex-grow:4"></span><span class="minor" style="flex-grow:1"></span></div>
+<p class="axis-detail">0 critical · 4 major · 1 minor</p></li>
+<li class="axis-card card"><span class="axis-total">6</span><a href="#axis-security">Security</a>
+<div class="bar" aria-hidden="true"><span class="major" style="flex-grow:3"></span><span class="minor" style="flex-grow:3"></span></div>
+<p class="axis-detail">0 critical · 3 major · 3 minor</p></li>
+<li class="axis-card card"><span class="axis-total">4</span><a href="#axis-green-it">Green IT</a>
+<div class="bar" aria-hidden="true"><span class="minor" style="flex-grow:4"></span></div>
+<p class="axis-detail">0 critical · 0 major · 4 minor</p></li>
+</ul>
+<section class="summary card" aria-labelledby="summary-title"><h2 id="summary-title" class="eyebrow">Summary</h2><p>The repository has serious security gaps: a placeholder JWT secret could let anyone forge tokens, and a vulnerable compression dependency enables denial of service. Accessibility problems, mainly focus visibility, missing image alt text and focus loss, should be fixed next.</p><h3>Where to start</h3><ol class="priorities"><li>Refuse startup when JWT_SECRET matches the example placeholder value (SEC-03).</li><li>Remove the fixed demo account and its hardcoded password from the setup script (SEC-02).</li><li>Upgrade compression to a patched version and commit a package-lock.json (SEC-01, SEC-04).</li><li>Add meaningful alt text to the access plan image on the home page (A11Y-02).</li><li>Raise the focus indicator contrast to at least 3:1 on white backgrounds (A11Y-01).</li></ol></section>
+<h2 id="findings">Findings</h2>
+<div class="filters card">
+<fieldset><legend>Axes</legend><label><input type="checkbox" id="filter-axis-accessibility" checked> Accessibility</label><label><input type="checkbox" id="filter-axis-security" checked> Security</label><label><input type="checkbox" id="filter-axis-green-it" checked> Green IT</label></fieldset>
+<fieldset><legend>Severities</legend><label><input type="checkbox" id="filter-severity-critical" checked> Critical</label><label><input type="checkbox" id="filter-severity-major" checked> Major</label><label><input type="checkbox" id="filter-severity-minor" checked> Minor</label></fieldset>
+</div>
+<div class="table-card card"><table>
+<caption>List of findings</caption>
+<thead><tr><th scope="col">Id</th><th scope="col">Severity</th><th scope="col">Finding</th><th scope="col">Location</th></tr></thead>
+<tbody><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-01">A11Y-01</a></td><td><span class="badge major">Major</span></td><td>Focus indicator contrast is 2.0:1 on white backgrounds</td><td><code>public/css/style.css:20</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-02">A11Y-02</a></td><td><span class="badge major">Major</span></td><td>Informative access plan image has no alt text</td><td><code>public/index.html:68</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-03">A11Y-03</a></td><td><span class="badge major">Major</span></td><td>Focus lost when the slot list is rebuilt after a reservation</td><td><code>public/js/app.js:52</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-04">A11Y-04</a></td><td><span class="badge major">Major</span></td><td>Availability text refreshes every minute with no pause control</td><td><code>public/js/app.js:58</code></td></tr><tr data-axis="accessibility" data-severity="minor"><td><a href="#A11Y-05">A11Y-05</a></td><td><span class="badge minor">Minor</span></td><td>Reservation result is shown far from the slot list</td><td><code>public/js/app.js:50</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-01">SEC-01</a></td><td><span class="badge major">Major</span></td><td>compression has a known high-severity denial-of-service flaw</td><td><code>package.json:18</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-02">SEC-02</a></td><td><span class="badge major">Major</span></td><td>Demo account with a known default password created by setup script</td><td><code>scripts/initialiser.js:13</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-03">SEC-03</a></td><td><span class="badge major">Major</span></td><td>Placeholder JWT secret accepted at startup</td><td><code>src/server.js:9</code></td></tr><tr data-axis="security" data-severity="minor"><td><a href="#SEC-04">SEC-04</a></td><td><span class="badge minor">Minor</span></td><td>No lockfile committed, so installs are not reproducible</td><td>Repository as a whole</td></tr><tr data-axis="security" data-severity="minor"><td><a href="#SEC-05">SEC-05</a></td><td><span class="badge minor">Minor</span></td><td>Login response time reveals which emails have an account</td><td><code>src/routes/auth.js:18</code></td></tr><tr data-axis="security" data-severity="minor"><td><a href="#SEC-06">SEC-06</a></td><td><span class="badge minor">Minor</span></td><td>Session token valid for 30 days with no revocation</td><td><code>src/routes/auth.js:20</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-01">GREEN-01</a></td><td><span class="badge minor">Minor</span></td><td>Intl.DateTimeFormat rebuilt on every call inside the slot loop</td><td><code>public/js/app.js:4</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-02">GREEN-02</a></td><td><span class="badge minor">Minor</span></td><td>Affluence polled every 60 s forever, including hidden tabs</td><td><code>public/js/app.js:58</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-03">GREEN-03</a></td><td><span class="badge minor">Minor</span></td><td>Stated one-year purge of personal data is not implemented; reservations kept forever</td><td><code>public/mentions.html:13</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-04">GREEN-04</a></td><td><span class="badge minor">Minor</span></td><td>No index on creneaux.debut used by the filter and sort</td><td><code>scripts/initialiser.js:6</code></td></tr></tbody>
+</table></div>
+<section data-axis="accessibility"><h2 id="axis-accessibility">Accessibility <span class="section-count">— 5 findings</span></h2>
+<article class="finding card" id="A11Y-01" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-01</span> <span class="badge major">Major</span></p>
+<h3>Focus indicator contrast is 2.0:1 on white backgrounds</h3>
+</header>
+<dl>
+<dt>Extract</dt><dd><p class="extract-location"><a href="https://github.com/RoxaneGall/audit-05-piscine/blob/27b258a3daf1f6840b40080934cf1983cc44e8e6/public/css/style.css#L20"><code>public/css/style.css:20</code></a></p><pre><code>outline: 3px solid #f2a900;</code></pre></dd>
+<dt>Finding</dt><dd><p>The orange focus ring (#f2a900) has a 2.0:1 contrast on the white page, below 3:1. Keyboard users cannot easily see where focus is on links, buttons and the skip link. Header links reach 4.3:1 on blue.</p></dd>
+<dt>Fix</dt><dd><pre><code>:focus-visible {
+  outline: 3px solid #1c1c1c;
+  outline-offset: 2px;
+}
+
+.entete :focus-visible {
+  outline-color: #f2a900;
+}</code></pre><p>Dark ring on white (about 17:1). The orange ring is kept only on the blue header, where it reaches 4.3:1.</p></dd>
+<dt>Rule</dt><dd>RGAA 3.3 / WCAG 1.4.11</dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Computed contrast of #f2a900 on #ffffff is about 2.0:1, below the 3:1 required for focus indicators; the global :focus-visible rule at line 19-22 applies it to all controls, and no other focus style overrides it.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-02" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-02</span> <span class="badge major">Major</span></p>
+<h3>Informative access plan image has no alt text</h3>
+</header>
+<dl>
+<dt>Extract</dt><dd><p class="extract-location"><a href="https://github.com/RoxaneGall/audit-05-piscine/blob/27b258a3daf1f6840b40080934cf1983cc44e8e6/public/index.html#L68"><code>public/index.html:68</code></a></p><pre><code>&lt;img src=&quot;img/plan.svg&quot; width=&quot;480&quot; height=&quot;300&quot;&gt;</code></pre></dd>
+<dt>Finding</dt><dd><p>The access map is informative but has no alt attribute, so screen reader users hear the file name or nothing. Users who cannot see the map lose its content.</p></dd>
+<dt>Fix</dt><dd><pre><code>&lt;img src=&quot;img/plan.svg&quot; width=&quot;480&quot; height=&quot;300&quot; alt=&quot;Plan de situation de la piscine des Tilleuls&quot;&gt;</code></pre><p>Check what the map shows (the circle and the &quot;Piscine&quot; label) and describe it in alt. The address is already in the text above.</p></dd>
+<dt>Rule</dt><dd>RGAA 1.1 / WCAG 1.1.1</dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The img at line 68 has no alt attribute; plan.svg shows a &quot;Piscine&quot; label and a location marker, so it is informative, not decorative.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-03" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-03</span> <span class="badge major">Major</span></p>
+<h3>Focus lost when the slot list is rebuilt after a reservation</h3>
+</header>
+<dl>
+<dt>Extract</dt><dd><p class="extract-location"><a href="https://github.com/RoxaneGall/audit-05-piscine/blob/27b258a3daf1f6840b40080934cf1983cc44e8e6/public/js/app.js#L52"><code>public/js/app.js:52</code></a></p><pre><code>chargerCreneaux();</code></pre></dd>
+<dt>Finding</dt><dd><p>After &quot;Réserver&quot;, chargerCreneaux() empties the list with innerHTML (line 23), which removes the focused button. Keyboard and screen reader users lose their place and focus returns to the top of the page.</p></dd>
+<dt>Fix</dt><dd><pre><code>await chargerCreneaux();
+document.getElementById(&quot;tri&quot;).focus();</code></pre><p>Make reserver() async and wait for the list before moving focus to the sort select. Any stable element works; the select is always in the DOM.</p></dd>
+<dt>Rule</dt><dd>RGAA 12.8 / WCAG 2.4.3</dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 52 calls chargerCreneaux() without await, and line 23 sets liste.innerHTML = &quot;&quot;, which removes the focused &quot;Réserver&quot; button; reserver() is already async, so the proposed await is valid.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-04" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-04</span> <span class="badge major">Major</span></p>
+<h3>Availability text refreshes every minute with no pause control</h3>
+</header>
+<dl>
+<dt>Extract</dt><dd><p class="extract-location"><a href="https://github.com/RoxaneGall/audit-05-piscine/blob/27b258a3daf1f6840b40080934cf1983cc44e8e6/public/js/app.js#L58"><code>public/js/app.js:58</code></a></p><pre><code>setInterval(chargerAffluence, 60 * 1000);</code></pre></dd>
+<dt>Finding</dt><dd><p>The occupancy text (an aria-live polite region) is rewritten every 60 seconds with no way to stop it. Screen reader users are interrupted again and again while they work in the page.</p></dd>
+<dt>Fix</dt><dd><pre><code>document.getElementById(&quot;actualiser-affluence&quot;).addEventListener(&quot;click&quot;, chargerAffluence);</code></pre><p>Delete the setInterval line. Add &lt;button id=&quot;actualiser-affluence&quot; type=&quot;button&quot;&gt;Actualiser l&#39;affluence&lt;/button&gt; after the progress element in index.html, so the user decides when to refresh.</p></dd>
+<dt>Rule</dt><dd>RGAA 13.8 / WCAG 2.2.2</dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 58 auto-refreshes #texte-affluence (aria-live=&quot;polite&quot;, index.html line 47) every 60 s with no stop or pause control, matching the guide&#39;s major case for auto-updated content.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-05" data-axis="accessibility" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-05</span> <span class="badge minor">Minor</span></p>
+<h3>Reservation result is shown far from the slot list</h3>
+</header>
+<dl>
+<dt>Extract</dt><dd><p class="extract-location"><a href="https://github.com/RoxaneGall/audit-05-piscine/blob/27b258a3daf1f6840b40080934cf1983cc44e8e6/public/js/app.js#L50"><code>public/js/app.js:50</code></a></p><pre><code>document.getElementById(&quot;texte-affluence&quot;).textContent =</code></pre></dd>
+<dt>Finding</dt><dd><p>&quot;Créneau réservé.&quot; or the error is written into the occupancy paragraph, above the slot list where the user clicked. Sighted users may miss it, and the next minute refresh overwrites it.</p></dd>
+<dt>Fix</dt><dd><pre><code>document.getElementById(&quot;message-reservation&quot;).textContent =
+  reponse.ok ? &quot;Créneau réservé.&quot; : &quot;Ce créneau n&#39;est plus disponible.&quot;;</code></pre><p>Add &lt;p id=&quot;message-reservation&quot; role=&quot;status&quot;&gt;&lt;/p&gt; inside #form-creneau, just before the list. Remove the old assignment to texte-affluence.</p></dd>
+<dt>Rule</dt><dd>Good practice (no WCAG criterion)</dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 50 writes the reservation result into #texte-affluence, in the affluence section above the slot list (index.html lines 47 and 53-61), and the 60 s refresh overwrites it; the message is still announced politely, so impact is minor.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article></section>
+<section data-axis="security"><h2 id="axis-security">Security <span class="section-count">— 6 findings</span></h2>
+<article class="finding card" id="SEC-01" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-01</span> <span class="badge major">Major</span></p>
+<h3>compression has a known high-severity denial-of-service flaw</h3>
+</header>
+<dl>
+<dt>Extract</dt><dd><p class="extract-location"><a href="https://github.com/RoxaneGall/audit-05-piscine/blob/27b258a3daf1f6840b40080934cf1983cc44e8e6/package.json#L18"><code>package.json:18</code></a></p><pre><code>&quot;compression&quot;: &quot;1.7.5&quot;,</code></pre></dd>
+<dt>Finding</dt><dd><p>npm audit: compression 1.7.5 (range up to 1.8.1) leaks memory when responses close early, which lets a client exhaust server memory. Affects every API and page response.</p></dd>
+<dt>Fix</dt><dd><pre><code>&quot;compression&quot;: &quot;1.8.2&quot;,</code></pre><p>Then run npm install to update the lockfile and npm audit to confirm.</p></dd>
+<dt>Rule</dt><dd>OWASP A06:2021 – Vulnerable and Outdated Components</dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>compression is pinned exactly to 1.7.5 at line 18, so a fresh install gets that version; the advisory itself could not be checked offline, and the 1.8.2 target is unverified.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-02" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-02</span> <span class="badge major">Major</span></p>
+<h3>Demo account with a known default password created by setup script</h3>
+</header>
+<dl>
+<dt>Extract</dt><dd><p class="extract-location"><a href="https://github.com/RoxaneGall/audit-05-piscine/blob/27b258a3daf1f6840b40080934cf1983cc44e8e6/scripts/initialiser.js#L13"><code>scripts/initialiser.js:13</code></a></p><pre><code>.run(&quot;demo@tilleuls.example&quot;, &quot;$2b$12$Q9Zx0n0pM2s7mJbq3b3C1eS1wGq7l0JxWvZ7uS0kq5fJ3o9bX7H2u&quot;);</code></pre></dd>
+<dt>Finding</dt><dd><p>The README setup creates a fixed account with a password written in the code (line 1 comment too). Anyone who reads the repo can log in on /api/auth/connexion and get a valid token.</p></dd>
+<dt>Fix</dt><dd><pre><code>const bcrypt = require(&quot;bcrypt&quot;); // à placer en tête du fichier, avec require(&quot;../src/db&quot;)
+const motDePasseDemo = process.env.DEMO_MOT_DE_PASSE;
+if (motDePasseDemo) {
+  db.prepare(&quot;INSERT OR IGNORE INTO nageurs (email, mot_de_passe) VALUES (?, ?)&quot;)
+    .run(&quot;demo@tilleuls.example&quot;, bcrypt.hashSync(motDePasseDemo, 12));
+}</code></pre><p>Replaces lines 12-13. Add const bcrypt = require(&quot;bcrypt&quot;); at the top and delete the existing demo row in the database.</p></dd>
+<dt>Rule</dt><dd>OWASP A07:2021 – Identification and Authentication Failures</dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Verified: line 13 seeds demo@tilleuls.example with a fixed bcrypt hash, line 1 comment states the password &quot;demo-piscine&quot;, and README line 12 runs this script in setup, so the default credential is public.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-03" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-03</span> <span class="badge major">Major</span></p>
+<h3>Placeholder JWT secret accepted at startup</h3>
+</header>
+<dl>
+<dt>Extract</dt><dd><p class="extract-location"><a href="https://github.com/RoxaneGall/audit-05-piscine/blob/27b258a3daf1f6840b40080934cf1983cc44e8e6/src/server.js#L9"><code>src/server.js:9</code></a></p><pre><code>if (!process.env.JWT_SECRET) {</code></pre></dd>
+<dt>Finding</dt><dd><p>The server only checks that JWT_SECRET is set. If someone copies the .env.example placeholder (the gitleaks hit at .env.example:4), anyone can forge tokens for any user id. Affects all accounts.</p></dd>
+<dt>Fix</dt><dd><pre><code>const secret = process.env.JWT_SECRET || &quot;&quot;;
+if (secret.length &lt; 32 || secret.startsWith(&quot;remplacer-par&quot;)) {
+  console.error(&quot;JWT_SECRET absent ou trop faible (32 caractères minimum) : voir .env.example&quot;);
+  process.exit(1);
+}</code></pre><p>Replaces lines 9-12. Generate the real secret with crypto.randomBytes(32).toString(&quot;base64url&quot;).</p></dd>
+<dt>Rule</dt><dd>OWASP A07:2021 – Identification and Authentication Failures</dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Startup check at lines 9-12 only tests presence; .env.example line 4 holds a public placeholder that would be accepted, letting anyone sign HS256 tokens. Misconfiguration-dependent, so major fits.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-04" data-axis="security" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-04</span> <span class="badge minor">Minor</span></p>
+<h3>No lockfile committed, so installs are not reproducible</h3>
+</header>
+<dl>
+<dt>Where</dt><dd>Repository as a whole</dd>
+<dt>Finding</dt><dd><p>There is no package-lock.json, yet the README runs npm ci, which fails without it. Transitive packages can change between installs, so audited versions are not guaranteed.</p></dd>
+<dt>Fix</dt><dd><pre><code>npm install --package-lock-only</code></pre><p>Run once, then commit package-lock.json.</p></dd>
+<dt>Rule</dt><dd>OWASP A08:2021 – Software and Data Integrity Failures</dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The file list has no package-lock.json or other lockfile, while README.md line 11 runs npm ci, which requires one; package.json pins direct versions only.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-05" data-axis="security" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-05</span> <span class="badge minor">Minor</span></p>
+<h3>Login response time reveals which emails have an account</h3>
+</header>
+<dl>
+<dt>Extract</dt><dd><p class="extract-location"><a href="https://github.com/RoxaneGall/audit-05-piscine/blob/27b258a3daf1f6840b40080934cf1983cc44e8e6/src/routes/auth.js#L18"><code>src/routes/auth.js:18</code></a></p><pre><code>const valide = nageur &amp;&amp; (await bcrypt.compare(motDePasse, nageur.mot_de_passe));</code></pre></dd>
+<dt>Finding</dt><dd><p>When the email is unknown, bcrypt is skipped and the reply is fast. Known emails take about a bcrypt round longer, so attackers can list registered swimmers. The 10-per-15-minutes limit slows this down.</p></dd>
+<dt>Fix</dt><dd><pre><code>const HASH_FACTICE = bcrypt.hashSync(&quot;mot-de-passe-factice&quot;, 12);
+// ... (après la ligne 9, puis remplacer la ligne 18 par :)
+    const valide = (await bcrypt.compare(motDePasse, nageur ? nageur.mot_de_passe : HASH_FACTICE)) &amp;&amp; Boolean(nageur);</code></pre><p>Define once at module load: const HASH_FACTICE = bcrypt.hashSync(&quot;mot-de-passe-factice&quot;, 12);</p></dd>
+<dt>Rule</dt><dd>OWASP A07:2021 – Identification and Authentication Failures</dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 18 short-circuits bcrypt.compare when no account matches, so unknown and known emails have measurably different response times; the rate limiter only slows it down.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-06" data-axis="security" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-06</span> <span class="badge minor">Minor</span></p>
+<h3>Session token valid for 30 days with no revocation</h3>
+</header>
+<dl>
+<dt>Extract</dt><dd><p class="extract-location"><a href="https://github.com/RoxaneGall/audit-05-piscine/blob/27b258a3daf1f6840b40080934cf1983cc44e8e6/src/routes/auth.js#L20"><code>src/routes/auth.js:20</code></a></p><pre><code>const jeton = jwt.sign({ id: nageur.id }, process.env.JWT_SECRET, { algorithm: &quot;HS256&quot;, expiresIn: &quot;30d&quot; });</code></pre></dd>
+<dt>Finding</dt><dd><p>A stolen token, stored in sessionStorage, works for 30 days. There is no logout or revocation, and deleted accounts keep their tokens. Shorter lifetimes limit the damage.</p></dd>
+<dt>Fix</dt><dd><pre><code>const jeton = jwt.sign({ id: nageur.id }, process.env.JWT_SECRET, { algorithm: &quot;HS256&quot;, expiresIn: &quot;12h&quot; });</code></pre><p>Pick the lifetime with the product owner. A refresh flow is needed so users are not logged out too often.</p></dd>
+<dt>Rule</dt><dd>OWASP A07:2021 – Identification and Authentication Failures</dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 20 issues a 30-day HS256 token; the middleware only checks the signature and expiry, not account existence, and no logout or revocation route exists in the repository.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article></section>
+<section data-axis="green-it"><h2 id="axis-green-it">Green IT <span class="section-count">— 4 findings</span></h2>
+<article class="finding card" id="GREEN-01" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-01</span> <span class="badge minor">Minor</span></p>
+<h3>Intl.DateTimeFormat rebuilt on every call inside the slot loop</h3>
+</header>
+<dl>
+<dt>Extract</dt><dd><p class="extract-location"><a href="https://github.com/RoxaneGall/audit-05-piscine/blob/27b258a3daf1f6840b40080934cf1983cc44e8e6/public/js/app.js#L4"><code>public/js/app.js:4</code></a></p><pre><code>return new Intl.DateTimeFormat(&quot;fr-FR&quot;, { weekday: &quot;long&quot;, hour: &quot;2-digit&quot;, minute: &quot;2-digit&quot; }).format(new Date(iso));</code></pre></dd>
+<dt>Finding</dt><dd><p>A new formatter is built each time, and each slot calls it twice (lines 28 and 32). Building a formatter is costly. Build it once and reuse it.</p></dd>
+<dt>Fix</dt><dd><pre><code>const formateurHeure = new Intl.DateTimeFormat(&quot;fr-FR&quot;, { weekday: &quot;long&quot;, hour: &quot;2-digit&quot;, minute: &quot;2-digit&quot; });
+function formaterHeure(iso) {
+  return formateurHeure.format(new Date(iso));
+}</code></pre><p>Replaces lines 3-5. The formatter is created once at load time and reused for every slot.</p></dd>
+<dt>Rule</dt><dd>CNUMR BP 071</dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 4 constructs a new Intl.DateTimeFormat on every call, and formaterHeure is called twice per slot (lines 28 and 32); the cost is negligible for a short slot list, so minor is right.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-02" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-02</span> <span class="badge minor">Minor</span></p>
+<h3>Affluence polled every 60 s forever, including hidden tabs</h3>
+</header>
+<dl>
+<dt>Extract</dt><dd><p class="extract-location"><a href="https://github.com/RoxaneGall/audit-05-piscine/blob/27b258a3daf1f6840b40080934cf1983cc44e8e6/public/js/app.js#L58"><code>public/js/app.js:58</code></a></p><pre><code>setInterval(chargerAffluence, 60 * 1000);</code></pre></dd>
+<dt>Finding</dt><dd><p>The timer never stops, even when the tab is hidden or closed in the background. Each open tab keeps requesting the server and the radio active. Pause the timer while the page is hidden.</p></dd>
+<dt>Fix</dt><dd><pre><code>let minuteurAffluence = null;
+function demarrerAffluence() {
+  if (minuteurAffluence === null) minuteurAffluence = setInterval(chargerAffluence, 60 * 1000);
+}
+function arreterAffluence() {
+  clearInterval(minuteurAffluence);
+  minuteurAffluence = null;
+}
+document.addEventListener(&quot;visibilitychange&quot;, function () {
+  if (document.hidden) { arreterAffluence(); } else { chargerAffluence(); demarrerAffluence(); }
+});
+demarrerAffluence();</code></pre><p>Replaces the single setInterval line. The timer runs only while the page is visible and refreshes once when the user returns.</p></dd>
+<dt>Rule</dt><dd>RGESN 4.6; CNUMR BP 069</dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 58 starts a 60 s setInterval with no visibility check, so hidden tabs keep polling /api/creneaux/affluence; the waste is small per request, so minor is right, and the proposed fix is valid JavaScript.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-03" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-03</span> <span class="badge minor">Minor</span></p>
+<h3>Stated one-year purge of personal data is not implemented; reservations kept forever</h3>
+</header>
+<dl>
+<dt>Extract</dt><dd><p class="extract-location"><a href="https://github.com/RoxaneGall/audit-05-piscine/blob/27b258a3daf1f6840b40080934cf1983cc44e8e6/public/mentions.html#L13"><code>public/mentions.html:13</code></a></p><pre><code>&lt;p&gt;Données personnelles : l&#39;adresse e-mail sert uniquement à la réservation des créneaux, elle est supprimée après un an d&#39;inactivité.&lt;/p&gt;</code></pre></dd>
+<dt>Finding</dt><dd><p>The legal page promises deletion after one year of inactivity. No code deletes accounts, slots or reservations, so data accumulates without limit. The reservations table has no retention rule (scripts/initialiser.js:7).</p></dd>
+<dt>Fix</dt><dd><pre><code>DELETE FROM reservations WHERE creneau_id IN (SELECT id FROM creneaux WHERE debut &lt; datetime(&#39;now&#39;, &#39;-1 year&#39;));
+DELETE FROM creneaux WHERE debut &lt; datetime(&#39;now&#39;, &#39;-1 year&#39;);</code></pre><p>Run these statements from a scheduled job (for example daily). Account deletion needs a last-activity column on nageurs, which does not exist yet.</p></dd>
+<dt>Rule</dt><dd>RGESN 4.6; CNUMR BP 081</dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Verified: line 13 promises a one-year purge, but no DELETE or purge exists anywhere in the repo; reservations are only inserted (creneaux.js:30), so the claim is unimplemented. Impact is small, and it is mainly a privacy-compliance gap.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-04" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-04</span> <span class="badge minor">Minor</span></p>
+<h3>No index on creneaux.debut used by the filter and sort</h3>
+</header>
+<dl>
+<dt>Extract</dt><dd><p class="extract-location"><a href="https://github.com/RoxaneGall/audit-05-piscine/blob/27b258a3daf1f6840b40080934cf1983cc44e8e6/scripts/initialiser.js#L6"><code>scripts/initialiser.js:6</code></a></p><pre><code>CREATE TABLE IF NOT EXISTS creneaux (id INTEGER PRIMARY KEY, bassin TEXT, debut TEXT, fin TEXT, places_restantes INTEGER);</code></pre></dd>
+<dt>Finding</dt><dd><p>The list query filters on debut (WHERE debut &gt;= ...) and sorts on it by default. Without an index, SQLite scans and sorts the whole table on every request. Past slots are never removed, so the table keeps growing.</p></dd>
+<dt>Fix</dt><dd><pre><code>CREATE INDEX IF NOT EXISTS idx_creneaux_debut ON creneaux (debut);</code></pre><p>Add this statement to the db.exec block after the CREATE TABLE lines. The impact is small for a short schedule, so it is minor.</p></dd>
+<dt>Rule</dt><dd>RGESN 4.6</dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Verified: src/routes/creneaux.js filters WHERE debut &gt;= datetime(&#39;now&#39;) and orders by debut by default; no index exists and no DELETE removes past slots, so the table grows, though the impact stays small.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article></section>
+<h2>Findings rejected by the verification</h2>
+<p>These findings were proposed by an axis agent then rejected by the review. They are listed for transparency: they do not count in the summary.</p>
+<div class="table-card card"><table>
+<thead><tr><th scope="col">Id</th><th scope="col">Axis</th><th scope="col">Proposed finding</th><th scope="col">Location</th><th scope="col">Reason for rejection</th></tr></thead>
+<tbody><tr><td>REJ-01</td><td>Security</td><td>express 4.21.2 has known high-severity vulnerabilities</td><td><code>package.json:19</code></td><td><p>No lockfile is committed (only .gitignore and package.json exist), so transitive body-parser, qs and path-to-regexp resolve to latest in-range patched versions; the claimed vulnerable versions are not what gets installed.</p></td></tr><tr><td>REJ-02</td><td>Security</td><td>eslint 9.17.0 has a known low-severity vulnerability</td><td><code>package.json:25</code></td><td><p>The vulnerability is in a transitive @eslint/plugin-kit, and with no committed lockfile a fresh install resolves it to a patched in-range version; dev-only, so the claim is not reproducible here.</p></td></tr><tr><td>REJ-03</td><td>Security</td><td>Sort column taken from a lookup that accepts inherited object keys</td><td><code>src/routes/creneaux.js:10</code></td><td><p>Checked line 10: TRI is a plain object, so tri=constructor or __proto__ yields a non-string that breaks the query with a 500, but no attacker-controlled value reaches the ORDER BY. The finding itself concedes no injection, so this is a functional robustness bug, not a security issue.</p></td></tr></tbody>
+</table></div>
+<h2>Method and limits</h2>
+<ol>
+<li><strong>Inventory</strong> (code, no model): file tree, weight and dimensions of the files, detection of generated code, npm manifests, <code>gitleaks</code> and <code>npm audit</code>.</li>
+<li><strong>One agent per axis</strong>: each one explores the repository on its own with read tools and a checklist taken from the standards (RGAA/WCAG, OWASP, RGESN/CNUMR).</li>
+<li><strong>Verification</strong>: an automatic check finds each quoted extract in its file and realigns the line number; then a contradicting agent reads the code again and confirms, corrects or rejects each finding.</li>
+<li><strong>Report</strong>: sorted by axis and severity, with a summary written from the retained findings only.</li>
+</ol>
+<p>The audit is static: the code is neither run nor rendered in a browser. Contrasts are computed from the colors declared in the CSS, and weights are those of the repository files, not those of a loaded page. The values of the quoted secrets are masked.</p>
+
+<details class="card"><summary>Accessibility agent summary</summary><p>I audited the accessibility of the two HTML pages, the stylesheet, the script and the three SVG images. I recorded five findings: two major ones on the access plan image and the focus ring, and three more on the script.</p><p>**Reported findings**<br>1. **Access plan has no alt** (<code>public/index.html:68</code>, major, RGAA 1.1 / WCAG 1.1.1). The map is informative and has no <code>alt</code>.<br>2. **Focus ring contrast is 2.0:1 on white** (<code>public/css/style.css:20</code>, major, RGAA 3.3 / WCAG 1.4.11). The orange <code>#f2a900</code> outline fails on the white page. It passes on the blue header at about 4.3:1, so the fix keeps it only there.<br>3. **Focus lost after a reservation** (<code>public/js/app.js:52</code>, major, RGAA 12.8 / WCAG 2.4.3). The list is rebuilt with <code>innerHTML = &quot;&quot;</code>, which removes the focused button.<br>4. **Availability text refreshes every 60 s with no pause** (<code>public/js/app.js:58</code>, major, RGAA 13.8 / WCAG 2.2.2). The text sits in an <code>aria-live=&quot;polite&quot;</code> region.<br>5. **Reservation result shown far from the list** (<code>public/js/app.js:50</code>, minor, good practice). The confirmation goes into the occupancy paragraph at the top of the page.</p><p>**Checked and not reported**<br>- Pre-scan item on the list <code>#liste-creneaux</code> lacking <code>aria-live</code>: not reported. The list changes only after the user&#39;s own action. The reservation message already goes to a live region.<br>- Pre-scan contrast: the five listed pairs pass, and I confirmed the header link pair (about 8.7:1) and the footer text (about 8.9:1) myself.<br>- <code>lang</code>, page titles, <code>&lt;main&gt;</code>, <code>&lt;nav&gt;</code>, <code>&lt;header&gt;</code>, <code>&lt;footer&gt;</code>, heading order (one h1, no skipped level), the skip link, the table headers and caption, the decorative separator with <code>alt=&quot;&quot;</code>, the logo alt, the labelled bus link, the <code>aria-label</code> on the reserve buttons, the viewport meta and the <code>prefers-reduced-motion</code> rule: all conform.<br>- Missing skip link on <code>mentions.html</code>: not reported. That page has no repeated blocks, so no skip link is needed there.</p><p>**Could not verify without running the page in a browser**<br>- The real rendering of the default <code>&lt;progress&gt;</code> element and its colours.<br>- The 24×24 px target size of the nav and footer links, and of the reserve buttons.<br>- The content of <code>plan.svg</code> beyond its &quot;Piscine&quot; label, which I need to write the right alt text.<br>- Keyboard and screen-reader behaviour of the reservation flow, since it depends on the API.</p><p>Outside my axis: <code>app.js</code> redirects to <code>connexion.html</code>, which is not in the repository.</p></details><details class="card"><summary>Security agent summary</summary><p>## Security audit summary</p><p>**Examined:** <code>src/server.js</code>, <code>src/routes/auth.js</code>, <code>src/routes/creneaux.js</code>, <code>src/middleware/authentification.js</code>, <code>src/db.js</code>, <code>scripts/initialiser.js</code>, <code>public/js/app.js</code>, <code>public/index.html</code>, <code>public/mentions.html</code>, <code>tests/creneaux.test.js</code>, <code>package.json</code>, <code>.env.example</code>, <code>.gitignore</code>, <code>.gitattributes</code>, <code>README.md</code>, and the three SVGs. I searched the whole repository for <code>innerHTML</code>, <code>eval</code>, <code>exec</code>, <code>Math.random</code>, weak hashes, secret-like names and <code>&lt;script&gt;</code>/URL patterns.</p><p>**Checked and found fine:**<br>- Login and token checks: bcrypt with cost 12, JWT verified with <code>HS256</code> only (no <code>none</code>), reservation uses the id from the token, no IDOR.<br>- Rate limit on login: 10 attempts per 15 minutes.<br>- Helmet, 100 kb body limit, CORS limited to an allowlist without credentials.<br>- Errors return a generic 500, and the server listens only on 127.0.0.1.<br>- Front end builds the DOM with <code>textContent</code>, and there are no third-party scripts (so SRI does not apply).<br>- <code>.env</code> is in <code>.gitignore</code>.<br>- The SQL injection lead is not exploitable: <code>colonne</code> only ever holds a fixed column name. I reported the weak lookup as a minor finding instead.</p><p>**Gitleaks:** the hit at <code>.env.example:4</code> is a placeholder, not a real secret. The real risk is that the server accepts it (finding 1). The scanner also missed the demo bcrypt hash and the password written in the <code>initialiser.js</code> comment (finding 2).</p><p>**Not reported, but to check:**<br>- <code>bcrypt@5.1.1</code> pulls in <code>tar</code> (critical) through <code>@mapbox/node-pre-gyp</code>. It is not in the audit&#39;s direct list, so I did not report it. It matters at install time. Run <code>npm audit</code> after the lockfile exists.<br>- <code>connexion.html</code> is linked from <code>app.js</code> but does not exist. The token in <code>sessionStorage</code> is therefore never set. This is a functional gap; I did not check its security impact.<br>- <code>mentions.html</code> says emails are deleted after a year of inactivity. No code does this. This is a data-retention and GDPR point, so I left it out.<br>- No Dockerfile, nginx config or CI file was in the inventory. I could not check container user, base image pinning, TLS or CI permissions.<br>- If a reverse proxy sits in front, <code>trust proxy</code> is not set. The login limiter would then count all users as one IP. I could not verify this without the deployment config.</p><p>**Needs running the code:**<br>- That the demo bcrypt hash matches the password named in the comment.<br>- The real timing gap in login.<br>- That <code>tri=constructor</code> returns a 500.<br>- That the <code>.env</code> file is not in git history.<br>- Results of <code>npm audit</code> after upgrades.</p></details><details class="card"><summary>Green IT agent summary</summary><p>Audit done on the Green IT axis: four minor findings, no major or critical ones. The repository is small and mostly well built.</p><p>**What I examined:** every source file on the client and server side (<code>public/js/app.js</code>, <code>public/index.html</code>, <code>public/css/style.css</code>, <code>public/mentions.html</code>, <code>src/server.js</code>, <code>src/routes/*.js</code>, <code>src/middleware/authentification.js</code>, <code>src/db.js</code>, <code>scripts/initialiser.js</code>), plus <code>package.json</code>, <code>.gitignore</code>, the tests and the README. I also checked the Green IT facts from the inventory against the code.</p><p>**Findings reported (all minor):**<br>1. <code>app.js:58</code>: the affluence poll runs every 60 s forever, including in hidden tabs. The fix pauses it on <code>visibilitychange</code>.<br>2. <code>app.js:4</code>: <code>Intl.DateTimeFormat</code> is rebuilt on every call, and each slot calls it twice. The fix builds it once.<br>3. <code>initialiser.js:6</code>: no index on <code>creneaux.debut</code>, which the list query filters and sorts on. Impact is small for a short schedule.<br>4. <code>mentions.html:13</code>: the legal page promises deletion of personal data after one year, but no code purges anything, and reservations are kept forever.</p><p>**Lead checked and not reported:**<br>- The tiny SVG (198 B) without width/height is styled by CSS, so the layout shift is negligible.<br>- The per-request <code>db.prepare</code> in the affluence and reservation routes costs microseconds, so it is not worth a finding.<br>- No dependency is heavy or unused. <code>eslint</code> is used by the <code>lint</code> script.</p><p>**Good practices already in place:** gzip/brotli compression, <code>express.static</code> with <code>maxAge: 7d</code>, <code>Cache-Control</code> on the API, <code>LIMIT/OFFSET</code> pagination, whitelisted sort column, prepared statements at module level in <code>auth.js</code>, a single transaction for reservations, no third-party resources, small SVG images (283 B, 551 B, 198 B), no CSS framework, and a <code>prefers-reduced-motion</code> rule.</p><p>**Outside my axis, noticed while reading:**<br>- The <code>README</code> tells users to run <code>npm ci</code>, but there is no <code>package-lock.json</code>, so the install will fail.<br>- The <code>creneaux.debut</code> filter compares an ISO string (<code>T</code> separator) with <code>datetime(&#39;now&#39;)</code> (space separator). Same-day slots are probably mis-filtered. This is a functional bug.</p><p>**Could not verify without running the code:** the real cost of the formatter and index at production volume, the actual request volume from the polling, and the browser-side timing and network measurements.</p></details>
+<p class="muted">Cost of the audit: 59 model requests in 147 s, 553,065 input tokens (including 377,893 read from the cache) and 78,180 output tokens.</p>
+<details class="card"><summary>Inventory given to the agents</summary><pre><code>Repository: audit-05-piscine (commit 27b258a)
+19 files, 15.4 kB in total (excluding .git and node_modules).
+
+## Files
+- .env.example — 217 B, 6 lines
+- .gitattributes — 32 B, 3 lines
+- .gitignore — 25 B, 4 lines
+- package.json — 649 B, 28 lines
+- public/css/style.css — 1.6 kB, 117 lines
+- public/img/logo.svg — 283 B, 2 lines
+- public/img/plan.svg — 551 B, 2 lines
+- public/img/vague.svg — 198 B, 2 lines
+- public/index.html — 2.9 kB, 82 lines
+- public/js/app.js — 2.2 kB, 59 lines
+- public/mentions.html — 623 B, 18 lines
+- README.md — 374 B, 23 lines
+- scripts/initialiser.js — 886 B, 16 lines
+- src/db.js — 169 B, 7 lines
+- src/middleware/authentification.js — 508 B, 16 lines
+- src/routes/auth.js — 1.1 kB, 28 lines
+- src/routes/creneaux.js — 1.7 kB, 42 lines
+- src/server.js — 1.1 kB, 42 lines
+- tests/creneaux.test.js — 397 B, 14 lines
+
+## npm manifests
+- package.json (piscine-tilleuls) — lockfile MISSING
+  - dependencies: bcrypt@5.1.1, better-sqlite3@11.7.0, compression@1.7.5, express@4.21.2, express-rate-limit@7.4.1, helmet@8.0.0, jsonwebtoken@9.0.2
+  - devDependencies: eslint@9.17.0
+
+## gitleaks (secret detection)
+- .env.example:4 — generic-api-key — Detected a Generic API Key, potentially exposing access to various services and sensitive operations.
+
+## npm audit (known vulnerabilities of the dependencies)
+Direct dependencies (declared in the package.json):
+- compression &lt;=1.8.1 — high — compression vulnerable to Denial of Service via memory leak on premature response close; via on-headers — fix: compression@1.8.2 [package.json]
+- eslint 9.10.0 - 9.26.0 — low — via @eslint/plugin-kit — fix: eslint@9.39.5 [package.json]
+- express 4.0.0-rc1 - 4.22.2 || 5.0.0-alpha.1 - 5.0.1 — high — via body-parser; via path-to-regexp; via qs — fix: express@4.22.3 [package.json]
+Vulnerable transitive dependencies (pulled by the previous ones): @eslint/plugin-kit (low), @mapbox/node-pre-gyp (high), body-parser (high), on-headers (low), path-to-regexp (high), qs (moderate), tar (critical).
+
+## Accessibility pre-scan
+Static pre-scan computed by code, for the accessibility agent. These are starting points: check each one in the file before reporting it, and look for what a static scan cannot see. Headings inside a template loop are counted once.
+
+### Pages (templates assembled with their includes)
+- public/index.html
+  - &lt;html lang&gt;: &quot;fr&quot; (public/index.html:2)
+  - &lt;title&gt;: &quot;Piscine des Tilleuls — horaires et affluence&quot;
+  - landmarks: header, nav, main, footer
+  - headings: h1 → h2 → h2 → h2 → h2; 1 h1
+  - skip link as first link: yes
+- public/mentions.html
+  - &lt;html lang&gt;: &quot;fr&quot; (public/mentions.html:2)
+  - &lt;title&gt;: &quot;Mentions légales — Piscine des Tilleuls&quot;
+  - landmarks: main
+  - headings: h1; 1 h1
+  - skip link as first link: no
+
+### Elements and focus
+- public/index.html:61 — dynamic content not announced — &lt;ul id=&quot;liste-creneaux&quot;&gt; has its content or state changed by a script (public/js/app.js:23) but has no aria-live or live role: screen reader users are not told it changed
+- public/index.html:68 — img without alt — &lt;img src=&quot;img/plan.svg&quot;&gt; has no alt attribute
+
+### Contrast (WCAG 1.4.3, computed from the declared CSS colors: 5 text/background pair(s) checked)
+No pair below the required ratio.
+
+## Security facts (computed by code and given to the Security agent only: leads to check in the code, not findings)
+
+### Express routes (full path, middleware in front of the handler, warnings)
+- POST /api/auth/connexion — src/routes/auth.js:11 — middleware: limiteur
+- GET /api/creneaux — src/routes/creneaux.js:9 — middleware: none
+- GET /api/creneaux/affluence — src/routes/creneaux.js:20 — middleware: none
+- POST /api/creneaux/:id/reservation — src/routes/creneaux.js:34 — middleware: authentifier
+
+### Server settings
+- Security headers: helmet() or explicit headers found (check which ones).
+- Rate limiting: found at src/routes/auth.js:4, src/routes/auth.js:8.
+
+### SQL built from strings (concatenation or template literal)
+- src/routes/creneaux.js:14 — WHERE debut &gt;= datetime(&#39;now&#39;) ORDER BY ${colonne} LIMIT ? OFFSET ?`) — uses `colonne` (from req.query, line 10)
+
+## Green IT facts (computed by code and given to the Green IT agent only: leads to check in the code, not findings)
+
+### Heavy assets (≥ 100.0 kB)
+None.
+
+### Dependency usage (import sites, and uses of the imported name in that file; &quot;uses not counted&quot;: named or side-effect import, count them in the file)
+- bcrypt: imported at src/routes/auth.js:2 (1 use)
+- better-sqlite3: imported at src/db.js:1 (1 use)
+- compression: imported at src/server.js:3 (1 use)
+- express: imported at src/routes/auth.js:1 (2 uses), src/routes/creneaux.js:1 (1 use), src/server.js:1 (3 uses)
+- express-rate-limit: imported at src/routes/auth.js:4 (1 use)
+- helmet: imported at src/server.js:2 (1 use)
+- jsonwebtoken: imported at src/middleware/authentification.js:1 (1 use), src/routes/auth.js:3 (1 use)
+- eslint (dev): never imported in the code (may still be used indirectly: view engine, CLI, config, plugin — check before reporting)
+
+### Third-party resources loaded by pages and style sheets
+None.
+
+### Server delivery
+- Express: a compression middleware is used (good practice already present).
+- Express static files at src/server.js:29: HTTP cache configured (good practice already present) — app.use(express.static(path.join(__dirname, &quot;../public&quot;), { maxAge: &quot;7d&quot; }));
+
+### Periodic timers (setInterval)
+- public/js/app.js:58 — setInterval every 60 * 1000 ms, no clearInterval in the file: setInterval(chargerAffluence, 60 * 1000);
+
+### Images without dimensions, or list images without lazy loading
+- public/index.html:43 — no width/height: &lt;img src=&quot;img/vague.svg&quot; alt=&quot;&quot; class=&quot;separateur&quot;&gt;</code></pre></details>
+</main>
+</body>
+</html>
