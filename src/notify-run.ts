@@ -58,6 +58,10 @@ async function main(): Promise<void> {
         );
         process.exit(1);
     }
+    const envFile = path.join(PROJECT_ROOT, '.env');
+    if (fs.existsSync(envFile)) {
+        process.loadEnvFile(envFile);
+    }
     const data = JSON.parse(fs.readFileSync(path.join(directory, 'findings.json'), 'utf8')) as {
         repository: string;
         commit: string | null;
@@ -76,7 +80,8 @@ async function main(): Promise<void> {
         rejected: data.rejected,
         summary: {summary: '', priorities},
         failedAxes: [],
-        reportPath: path.resolve(directory, 'REPORT.html')
+        reportPath: path.resolve(directory, 'REPORT.html'),
+        studioUrl: process.env.STUDIO_URL
     });
     if (dryRun) {
         const payloads = {discord: discordPayload, slack: slackPayload};
@@ -87,10 +92,6 @@ async function main(): Promise<void> {
             }
         }
         return;
-    }
-    const envFile = path.join(PROJECT_ROOT, '.env');
-    if (fs.existsSync(envFile)) {
-        process.loadEnvFile(envFile);
     }
     const {channels, warnings} = configuredChannels(process.env);
     warnings.forEach((warning) => console.warn(`⚠ ${warning}`));

@@ -353,6 +353,9 @@ DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/…   # channel settings > 
 SLACK_WEBHOOK_URL=https://hooks.slack.com/services/…      # a Slack app with Incoming Webhooks
 ```
 
+The message links to the page of the run in the Audit Studio: `STUDIO_URL` sets its address (default
+`http://127.0.0.1:4173`, the address of `npm run studio`).
+
 `npm run notify -- reports/<repository>/<run>` posts the notification of a run that is already written, without
 calling the model; with `--dry-run` (or `--dry-run slack`), it prints the messages instead of sending them,
 which needs no webhook. `--no-notify` turns notifications off for one audit.

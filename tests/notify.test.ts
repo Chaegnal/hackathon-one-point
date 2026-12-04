@@ -63,6 +63,10 @@ test('Discord and Slack payloads carry the summary but never an extract', () => 
         assert.match(text, /Accessibility\*? · (🟩|:large_green_square:) Grade B/);
         assert.match(text, /1 critical · 0 major · 0 minor/);
         assert.ok(text.includes('2026-12-04_14-28-45Z'), 'the run id identifies the report');
+        assert.ok(
+            text.includes('http://127.0.0.1:4173/#/project/audit-finale/2026-12-04_14-28-45Z'),
+            'a link opens the run in the Studio'
+        );
         assert.ok(!text.includes('sk_live_should_never_leave'), 'extracts can quote secrets');
     }
     const embed = (discordPayload(notification).embeds as Array<{color: number; fields: unknown[]}>)[0];
@@ -159,4 +163,13 @@ test('the Slack message respects the Block Kit limits, even with long priorities
         }
     }
     assert.match(JSON.stringify(payload), /Security failed: the report is incomplete/);
+});
+
+test('the dashboard link follows STUDIO_URL and ignores a value that is not a web address', async () => {
+    const {dashboardLink} = await import('../src/notify.ts');
+    assert.equal(
+        dashboardLink('https://studio.example.com/', 'my repo', 'run-1'),
+        'https://studio.example.com/#/project/my%20repo/run-1'
+    );
+    assert.equal(dashboardLink('javascript:alert(1)', 'r', 'x'), 'http://127.0.0.1:4173/#/project/r/x');
 });

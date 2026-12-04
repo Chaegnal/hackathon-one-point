@@ -34,6 +34,8 @@ export interface Notification {
     reportPath: string;
     /** Name of the report directory (reports/<repository>/<run>), which identifies the run. */
     runId: string;
+    /** Page of the run in the Audit Studio dashboard. */
+    dashboardUrl: string;
 }
 
 export interface NotificationInput {
@@ -46,6 +48,8 @@ export interface NotificationInput {
     summary: Summary | null;
     failedAxes: Axis[];
     reportPath: string;
+    /** Address of the Audit Studio (STUDIO_URL); default: the address `npm run studio` serves. */
+    studioUrl?: string;
 }
 
 // Webhook hosts accepted for each channel: a mistyped variable cannot send the summary to another site.
@@ -54,6 +58,16 @@ const SLACK_WEBHOOK = /^https:\/\/hooks\.slack\.com\//;
 const REQUEST_TIMEOUT_MS = 10_000;
 // Discord limits: 1024 characters per field value, 4096 for the description.
 const MAX_FIELD_LENGTH = 1024;
+
+const DEFAULT_STUDIO_URL = 'http://127.0.0.1:4173';
+
+/** Link to the page of a run in the Studio (its #/project/<repository>/<run> route). */
+export function dashboardLink(studioUrl: string | undefined, repository: string, runId: string): string {
+    const base =
+        studioUrl && /^https?:\/\/\S+$/.test(studioUrl.trim()) ? studioUrl.trim() : DEFAULT_STUDIO_URL;
+
+    return `${base.replace(/\/+$/, '')}/#/project/${encodeURIComponent(repository)}/${encodeURIComponent(runId)}`;
+}
 
 export function buildNotification(input: NotificationInput): Notification {
     const axes = {} as Notification['axes'];
@@ -84,7 +98,12 @@ export function buildNotification(input: NotificationInput): Notification {
         rejected: input.rejected.length,
         priorities: input.summary?.priorities ?? [],
         reportPath: input.reportPath,
-        runId: path.basename(path.dirname(input.reportPath))
+        runId: path.basename(path.dirname(input.reportPath)),
+        dashboardUrl: dashboardLink(
+            input.studioUrl,
+            input.repository,
+            path.basename(path.dirname(input.reportPath))
+        )
     };
 }
 
@@ -164,9 +183,11 @@ export function discordPayload(notification: Notification, withLogo = false): Re
             {
                 author: {name: BRAND, ...(withLogo ? {icon_url: `attachment://${LOGO_NAME}`} : {})},
                 title: truncate(title(notification, 'discord'), 256),
+                url: notification.dashboardUrl,
                 description: truncate(
                     [
                         reasons.map((reason) => `⚠️ ${reason}`).join('\n'),
+                        `📊 [Open in Audit Studio](${notification.dashboardUrl})`,
                         `📄 Report: \`${notification.reportPath}\``
                     ]
                         .filter(Boolean)
@@ -232,6 +253,17 @@ export function slackPayload(notification: Notification): Record<string, unknown
                         fields: [
                             {type: 'mrkdwn', text: `*Project*\n${notification.repository}`},
                             {type: 'mrkdwn', text: `*Run*\n\`${notification.runId}\``}
+                        ]
+                    },
+                    {
+                        type: 'actions',
+                        elements: [
+                            {
+                                type: 'button',
+                                text: {type: 'plain_text', text: 'Open in Audit Studio'},
+                                url: notification.dashboardUrl,
+                                style: 'primary'
+                            }
                         ]
                     },
                     {type: 'divider'},

@@ -264,7 +264,8 @@ async function main(): Promise<void> {
             rejected,
             summary,
             failedAxes: failedAxes.map((trace) => trace.agent.replace(/^axis-/, '') as Axis),
-            reportPath: path.join(outputDirectory, 'REPORT.html')
+            reportPath: path.join(outputDirectory, 'REPORT.html'),
+            studioUrl: process.env.STUDIO_URL
         });
         for (const line of await sendNotifications(notification, notifications.channels)) {
             console.log(`${line.endsWith('sent') ? '✔' : '⚠'} ${line}`);
