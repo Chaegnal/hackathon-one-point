@@ -374,3 +374,26 @@ test('input on a later line is not blamed on a statement without semicolons', ()
         cleanup();
     }
 });
+
+test('a body size limit is not a rate limit', () => {
+    const route = (middleware: string[]) => ({
+        method: 'POST',
+        path: '/api/auth/login',
+        file: 'f.js',
+        line: 1,
+        middleware,
+        readsCurrentUser: false
+    });
+    assert.ok(
+        describeRouteRisks(route(['bodyParser.json({ limit: "50mb" })'])).includes(
+            'no rate limit on this route'
+        )
+    );
+    assert.ok(
+        describeRouteRisks(route(['express.urlencoded({ limit: "1mb" })'])).includes(
+            'no rate limit on this route'
+        )
+    );
+    assert.deepEqual(describeRouteRisks(route(['loginLimiter'])), []);
+    assert.deepEqual(describeRouteRisks(route(['rateLimit({ max: 5 })'])), []);
+});

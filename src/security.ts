@@ -804,10 +804,13 @@ export function describeRouteRisks(route: Route): string[] {
     if (takesId && hasAuth && !route.readsCurrentUser) {
         risks.push('takes an id but never reads the logged-in user: possible IDOR');
     }
-    if (
-        SENSITIVE_ROUTE.test(route.path) &&
-        !route.middleware.some((name) => RATE_LIMIT_MIDDLEWARE.test(name))
-    ) {
+    // The callee only, and never plumbing: `bodyParser.json({ limit: "50mb" })` is not a rate limit.
+    const hasRateLimit = route.middleware.some(
+        (name) =>
+            !INFRASTRUCTURE_MIDDLEWARE.test(name) &&
+            RATE_LIMIT_MIDDLEWARE.test(/^[\w$.]+/.exec(name)?.[0] ?? '')
+    );
+    if (SENSITIVE_ROUTE.test(route.path) && !hasRateLimit) {
         risks.push('no rate limit on this route');
     }
 
