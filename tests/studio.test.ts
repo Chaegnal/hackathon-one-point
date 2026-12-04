@@ -230,6 +230,33 @@ test('advancePipeline: a failed audit fails its running steps and keeps the erro
     );
     assert.equal(pipeline.error, 'Claude API rate limit reached. Try again in a moment.');
 
+    const partial = createPipeline(['accessibility', 'security'], 0);
+    for (const line of [
+        '▶ Axis agents (m, effort high)',
+        '  Accessibility: 3 findings in 3 turns (30 s, stop: end_turn)',
+        '  Security: 0 findings in 2 turns (12 s, stop: error)',
+        '▶ Extract check: 0 extract(s) not found out of 3 findings',
+        '▶ Summary: 3 findings retained, 0 rejected',
+        '✔ Report written: reports/site/2026-12-04_14-41-13Z/REPORT.md',
+        '✖ security failed: the report is incomplete, run the audit again.'
+    ]) {
+        advancePipeline(partial, line, 1);
+    }
+    endPipeline(partial, false, 2);
+    assert.deepEqual(
+        partial.steps.map((step) => `${step.key}:${step.status}`),
+        [
+            'inventory:done',
+            'accessibility:done',
+            'security:failed',
+            'extracts:done',
+            'verification:skipped',
+            'summary:done',
+            'report:done'
+        ],
+        'an axis that ends on an error is failed, the rest of the partial report is done'
+    );
+
     const unverified = createPipeline(['security'], 0);
     advancePipeline(unverified, '▶ Axis agents (m, effort high)', 1);
     advancePipeline(unverified, '▶ Extract check: 0 extract(s) not found out of 0 findings', 2);

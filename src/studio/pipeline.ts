@@ -120,12 +120,15 @@ export function advancePipeline(pipeline: Pipeline, line: string, now: number): 
     } else if (axisDone && AXIS_BY_LABEL.has(axisDone[1]!)) {
         const step = pipeline.steps.find((candidate) => candidate.key === AXIS_BY_LABEL.get(axisDone[1]!));
         if (step) {
-            finish(step, now);
+            // An agent that failed every attempt still prints its line, with the "error" stop reason.
+            finish(step, now, /stop: error\)$/.test(text) ? 'failed' : 'done');
             step.detail = plural(axisDone[2]!, 'finding');
         }
     } else if (axisRetry && AXIS_BY_LABEL.has(axisRetry[1]!)) {
         const step = pipeline.steps.find((candidate) => candidate.key === AXIS_BY_LABEL.get(axisRetry[1]!));
-        if (step) step.detail = 'API error, retrying';
+        if (step) {
+            step.detail = 'API error, retrying';
+        }
     } else if (extracts) {
         // The CLI prints this line once the check is over: it is a step of code, without wait.
         axisSteps.forEach((step) => finish(step, now));

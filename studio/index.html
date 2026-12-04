@@ -2411,14 +2411,17 @@ ${workflowGraph(audit)}`;
                 const ends = pendingEnds.splice(0);
                 if (!ends.length) return;
                 const failed = ends.filter((a) => a.status === 'failed');
-                const link = (a) => `<a href="#/audit/${enc(a.id)}">${esc(a.repository)}</a>`;
-                const text =
+                // The same sentence twice: with links for the toast, as plain text for the system notification.
+                const sentence = (name) =>
                     ends.length === 1
                         ? ends[0].status === 'done'
-                            ? `Audit of ${link(ends[0])} finished.`
-                            : `Audit of ${link(ends[0])} failed.`
-                        : `${ends.length} audits ${failed.length ? `ended, ${failed.length} failed` : 'finished'}: ${ends.map(link).join(', ')}.`;
-                showToast(text, failed.length > 0);
+                            ? `Audit of ${name(ends[0])} finished.`
+                            : `Audit of ${name(ends[0])} failed.`
+                        : `${ends.length} audits ${failed.length ? `ended, ${failed.length} failed` : 'finished'}: ${ends.map(name).join(', ')}.`;
+                showToast(
+                    sentence((a) => `<a href="#/audit/${enc(a.id)}">${esc(a.repository)}</a>`),
+                    failed.length > 0
+                );
                 if (document.hidden) {
                     titleBefore ??= document.title;
                     document.title = `${failed.length ? '✕' : '✓'} ${titleBefore}`;
@@ -2426,8 +2429,10 @@ ${workflowGraph(audit)}`;
                         localStorage.getItem('studio-notify') === 'on' &&
                         window.Notification?.permission === 'granted'
                     ) {
-                        const plain = text.replace(/<[^>]+>/g, '');
-                        const notice = new Notification('Audit Studio', {body: plain, tag: 'studio-audits'});
+                        const notice = new Notification('Audit Studio', {
+                            body: sentence((a) => a.repository),
+                            tag: 'studio-audits'
+                        });
                         notice.onclick = () => {
                             focus();
                             location.hash = ends.length === 1 ? `#/audit/${ends[0].id}` : '#/audits';
@@ -2472,6 +2477,10 @@ ${workflowGraph(audit)}`;
                     paintBadge();
                     for (const slot of document.querySelectorAll('.run-slot'))
                         slot.innerHTML = runningLink(slot.dataset.repository);
+                    // The page on screen may predate the snapshot (first load, or a reconnection).
+                    if (view.querySelector('#jobs')) renderAudits();
+                    const shown = [...activity.values()].find((a) => location.hash === `#/audit/${a.id}`);
+                    if (shown) paintAudit(shown);
                 });
                 source.addEventListener('audit', (e) => {
                     const audit = JSON.parse(e.data);
@@ -2504,7 +2513,7 @@ ${workflowGraph(audit)}`;
                         await renderCompare(parts[1], parts[2], parts[3]);
                     else if (parts[0] === 'new') renderNew(parts[1]);
                     else if (parts[0] === 'audits') renderAudits();
-                    else if (parts[0] === 'audit' && parts[1]) renderAudit(parts[1]);
+                    else if (parts[0] === 'audit' && parts[1]) await renderAudit(parts[1]);
                     else renderHome();
                 } catch (error) {
                     view.innerHTML = `<p class="notice error" role="alert">${esc(error.message)}</p><p><a href="#/">← All projects</a></p>`;
