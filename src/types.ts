@@ -76,7 +76,7 @@ export const FindingSchema = z.object({
         .string()
         .nullable()
         .describe(
-            'Name of the package, library or external service the fix adds to the project (e.g. "helmet", "dompurify"), or null if the fix only uses what the project already has.'
+            'Name of the package, library or external service the fix adds to the project: the name only, no command and no version (e.g. "helmet", or "helmet, cors" for several). null if the fix only uses what the project already has.'
         )
 });
 export type RawFinding = z.infer<typeof FindingSchema>;
@@ -93,7 +93,13 @@ export const VerdictSchema = z.object({
         .describe('Exact line number of the problem, or null if the finding is not about a line.'),
     justification: z
         .string()
-        .describe('One short factual sentence, at most 30 words: what you checked and what you saw.')
+        .describe('One short factual sentence, at most 30 words: what you checked and what you saw.'),
+    fix_code: z
+        .string()
+        .nullable()
+        .describe(
+            'Corrected fix code, ready to paste, only when the "fix_code" of the finding is wrong, incomplete or does not fit the surrounding code. null to keep it.'
+        )
 });
 
 /** Executive summary written from the retained findings. */

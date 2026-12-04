@@ -56,6 +56,7 @@ For each finding of the list:
    - "confirmed": the problem does exist at the quoted location, as described.
    - "rejected": the problem does not exist, it is already handled elsewhere in the code, it is speculative, it does not belong to the stated axis, or it duplicates another finding of the list (in that case keep the most precise one and give the identifier of the duplicate in the justification).
 3. Give the severity you retain according to the scale below (keep the agent's one if it is right), and the right line number if the one of the finding is shifted.
+4. For a confirmed finding, check its "fix_code": the report presents it as ready to paste. It must fix the problem, be valid code in the language of the file, fit the surrounding code (names, imports, indentation of the statement) and only add the package named in "new_dependency". If it does not, give the corrected code in "fix_code" of submit_verdict; otherwise leave it null.
 
 The "extract_check" field of each finding says whether the quoted extract was found as is in the file by an automatic check. If it is "not found", be especially careful: the finding may have been invented.
 

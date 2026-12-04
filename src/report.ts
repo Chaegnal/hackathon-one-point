@@ -245,10 +245,11 @@ function describeVerification(finding: Finding): string {
 
 /**
  * Fix code as displayed: secrets masked, blank lines around it dropped, and the indentation the lines share
- * removed, since the model often copies the indentation of the file. null when there is no code.
+ * removed, since the model often copies the indentation of the file. Tabs are kept as they are: some files
+ * require them (a Makefile recipe). null when there is no code.
  */
 export function formatFixCode(code: string | null): string | null {
-    const lines = (code ?? '').replaceAll('\t', '    ').split('\n');
+    const lines = (code ?? '').split('\n');
     while (lines.length > 0 && !lines[0]!.trim()) {
         lines.shift();
     }
@@ -258,11 +259,19 @@ export function formatFixCode(code: string | null): string | null {
     if (lines.length === 0) {
         return null;
     }
-    const indent = Math.min(
-        ...lines.filter((line) => line.trim()).map((line) => line.length - line.trimStart().length)
-    );
+    // The leading whitespace common to all non-blank lines, compared character by character so that a tab
+    // is never mistaken for spaces.
+    const indents = lines.filter((line) => line.trim()).map((line) => /^\s*/.exec(line)![0]);
+    let shared = indents[0]!;
+    for (const indent of indents) {
+        while (!indent.startsWith(shared)) {
+            shared = shared.slice(0, -1);
+        }
+    }
 
-    return maskSecrets(lines.map((line) => line.slice(indent).trimEnd()).join('\n'));
+    return maskSecrets(
+        lines.map((line) => line.slice(Math.min(shared.length, line.length)).trimEnd()).join('\n')
+    );
 }
 
 function renderFix(finding: Finding): string[] {
@@ -286,7 +295,7 @@ function renderDependencyWarning(finding: Finding): string[] {
 
     return [
         '',
-        `${LIST_ITEM_INDENT}> ⚠️ **New dependency:** this fix adds \`${finding.new_dependency.replaceAll('`', '')}\` to the project.`
+        `${LIST_ITEM_INDENT}> ⚠️ **New dependency:** this fix adds \`${finding.new_dependency.replaceAll('`', '').replace(/\s+/g, ' ')}\` to the project.`
     ];
 }
 

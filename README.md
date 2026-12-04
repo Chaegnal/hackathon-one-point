@@ -75,7 +75,8 @@ A few design choices:
   looks for it in the file: a missing file causes an automatic rejection, and an extract that cannot be
   found is flagged to the verifier.
 - **A second agent tries to contradict the first.** It reads the code around each finding again and
-  rejects false positives and duplicates. Rejected findings stay visible at the end of the report.
+  rejects false positives and duplicates. It also checks the fix code of each confirmed finding and
+  corrects it when it does not fit the code. Rejected findings stay visible at the end of the report.
 - **Agents can only read.** Their tools are limited to the files of the inventory; the content of the
   audited repository is treated as data, never as an instruction. A regular expression search that does
   not finish is interrupted after two seconds.
@@ -91,9 +92,12 @@ still runs and the report says so.
 
 ```bash
 npm install
-export ANTHROPIC_API_KEY=...        # or: ant auth login
+echo 'ANTHROPIC_API_KEY=...' > .env   # or: export ANTHROPIC_API_KEY=..., or: ant auth login
 npm run audit -- ../repos/audit-finale
 ```
+
+The audit reads the `.env` file at the root of this project when there is one; it is ignored by git. A
+variable already set in the environment wins over the file.
 
 | Option                 | Effect                                                                            |
 | ---------------------- | --------------------------------------------------------------------------------- |

@@ -301,6 +301,14 @@ test('a git remote becomes a link to the quoted line of the audited commit', () 
         buildFileUrlBase('git@gitlab.com:group/sub/repo.git', 'abc123'),
         'https://gitlab.com/group/sub/repo/-/blob/abc123'
     );
+    assert.equal(
+        buildFileUrlBase('https://gitlab.example.com:8443/group/repo.git', 'abc123'),
+        'https://gitlab.example.com:8443/group/repo/-/blob/abc123'
+    );
+    assert.equal(
+        buildFileUrlBase('ssh://git@gitlab.example.com:2222/group/repo.git', 'abc123'),
+        'https://gitlab.example.com/group/repo/-/blob/abc123'
+    );
     assert.equal(buildFileUrlBase('git@example.com:owner/repo.git', 'abc123'), null);
     assert.equal(buildFileUrlBase(null, 'abc123'), null);
 
@@ -320,13 +328,17 @@ test('a dependency the repository already declares is not flagged as new', () =>
     };
     const findings = [
         makeFinding({new_dependency: 'Helmet@7'}),
+        makeFinding({new_dependency: 'npm install helmet'}),
+        makeFinding({new_dependency: 'helmet (npm)'}),
         makeFinding({new_dependency: 'dompurify (npm)'}),
+        makeFinding({new_dependency: 'express-rate-limit and helmet'}),
+        makeFinding({new_dependency: 'npm install -D @types/node@24'}),
         makeFinding({new_dependency: '  '})
     ];
     checkNewDependencies(withDependency, findings);
     assert.deepEqual(
         findings.map((finding) => finding.new_dependency),
-        [null, 'dompurify (npm)', null]
+        [null, null, null, 'dompurify (npm)', 'express-rate-limit', 'npm install -D @types/node@24', null]
     );
 });
 
@@ -335,7 +347,10 @@ test('fix code loses the indentation copied from the file and its blank edge lin
         formatFixCode('\n    el.textContent =\n        "Bonjour " + prenom;  \n\n'),
         'el.textContent =\n    "Bonjour " + prenom;'
     );
-    assert.equal(formatFixCode('\t<p>\n\t\t<b>x</b>\n\t</p>'), '<p>\n    <b>x</b>\n</p>');
+    assert.equal(formatFixCode('\t<p>\n\t\t<b>x</b>\n\t</p>'), '<p>\n\t<b>x</b>\n</p>');
+    // A tab is kept wherever it is: a Makefile recipe needs it, and so does a value it separates.
+    assert.equal(formatFixCode('build:\n\ttsc -p .\n'), 'build:\n\ttsc -p .');
+    assert.equal(formatFixCode('    x\ty'), 'x\ty');
     assert.equal(formatFixCode('  \n '), null);
     assert.equal(formatFixCode(null), null);
 });

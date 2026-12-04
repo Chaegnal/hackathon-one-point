@@ -57,9 +57,8 @@ function loadEnvFile(): void {
     if (!fs.existsSync(envFile)) {
         return;
     }
-    const exported = {...process.env};
+    // Node does not override a variable that is already set.
     process.loadEnvFile(envFile);
-    Object.assign(process.env, exported);
 }
 
 async function main(): Promise<void> {

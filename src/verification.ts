@@ -89,9 +89,32 @@ export function checkExtracts(inventory: Inventory, findings: Finding[]): void {
     }
 }
 
+/** Words that come with package names in a `new_dependency` value without naming a package. */
+const DEPENDENCY_FILLER_WORDS = new Set(['and', 'or', 'the', 'npm', 'yarn', 'pnpm', 'install', 'add', 'i']);
+
+/**
+ * Package names quoted in a `new_dependency` value, in lower case and without their version: "npm install
+ * helmet@7", "express-rate-limit and helmet" or "helmet, cors (npm)". A scope keeps its leading "@".
+ */
+export function parseDependencyNames(value: string): string[] {
+    return value
+        .toLowerCase()
+        .split(/[\s,;+]+/)
+        .filter(
+            (word) =>
+                word && !DEPENDENCY_FILLER_WORDS.has(word) && !word.startsWith('-') && !word.startsWith('(')
+        )
+        .map((word) => {
+            const versionAt = word.indexOf('@', 1);
+
+            return versionAt > 0 ? word.slice(0, versionAt) : word;
+        });
+}
+
 /**
  * Deterministic check: a fix does not add a dependency that a package.json of the repository already
- * declares. Mutates the findings in place.
+ * declares. The declared names are dropped from the value, which is cleared when none is left. Mutates the
+ * findings in place.
  */
 export function checkNewDependencies(inventory: Inventory, findings: Finding[]): void {
     const declared = new Set(
@@ -102,12 +125,12 @@ export function checkNewDependencies(inventory: Inventory, findings: Finding[]):
         )
     );
     for (const finding of findings) {
-        // "helmet@7" or "helmet (npm)" name the package "helmet"; a scope keeps its leading "@".
-        const word = finding.new_dependency?.trim().split(/\s/)[0]?.toLowerCase() ?? '';
-        const versionAt = word.indexOf('@', 1);
-        const name = versionAt > 0 ? word.slice(0, versionAt) : word;
-        if (!name || declared.has(name)) {
+        const names = parseDependencyNames(finding.new_dependency ?? '');
+        const newNames = names.filter((name) => !declared.has(name));
+        if (newNames.length === 0) {
             finding.new_dependency = null;
+        } else if (newNames.length < names.length) {
+            finding.new_dependency = newNames.join(', ');
         }
     }
 }
@@ -137,7 +160,10 @@ async function verifyGroup(
         extract: finding.extract,
         extract_check: describeExtractCheck(finding),
         rule: finding.rule,
-        description: finding.description
+        description: finding.description,
+        fix_code: finding.fix_code,
+        fix_note: finding.fix_note,
+        new_dependency: finding.new_dependency
     }));
     const scope = group[0]?.file ? `about the file "${group[0].file}"` : 'about the repository as a whole';
 
@@ -175,6 +201,9 @@ async function verifyGroup(
                         input.line <= lines.length;
                     if (input.verdict === 'confirmed' && isLineValid) {
                         finding.line = input.line;
+                    }
+                    if (input.verdict === 'confirmed' && input.fix_code?.trim()) {
+                        finding.fix_code = input.fix_code;
                     }
 
                     return `Verdict recorded for ${finding.id}.`;
