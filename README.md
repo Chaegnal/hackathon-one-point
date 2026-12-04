@@ -5,14 +5,14 @@ An agent that audits a code repository on three axes: **accessibility**, **secur
 Give it the path of a cloned repository. It explores the code on its own and writes a report in which every
 bad practice is sorted by axis, with a severity, the file and line, the proof and a fix ready to paste.
 
-**[The Suspense](#the-suspense-local-dashboard)**, a local dashboard, then shows every run: a quality
+The **[Audit Studio](#audit-studio-local-dashboard)**, a local dashboard, then shows every run: a quality
 gate, a grade per axis, the findings next to their code, and what changed between two runs.
 
-![The results of audit-finale in The Suspense: quality gate failed, grade E on the three axes, the list of problems, and one problem opened on its code](docs/studio-results.png)
+![The results of audit-finale in the Audit Studio: quality gate failed, grade E on the three axes, the list of problems, and one problem opened on its code](docs/studio-results.png)
 
 Built for the Epitech × onepoint hackathon of December 4, 2026.
 
-**On this page:** [Quick start](#quick-start) · [Usage](#usage) · [The Suspense](#the-suspense-local-dashboard) ·
+**On this page:** [Quick start](#quick-start) · [Usage](#usage) · [Audit Studio](#audit-studio-local-dashboard) ·
 [Reports](#reports) · [How it works](#how-it-works) · [Prompts](#prompts) · [Design choices](#design-choices) ·
 [Limits](#limits) · [What leaves the machine](#what-leaves-the-machine) · [Cost](#cost) ·
 [Development](#development)
@@ -45,14 +45,14 @@ npm run audit -- ../repos/audit-finale
 npm run studio                        # browse the runs: http://127.0.0.1:4173
 ```
 
-The report is written in `reports/audit-finale/<date>_<time>/`. Browse it in The Suspense, open
+The report is written in `reports/audit-finale/<date>_<time>/`. Browse it in the Audit Studio, open
 `REPORT.html` in a browser, or read `REPORT.md`.
 
 This first run uses `claude-haiku-5-5`, the cheapest model, meant for testing. For a report to deliver, add
 `--model claude-opus-5-5` (see [Which model](#which-model)).
 
 The audited repository can be anywhere on disk: the path is the only argument. The examples of this page, the
-evaluation and The Suspense assume the hackathon repositories (`audit-00-echauffement` to `audit-finale`)
+evaluation and the Audit Studio assume the hackathon repositories (`audit-00-echauffement` to `audit-finale`)
 are cloned next to this project, in `../repos/`.
 
 ### What a finding looks like
@@ -153,7 +153,7 @@ controlled test.
 - An agent stops after 80 iterations (one model request each). The report says so when that cap is reached,
   because its exploration may then be incomplete.
 
-## The Suspense (local dashboard)
+## Audit Studio (local dashboard)
 
 ```bash
 npm run studio        # http://127.0.0.1:4173
@@ -172,7 +172,7 @@ A local page to browse the runs of `reports/`. For each repository it shows:
 - **A form to launch an audit**, followed live as the four phases of [How it works](#how-it-works). Each
   step says whether it is code or an AI agent, with its status, its duration and its result.
 
-![An audit of audit-00-echauffement in The Suspense: the four phases, done, with the verified files](docs/studio-workflow.png)
+![An audit of audit-00-echauffement in the Audit Studio: the four phases, done, with the verified files](docs/studio-workflow.png)
 
 The Activity page lists the audits launched from the Studio and keeps them after a restart. When one ends, a
 notification says what changed since the previous audit. Audits run from a terminal appear in the projects
@@ -444,7 +444,7 @@ A report is a list of problems that were found and checked, not the proof that t
 | semgrep                                          | Nothing about the code (`--metrics=off`); it only downloads its rules                                         | `--no-semgrep`                      |
 | Discord, Slack (only when a webhook is set)      | The grades, counts, quality gate, priorities (secrets masked), project, run and report path; never an extract | Unset the webhook, or `--no-notify` |
 
-The Suspense adds nothing to this list: it has no dependency and only listens on `127.0.0.1`.
+The Audit Studio adds nothing to this list: it has no dependency and only listens on `127.0.0.1`.
 
 **Never sent for the dependency checks:**
 
@@ -495,7 +495,7 @@ DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/…   # channel settings > 
 SLACK_WEBHOOK_URL=https://hooks.slack.com/services/…      # a Slack app with Incoming Webhooks
 ```
 
-The message links to the page of the run in The Suspense: `STUDIO_URL` sets its address (default
+The message links to the page of the run in the Audit Studio: `STUDIO_URL` sets its address (default
 `http://127.0.0.1:4173`, the address of `npm run studio`).
 
 `npm run notify -- reports/<repository>/<run>` posts the notification of a run that is already written, without
