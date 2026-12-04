@@ -227,6 +227,32 @@ export function formatExtract(extract: string): string {
 
 const escapeTableCell = (text: string): string => text.replace(/\|/g, '\\|').replace(/\n+/g, ' ');
 
+export const HISTORY_LEAKS_TITLE = 'Secrets removed but still in the git history';
+export const HISTORY_LEAKS_ADVICE =
+    'These secrets are no longer in the files, but a later commit does not erase them: anyone who can clone the repository reads them in the history. Revoke and replace each one; rewriting the history (git filter-repo) only helps once it is revoked.';
+
+/** Secrets that only `gitleaks git` found: reported by the code, since no current file holds them. */
+function renderHistoryLeaksSection(inventory: Inventory): string[] {
+    const leaks = inventory.gitleaksHistory.results;
+    if (leaks.length === 0) {
+        return [];
+    }
+
+    return [
+        `### ${HISTORY_LEAKS_TITLE} — ${leaks.length}`,
+        '',
+        HISTORY_LEAKS_ADVICE,
+        '',
+        '| File | Secret type | Added in commit |',
+        '|---|---|---|',
+        ...leaks.map(
+            (leak) =>
+                `| \`${escapeTableCell(leak.file)}:${leak.line}\` | ${escapeTableCell(leak.rule)} | \`${leak.commit}\` (${leak.date}) |`
+        ),
+        ''
+    ];
+}
+
 /** Masks secrets and indents the following lines so that code blocks stay inside the list item. */
 const formatListItemText = (text: string): string =>
     maskSecrets(text).replace(/\n/g, `\n${LIST_ITEM_INDENT}`);
@@ -417,7 +443,7 @@ function renderMethodSection(inventory: Inventory, axisTraces: Trace[]): string[
     const lines: string[] = [
         '## Method and limits',
         '',
-        '1. **Inventory** (code, no model): file tree, weight and dimensions of the files, detection of generated code, npm manifests, `gitleaks` and `npm audit`.',
+        '1. **Inventory** (code, no model): file tree, weight and dimensions of the files, detection of generated code, npm manifests, `gitleaks` (current files and git history) and `npm audit`.',
         '2. **One agent per axis**: each one explores the repository on its own with read tools (`list_files`, `read_file`, `search`) and a checklist taken from the standards (RGAA/WCAG, OWASP, RGESN/CNUMR).',
         '3. **Verification**: an automatic check finds each quoted extract in its file and realigns the line number; then a contradicting agent reads the code again and confirms, corrects or rejects each finding.',
         '4. **Report**: sorted by axis and severity, with a summary written from the retained findings only.',
@@ -427,6 +453,9 @@ function renderMethodSection(inventory: Inventory, axisTraces: Trace[]): string[
     ];
     if (!inventory.gitleaks.isAvailable) {
         lines.push(`- gitleaks did not run: ${inventory.gitleaks.note}.`);
+    }
+    if (inventory.gitleaksHistory.note) {
+        lines.push(`- gitleaks on the git history: ${inventory.gitleaksHistory.note}.`);
     }
     if (inventory.npmAudit.note) {
         lines.push(`- ${inventory.npmAudit.note}.`);
@@ -514,6 +543,9 @@ export function renderReport(data: ReportData): string {
         }
         for (const finding of axisFindings) {
             lines.push(renderFinding(finding, inventory), '');
+        }
+        if (axis === 'security') {
+            lines.push(...renderHistoryLeaksSection(inventory));
         }
     }
 

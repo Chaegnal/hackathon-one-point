@@ -103,7 +103,7 @@ async function main(): Promise<void> {
     const inventory = buildInventory(root, {isNpmAuditEnabled: config.isNpmAuditEnabled});
     const inventoryText = formatInventory(inventory);
     console.log(
-        `  ${inventory.files.length} files, ${inventory.gitleaks.results.length} gitleaks secret(s), ${inventory.npmAudit.results.length} vulnerable dependencies`
+        `  ${inventory.files.length} files, ${inventory.gitleaks.results.length} gitleaks secret(s) + ${inventory.gitleaksHistory.results.length} removed but still in the git history, ${inventory.npmAudit.results.length} vulnerable dependencies`
     );
 
     const outputDirectory = path.resolve(

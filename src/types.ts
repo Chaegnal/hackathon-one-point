@@ -167,6 +167,14 @@ export interface SecretLeak {
     description: string;
 }
 
+/** Secret found by `gitleaks git` in a past commit and no longer in the current files. */
+export interface HistoryLeak extends SecretLeak {
+    /** Short hash of the oldest commit that added the secret. */
+    commit: string;
+    /** Date of that commit, `YYYY-MM-DD`. */
+    date: string;
+}
+
 export interface Vulnerability {
     packageName: string;
     severity: string;
@@ -193,6 +201,8 @@ export interface Inventory {
     files: RepoFile[];
     manifests: PackageManifest[];
     gitleaks: ToolResult<SecretLeak>;
+    /** Secrets removed from the files but still in the git history. */
+    gitleaksHistory: ToolResult<HistoryLeak>;
     npmAudit: ToolResult<Vulnerability>;
     accessibility: AccessibilityScan;
 }
