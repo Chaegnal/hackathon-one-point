@@ -59,9 +59,10 @@ No false positive in any run, including `audit-05-piscine`. Over the 11 runs: re
 
 With `claude-opus-5-5`, on the delivered reports (14:28): `audit-finale` 17/18 found, 14 with the severity;
 `audit-05-piscine` 4/4 found, 3 with the severity, no false positive. The only miss is the 2 s seat refresh without a
-pause control (WCAG 2.2.2): Opus reports it as an update that is not announced. Its severities differ from the guide
-on three defensible points (icon-only main navigation rated critical, the link used as a button minor, the iframe
-without title major).
+pause control (WCAG 2.2.2): Opus reports it as an update that is not announced. On `audit-finale` its severities
+differ from the guide on three defensible points (icon-only main navigation rated critical, the link used as a button
+minor, the iframe without title major); on `audit-05-piscine` it rates the booking message far from the slot list
+major instead of minor.
 
 ```bash
 npx tsx eval/score-accessibility.ts reports/audit-finale/2026-12-04_1{2-00-25,2-06-57,2-34-05,2-39-41,3-35-45}Z \

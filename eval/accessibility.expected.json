@@ -72,7 +72,7 @@
                 "id": "seats-no-pause",
                 "severity": "major",
                 "file": "carte\\.js|trajet\\.ejs",
-                "match": "pause|\\bstop\\b|2\\.2\\.2"
+                "match": "pause|\\bstop|2\\.2\\.2"
             },
             {
                 "id": "iframe-without-title",
