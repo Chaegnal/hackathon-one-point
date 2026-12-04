@@ -88,21 +88,14 @@ export function buildNotification(input: NotificationInput): Notification {
     };
 }
 
-// The look of the Audit Studio (studio/index.html): its pass and fail colors, its check and cross icons, the colors
-// of its grades and severities (as the closest emoji squares and circles: chat messages cannot color text), and its
-// three-bar logo.
+// The look of the Audit Studio (studio/index.html): its pass and fail colors, its check and cross icons and its
+// three-bar logo; each axis has its icon.
 const BRAND = 'Audit Studio';
 const GATE_COLORS = {passed: 0x146c43, failed: 0xb42318};
-const GRADE_EMOJI: Record<string, {discord: string; slack: string}> = {
-    A: {discord: '🟩', slack: ':large_green_square:'},
-    B: {discord: '🟩', slack: ':large_green_square:'},
-    C: {discord: '🟨', slack: ':large_yellow_square:'},
-    D: {discord: '🟧', slack: ':large_orange_square:'},
-    E: {discord: '🟥', slack: ':large_red_square:'}
-};
-const SEVERITY_EMOJI = {
-    discord: {critical: '🔴', major: '🟠', minor: '🟡'},
-    slack: {critical: ':red_circle:', major: ':large_orange_circle:', minor: ':large_yellow_circle:'}
+const AXIS_EMOJI: Record<Axis, {discord: string; slack: string}> = {
+    accessibility: {discord: '♿', slack: ':wheelchair:'},
+    security: {discord: '🔒', slack: ':lock:'},
+    'green-it': {discord: '🌱', slack: ':seedling:'}
 };
 const GATE_EMOJI = {
     discord: {passed: '✅', failed: '❌'},
@@ -113,14 +106,12 @@ const LOGO_NAME = 'audit-studio.png';
 
 type Flavor = 'discord' | 'slack';
 
-function countsText(counts: Counts, flavor: Flavor): string {
-    return SEVERITIES.map(
-        (severity) => `${SEVERITY_EMOJI[flavor][severity]} ${counts[severity]} ${severity}`
-    ).join('  ');
+function countsText(counts: Counts): string {
+    return SEVERITIES.map((severity) => `${counts[severity]} ${severity}`).join(' · ');
 }
 
-function gradeText(grade: string, flavor: Flavor): string {
-    return `${GRADE_EMOJI[grade]?.[flavor] ?? ''} Grade ${grade}`.trim();
+function axisName(axis: Axis, flavor: Flavor): string {
+    return `${AXIS_EMOJI[axis][flavor]} ${AXIS_LABELS[axis]}`;
 }
 
 function truncate(text: string, length: number): string {
@@ -185,8 +176,8 @@ export function discordPayload(notification: Notification, withLogo = false): Re
                     {name: 'Run', value: `\`${notification.runId}\``, inline: true},
                     {name: '\u200b', value: '\u200b', inline: true},
                     ...AXES.map((axis) => ({
-                        name: `${AXIS_LABELS[axis]} · ${gradeText(notification.axes[axis].grade, 'discord')}`,
-                        value: countsText(notification.axes[axis].counts, 'discord'),
+                        name: `${axisName(axis, 'discord')} · Grade ${notification.axes[axis].grade}`,
+                        value: countsText(notification.axes[axis].counts),
                         inline: false
                     })),
                     ...(priorities
@@ -245,7 +236,7 @@ export function slackPayload(notification: Notification): Record<string, unknown
                         type: 'section',
                         text: {
                             type: 'mrkdwn',
-                            text: `*${AXIS_LABELS[axis]}* · ${gradeText(notification.axes[axis].grade, 'slack')}\n${countsText(notification.axes[axis].counts, 'slack')}`
+                            text: `*${axisName(axis, 'slack')}* · Grade ${notification.axes[axis].grade}\n${countsText(notification.axes[axis].counts)}`
                         }
                     })),
                     ...(reasons.length > 0
