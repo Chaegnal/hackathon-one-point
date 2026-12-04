@@ -125,3 +125,37 @@ test('a run notified again reads its priorities from REPORT.md', async () => {
     assert.deepEqual(readPriorities(report), ['Fix A (SEC-01).', 'Fix B (A11Y-02).']);
     assert.deepEqual(readPriorities('no summary'), []);
 });
+
+test('the Slack message respects the Block Kit limits, even with long priorities', () => {
+    const long = buildNotification({
+        repository: 'audit-finale',
+        commit: null,
+        model: 'claude-opus-5-5',
+        durationMs: null,
+        retained: [],
+        rejected: [],
+        summary: {
+            summary: '',
+            priorities: Array.from({length: 40}, (_, i) => `Priority ${i} ${'x'.repeat(200)}`)
+        },
+        failedAxes: ['security'],
+        reportPath: '/tmp/reports/audit-finale/2026-12-04_14-28-45Z/REPORT.html'
+    });
+    const payload = slackPayload(long) as {
+        text: string;
+        attachments: Array<{color: string; blocks: Array<Record<string, any>>}>;
+    };
+    const [attachment] = payload.attachments;
+    assert.equal(attachment.color, '#146c43', 'the pass color of the Studio: no finding');
+    assert.ok(attachment.blocks.length <= 50);
+    for (const block of attachment.blocks) {
+        if (block.type === 'header') {
+            assert.ok(block.text.text.length <= 150);
+        }
+        if (block.type === 'section') {
+            assert.ok((block.text?.text ?? '').length <= 3000);
+            assert.ok((block.fields ?? []).length <= 10);
+        }
+    }
+    assert.match(JSON.stringify(payload), /Security failed: the report is incomplete/);
+});

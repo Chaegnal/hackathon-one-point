@@ -354,7 +354,8 @@ SLACK_WEBHOOK_URL=https://hooks.slack.com/services/…      # a Slack app with I
 ```
 
 `npm run notify -- reports/<repository>/<run>` posts the notification of a run that is already written, without
-calling the model. `--no-notify` turns notifications off for one audit.
+calling the model; with `--dry-run` (or `--dry-run slack`), it prints the messages instead of sending them,
+which needs no webhook. `--no-notify` turns notifications off for one audit.
 
 Safety:
 
