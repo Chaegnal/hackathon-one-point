@@ -194,10 +194,14 @@ test('writes through a variable and information carried by color only are listed
                 '  zone.querySelectorAll(".seat").forEach(function (seat) { seat.className = "seat taken"; });',
                 '}, 2000);'
             ].join('\n'),
+            'mail.html':
+                '<table><tr>\n<td style="color:#bbbbbb;font-size:10px">Unsubscribe</td>\n</tr></table>',
             'style.css': [
                 '.seat.free { background: #4caf50; }',
                 '.seat.taken { background-color: #e53935; }',
-                '.error { height: 4px; background: #e53935; }'
+                '.error { height: 4px; background: #e53935; }',
+                '.legal { font-size: 0.75rem; }',
+                '.note { font-size: 0.875rem; }'
             ].join('\n')
         };
         for (const [filePath, content] of Object.entries(files)) {
@@ -211,9 +215,12 @@ test('writes through a variable and information carried by color only are listed
             isGenerated: false,
             isGitTracked: true
         }));
-        const found = scanAccessibility(directory, repoFiles).facts.map(
-            (fact) => `${fact.file}:${fact.line} ${fact.check}`
-        );
+        const scan = scanAccessibility(directory, repoFiles);
+        const found = scan.facts.map((fact) => `${fact.file}:${fact.line} ${fact.check}`);
+        assert.ok(found.includes('mail.html:2 small text'), 'inline style attribute');
+        const inline = scan.contrasts.find((contrast) => contrast.selector === 'td[style]');
+        assert.equal(inline?.file, 'mail.html');
+        assert.equal(inline?.ratio, 1.92);
         assert.ok(found.includes('seats.ejs:1 dynamic content not announced'), 'write through a variable');
         assert.ok(found.includes('seats.ejs:2 information conveyed by color only'), 'classes in a template');
         assert.ok(found.includes('seats.ejs:4 information conveyed by color only'), 'empty colored bar');
@@ -222,6 +229,60 @@ test('writes through a variable and information carried by color only are listed
             'aria-label gives a text alternative'
         );
         assert.ok(!found.some((fact) => fact.startsWith('seats.ejs:6 ')), 'the element has text');
+        assert.ok(found.includes('style.css:4 small text'), '0.75rem is 12px');
+        assert.ok(!found.some((fact) => fact.startsWith('style.css:5 ')), '0.875rem is readable');
+    } finally {
+        fs.rmSync(directory, {recursive: true, force: true});
+    }
+});
+
+test('inline styles take the background of the element around them, quotes and comments included', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-inline-'));
+    try {
+        const files: Record<string, string> = {
+            'mail.html': [
+                '<table><tr>',
+                '<td style="background:#222222">',
+                '<span style="color:#ffffff">White on dark</span>',
+                '<a style="color:#444444">Dark on dark</a>',
+                '</td>',
+                '<td bgcolor="#222222"><b style="color:#ffffff">White on bgcolor</b></td>',
+                '<td style="color:#ffffff">White on the page</td>',
+                '<td><i style="font-family:\'Arial\';color:#bbbbbb;font-size:10px">Quoted family</i></td>',
+                '<!-- <em style="color:#bbbbbb;font-size:10px">Removed</em> -->',
+                '</tr></table>'
+            ].join('\n'),
+            'style.css': ['.hidden { font-size: 0px; }', '.caption { font: bold 10px Arial; }'].join('\n')
+        };
+        for (const [filePath, content] of Object.entries(files)) {
+            fs.writeFileSync(path.join(directory, filePath), content);
+        }
+        const repoFiles = Object.entries(files).map(([filePath, content]) => ({
+            path: filePath,
+            bytes: Buffer.byteLength(content),
+            isBinary: false,
+            lineCount: content.split('\n').length,
+            isGenerated: false,
+            isGitTracked: true
+        }));
+        const scan = scanAccessibility(directory, repoFiles);
+        const contrasts = new Map(scan.contrasts.map((contrast) => [contrast.line, contrast]));
+        assert.deepEqual(
+            [...contrasts.keys()].sort(),
+            [4, 7, 8],
+            'lines 3 and 6 are readable, line 9 is a comment'
+        );
+        assert.equal(contrasts.get(4)?.background, '#222222');
+        assert.equal(contrasts.get(4)?.backgroundSource, 'ancestor td[style]');
+        assert.equal(contrasts.get(7)?.ratio, 1);
+        assert.equal(contrasts.get(8)?.ratio, 1.92);
+        const found = scan.facts.map((fact) => `${fact.file}:${fact.line} ${fact.check}`);
+        assert.ok(found.includes('mail.html:8 small text'), 'a quoted font family does not hide the rule');
+        assert.ok(!found.some((fact) => fact.startsWith('mail.html:9 ')), 'commented markup is skipped');
+        assert.ok(!found.includes('style.css:1 small text'), 'a size of 0 hides the text');
+        const caption = scan.facts.find((fact) => fact.file === 'style.css' && fact.line === 2);
+        assert.equal(caption?.check, 'small text');
+        assert.ok(!caption?.detail.includes('16px base'), 'a size in px is not converted');
     } finally {
         fs.rmSync(directory, {recursive: true, force: true});
     }
