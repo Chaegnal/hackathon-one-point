@@ -158,7 +158,9 @@ function readManifests(root: string, files: RepoFile[]): PackageManifest[] {
                 dependencies: json.dependencies ?? {},
                 devDependencies: json.devDependencies ?? {},
                 scripts: json.scripts ?? {},
-                lockfile: lockfile ?? null
+                lockfile: lockfile ?? null,
+                publishRegistry:
+                    typeof json.publishConfig?.registry === 'string' ? json.publishConfig.registry : null
             });
         } catch {
             // Unreadable package.json: the agents will see it when they read the file.

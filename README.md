@@ -173,6 +173,10 @@ colors declared in the CSS, and weights are those of the repository files, not t
 `npm audit` and the dependency health need the network: they send the names and versions of the public
 packages to registry.npmjs.org, api.deps.dev and api.osv.dev. Local, git and privately scoped dependencies,
 the packages of the repository itself (monorepo), and every package.json dependency of a repository that
-installs from a private registry (.npmrc, .yarnrc or .yarnrc.yml) are never sent. In such a repository, copied
-library files are only looked up when their license banner names a known public library (jQuery, Bootstrap…),
-and libraries loaded from a public CDN are still checked.
+installs from a private registry are never sent. A private registry is recognized from the .npmrc, .yarnrc or
+.yarnrc.yml of the repository, from a lockfile that resolves packages from another host, or from a
+`publishConfig.registry`; a registry configured only in `~/.npmrc`, with no lockfile committed, cannot be seen.
+In such a repository, copied library files are only looked up when their license banner names a known public
+library (jQuery, Bootstrap…), and libraries loaded from a public CDN are still checked. Anywhere, a copied file
+recognized by its name alone (`jquery-3.4.1.min.js`) is looked up only when that name is a known library:
+`app-1.0.0.min.js` is listed in the inventory, never sent.

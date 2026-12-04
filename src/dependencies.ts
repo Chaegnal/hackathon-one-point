@@ -13,9 +13,14 @@
  *
  * Only names and versions of public packages are sent: to registry.npmjs.org,
  * api.deps.dev and api.osv.dev. Local, git, workspace and privately scoped
- * dependencies are never looked up. Each lookup downloads a few kilobytes: the
- * full registry documents weigh up to tens of megabytes and are never fetched.
- * `fetch` is a parameter so that the tests stay offline.
+ * dependencies are never looked up, and neither is any package.json dependency
+ * of a repository that installs from a private registry (its .npmrc, .yarnrc or
+ * .yarnrc.yml, a lockfile that resolves packages elsewhere, or a
+ * `publishConfig.registry`). A copied file recognized by its name alone is
+ * looked up only when that name is a known library: `app-1.0.0.min.js` is
+ * listed, never sent. Each lookup downloads a few kilobytes: the full registry
+ * documents weigh up to tens of megabytes and are never fetched. `fetch` is a
+ * parameter so that the tests stay offline.
  */
 import path from 'node:path';
 import {readLines} from './inventory.ts';
@@ -32,8 +37,12 @@ const OSV_BATCH_SIZE = 1000;
 /** Pages of vulnerabilities read at most for one library, when OSV splits its answer. */
 const MAX_OSV_PAGES = 5;
 const MAX_PARALLEL_REQUESTS = 8;
-/** Above this, a package without any release is listed as possibly abandoned. */
-const ABANDONED_AFTER_YEARS = 2;
+/**
+ * Above this, a package without any release is listed as possibly abandoned.
+ * Deliberately long: a small, stable package (cookie-parser) can go years
+ * without a release and still be maintained. The section is a lead to confirm.
+ */
+const ABANDONED_AFTER_YEARS = 5;
 const MILLISECONDS_PER_YEAR = 365.25 * 24 * 3600 * 1000;
 /** Vulnerability details fetched at most, to keep the inventory short. */
 const MAX_VULNERABILITY_DETAILS = 60;
@@ -86,7 +95,40 @@ const YARNRC_YML_SCOPE = /^\s+["']?@?([\w.-]+)["']?\s*:\s*$/;
 const YARNRC_REGISTRY = /^\s*"?registry"?\s+"?([^"\s]+)/;
 const YARNRC_SCOPE_REGISTRY = /^\s*"?(@[\w.-]+):registry"?\s+"?([^"\s]+)/;
 const YARNRC_YML_SCOPE_REGISTRY = /^\s+npmRegistryServer\s*:\s*["']?([^"'\s]+)/;
-const PUBLIC_REGISTRY_HOSTS = new Set(['registry.npmjs.org', 'registry.npmjs.com', 'registry.yarnpkg.com']);
+const PUBLIC_REGISTRY_HOSTS = new Set([
+    'registry.npmjs.org',
+    'registry.npmjs.com',
+    'registry.yarnpkg.com',
+    'registry.npmmirror.com'
+]);
+/**
+ * Hosts a lockfile resolves packages to that are not a registry at all: code
+ * hosts, where a `github:owner/repo` dependency is downloaded from. They say
+ * nothing about where the repository installs its named packages from.
+ */
+const NON_REGISTRY_HOSTS = new Set([
+    'github.com',
+    'www.github.com',
+    'codeload.github.com',
+    'objects.githubusercontent.com',
+    'raw.githubusercontent.com',
+    'gitlab.com',
+    'bitbucket.org'
+]);
+/**
+ * A registry address in a lockfile: `"resolved": "https://…"` (package-lock),
+ * `resolved "https://…"` (yarn 1), `tarball: https://…` (pnpm). The company
+ * registry is usually configured in ~/.npmrc, which is not in the repository:
+ * the lockfile is what tells, inside the repository, where packages come from.
+ */
+const LOCKFILE_REGISTRY = /\b(?:resolved|tarball|registry)"?\s*[:=]?\s*["']?(https?:\/\/[^"'\s,)}\]]+)/gi;
+/**
+ * An npm package name: one scope at most, and nothing that could change the
+ * address of a lookup (`/`, `?`, `#`, a leading dot). Anything else is not a
+ * package of the public registry and is never requested.
+ */
+const PACKAGE_NAME_FORMAT = /^(?:@[A-Za-z0-9][\w.~-]*\/)?[A-Za-z0-9][\w.~-]*$/;
+const MAX_PACKAGE_NAME_LENGTH = 214;
 
 /**
  * CDN addresses that carry a package name and a version. jsdelivr and unpkg
@@ -114,9 +156,15 @@ const VERSIONED_FILE_NAME = new RegExp(
 );
 /** A license banner: `/*!` or `@license` at the top of the file, not any comment. */
 const BANNER_START = /\/\*!|@license\b/;
-/** `jQuery v3.4.1`, `Bootstrap v3.3.7`, `Lodash 4.17.15`: known libraries only. */
+/**
+ * The library a banner is about: `/*! jQuery v3.4.1`, `/*! jQuery UI - v1.12.1`,
+ * `@license Lodash 4.17.15`. Known libraries only, and the name must come
+ * first in the banner, right after the marker and the comment decoration: a
+ * banner that merely mentions another library (`/*! MyCarousel 2.0.0 |
+ * requires jQuery 1.7.0 or later`) is not a copy of it.
+ */
 const LIBRARY_BANNER = new RegExp(
-    String.raw`\b(jQuery UI|jQuery|Bootstrap|Lodash|Moment(?:\.js)?|AngularJS|Vue\.js|Vue|React|Handlebars|Underscore\.js|Chart\.js|Font Awesome|Popper|DOMPurify|Axios|Leaflet|Swiper)\s+v?(${VERSION})\b`,
+    String.raw`^(?:\/\*!|@license\b)?[\s*!/|-]*(jQuery UI|jQuery Migrate|jQuery|Bootstrap|Lodash|Moment(?:\.js)?|AngularJS|Vue\.js|Vue|React|Handlebars|Underscore(?:\.js)?|Chart\.js|Font Awesome|Popper(?:\.js)?|DOMPurify|Axios|Leaflet|Swiper)[\s*]*(?:[-–:|]+[\s*]*)?v?(${VERSION})\b`,
     'i'
 );
 /** Names used by CDNs and banners, translated to the npm package name OSV knows. */
@@ -124,6 +172,7 @@ const NPM_NAMES: Record<string, string> = {
     ui: 'jquery-ui',
     'jquery ui': 'jquery-ui',
     jqueryui: 'jquery-ui',
+    'jquery migrate': 'jquery-migrate',
     'lodash.js': 'lodash',
     'moment.js': 'moment',
     'angular.js': 'angular',
@@ -139,6 +188,64 @@ const NPM_NAMES: Record<string, string> = {
 const FILE_NAMES: Record<string, string> = {
     chart: 'chart.js'
 };
+/**
+ * Libraries a copied file may be identified by its name alone
+ * (`jquery-3.4.1.min.js`). Any other name is only a guess: `app-1.0.0.min.js`
+ * and `theme-2.1.0.min.css` are in-house files, not the npm packages `app` and
+ * `theme`. Such a name is listed in the inventory but never looked up: the
+ * answer would be about an unrelated package, and the name would leave the
+ * repository.
+ */
+const KNOWN_FILE_LIBRARIES = new Set([
+    '@fortawesome/fontawesome-free',
+    '@popperjs/core',
+    'alpinejs',
+    'angular',
+    'axios',
+    'backbone',
+    'bootstrap',
+    'chart.js',
+    'core-js',
+    'crypto-js',
+    'd3',
+    'datatables.net',
+    'dompurify',
+    'font-awesome',
+    'fullcalendar',
+    'hammerjs',
+    'handlebars',
+    'highcharts',
+    'highlight.js',
+    'htmx.org',
+    'jquery',
+    'jquery-migrate',
+    'jquery-ui',
+    'jquery-validation',
+    'knockout',
+    'leaflet',
+    'lodash',
+    'marked',
+    'modernizr',
+    'moment',
+    'mustache',
+    'popper.js',
+    'prismjs',
+    'react',
+    'react-dom',
+    'requirejs',
+    'select2',
+    'slick-carousel',
+    'socket.io-client',
+    'sweetalert2',
+    'swiper',
+    'three',
+    'tinymce',
+    'toastr',
+    'underscore',
+    'video.js',
+    'vue',
+    'zepto'
+]);
 /** Build variants in a file name, not part of the package name: `moment-with-locales`, `chart.bundle`. */
 const BUILD_VARIANT_SUFFIX = /(?:[-.](?:with-locales|bundle|slim|esm|umd|standalone))+$/;
 /** Packages renamed on npm at a major version: Font Awesome 5+ and Popper 2+ live under a scope. */
@@ -148,6 +255,8 @@ const RENAMED_FROM_MAJOR: Record<string, {major: number; name: string}> = {
 };
 
 export type LibrarySource = 'package.json' | 'cdn' | 'vendored';
+/** How a library copied into the repository was recognized. */
+export type Identification = 'license banner' | 'file name';
 
 /** A library of the repository and the version to check. */
 export interface Library {
@@ -169,6 +278,14 @@ export interface Library {
      */
     isLockfileUnaudited: boolean;
     isDev: boolean;
+    /** For a copied file: how it was recognized. null for package.json and CDN. */
+    identifiedBy: Identification | null;
+    /**
+     * The name is a public package name, not a guess: only such a name is sent
+     * to the registry, deps.dev and OSV. false for a copied file recognized by
+     * a name that is not a known library (it may be an in-house file).
+     */
+    isPublicName: boolean;
 }
 
 export interface KnownVulnerability {
@@ -187,6 +304,10 @@ export interface DependencyHealth extends Library {
     vulnerabilities: KnownVulnerability[] | null;
     /** false when the name is not on the public npm registry: OSV cannot know it, it was not checked. */
     isKnownPackage: boolean;
+    /** The npm document of the exact version used could not be read: its deprecation is unknown. */
+    isDeprecationUnknown: boolean;
+    /** The release date of the latest version could not be read: abandonment is unknown, not ruled out. */
+    isLastReleaseUnknown: boolean;
 }
 
 /**
@@ -204,6 +325,10 @@ export function toNpmName(name: string, version: string, kind: 'cdn' | 'file' = 
 }
 
 const isExact = (range: string): boolean => new RegExp(`^${VERSION}$`).test(range.trim());
+
+/** A name that can be requested from the registry and OSV as a package name, and nothing else. */
+export const isPackageName = (name: string): boolean =>
+    name.length <= MAX_PACKAGE_NAME_LENGTH && PACKAGE_NAME_FORMAT.test(name);
 
 const PARTIAL_VERSION = /^v?(\d+)(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?$/;
 
@@ -331,6 +456,8 @@ export interface RegistrySettings {
     privateScopes: Set<string>;
     /** The default registry is private: no package.json dependency name is sent out. */
     isDefaultRegistryPrivate: boolean;
+    /** Which file says so (`.npmrc`, `package-lock.json`…), for the note of the report. */
+    privateRegistryFile: string | null;
 }
 
 function isPublicRegistry(url: string): boolean {
@@ -341,8 +468,38 @@ function isPublicRegistry(url: string): boolean {
     }
 }
 
+/** A lockfile address that points to a registry of its own: not the public one, and not a code host. */
+function isPrivateRegistryUrl(url: string): boolean {
+    let hostname: string;
+    try {
+        hostname = new URL(url).hostname;
+    } catch {
+        return false;
+    }
+
+    return !PUBLIC_REGISTRY_HOSTS.has(hostname) && !NON_REGISTRY_HOSTS.has(hostname);
+}
+
+/** Marks the whole repository private, keeping the first file that said so. */
+function setDefaultRegistryPrivate(settings: RegistrySettings, file: string): void {
+    settings.isDefaultRegistryPrivate = true;
+    settings.privateRegistryFile ??= file;
+}
+
+/**
+ * Where a lockfile resolves its packages from: `"resolved"`, `tarball` or
+ * `registry` addresses. A single address outside the public registry and the
+ * code hosts means the repository installs from a private registry, even when
+ * the configuration that selects it lives in ~/.npmrc, outside the repository.
+ */
+function hasPrivateRegistryLockfile(lines: string[]): boolean {
+    return lines.some((text) =>
+        [...text.matchAll(LOCKFILE_REGISTRY)].some((match) => isPrivateRegistryUrl(match[1]!))
+    );
+}
+
 /** `npmRegistryServer` at the top of a .yarnrc.yml, and under each scope of its `npmScopes` block. */
-function readYarnrcYml(rawLines: string[], settings: RegistrySettings): void {
+function readYarnrcYml(rawLines: string[], settings: RegistrySettings, file: string): void {
     // Comments are dropped first: `acme: # internal` is still the `acme` scope.
     const lines = rawLines
         .filter((text) => !/^\s*#/.test(text))
@@ -357,7 +514,7 @@ function readYarnrcYml(rawLines: string[], settings: RegistrySettings): void {
             scope = null;
             const registry = YARNRC_YML_REGISTRY.exec(text)?.[1];
             if (registry && !isPublicRegistry(registry)) {
-                settings.isDefaultRegistryPrivate = true;
+                setDefaultRegistryPrivate(settings, file);
                 understoodPrivateRegistries++;
             }
             continue;
@@ -379,16 +536,32 @@ function readYarnrcYml(rawLines: string[], settings: RegistrySettings): void {
         ...lines.join('\n').matchAll(/npmRegistryServer["']?\s*:\s*["']?([^"'\s,}]+)/g)
     ].filter((match) => !isPublicRegistry(match[1]!)).length;
     if (privateRegistries > understoodPrivateRegistries) {
-        settings.isDefaultRegistryPrivate = true;
+        setDefaultRegistryPrivate(settings, file);
     }
 }
 
 export function findRegistrySettings(inventory: Inventory): RegistrySettings {
-    const settings: RegistrySettings = {privateScopes: new Set(), isDefaultRegistryPrivate: false};
+    const settings: RegistrySettings = {
+        privateScopes: new Set(),
+        isDefaultRegistryPrivate: false,
+        privateRegistryFile: null
+    };
+    for (const manifest of inventory.manifests) {
+        // A package.json published to a private registry is an internal package: its dependency names stay in.
+        if (manifest.publishRegistry !== null && !isPublicRegistry(manifest.publishRegistry)) {
+            setDefaultRegistryPrivate(settings, manifest.path);
+        }
+    }
     for (const file of inventory.files) {
         const name = path.posix.basename(file.path);
+        if (LOCKFILES.includes(name)) {
+            if (hasPrivateRegistryLockfile(readLines(inventory, file.path) ?? [])) {
+                setDefaultRegistryPrivate(settings, file.path);
+            }
+            continue;
+        }
         if (name === '.yarnrc.yml' || name === '.yarnrc.yaml') {
-            readYarnrcYml(readLines(inventory, file.path) ?? [], settings);
+            readYarnrcYml(readLines(inventory, file.path) ?? [], settings, file.path);
         } else if (name === '.yarnrc') {
             for (const text of readLines(inventory, file.path) ?? []) {
                 const scoped = YARNRC_SCOPE_REGISTRY.exec(text);
@@ -397,7 +570,7 @@ export function findRegistrySettings(inventory: Inventory): RegistrySettings {
                 }
                 const registry = YARNRC_REGISTRY.exec(text)?.[1];
                 if (registry && !isPublicRegistry(registry)) {
-                    settings.isDefaultRegistryPrivate = true;
+                    setDefaultRegistryPrivate(settings, file.path);
                 }
             }
         } else if (name === '.npmrc') {
@@ -408,7 +581,7 @@ export function findRegistrySettings(inventory: Inventory): RegistrySettings {
                 }
                 const registry = NPMRC_REGISTRY.exec(text)?.[1];
                 if (registry && !isPublicRegistry(registry)) {
-                    settings.isDefaultRegistryPrivate = true;
+                    setDefaultRegistryPrivate(settings, file.path);
                 }
             }
         }
@@ -456,7 +629,12 @@ export function findDeclaredLibraries(inventory: Inventory): Library[] {
                 const alias = NPM_ALIAS.exec(value.trim());
                 const name = alias?.[1] ?? key;
                 const declared = alias ? (alias[2] ?? '*') : value.trim();
-                if (ownNames.has(name) || ownNames.has(key) || privateScopes.has(name.split('/')[0] ?? '')) {
+                if (
+                    !isPackageName(name) ||
+                    ownNames.has(name) ||
+                    ownNames.has(key) ||
+                    privateScopes.has(name.split('/')[0] ?? '')
+                ) {
                     continue;
                 }
                 const exact = isExact(declared);
@@ -470,7 +648,9 @@ export function findDeclaredLibraries(inventory: Inventory): Library[] {
                     isExactVersion: exact,
                     isUnpinnedRange: !exact && lockfile === null,
                     isLockfileUnaudited: !exact && lockfile !== null && !isAuditedLockfile,
-                    isDev
+                    isDev,
+                    identifiedBy: null,
+                    isPublicName: true
                 });
             }
         }
@@ -512,26 +692,34 @@ export function findExternalLibraries(inventory: Inventory): Library[] {
         source: LibrarySource,
         file: string,
         line: number | null,
-        isNpmName = false
+        options: {isNpmName?: boolean; identifiedBy?: Identification} = {}
     ) => {
+        const {isNpmName = false, identifiedBy = null} = options;
         const name = isNpmName ? rawName : toNpmName(rawName, version, source === 'cdn' ? 'cdn' : 'file');
         const key = `${name}@${version}`;
         // A CDN can serve a private scope too (`cdn.jsdelivr.net/npm/@acme/ui@1.0.0`), and a copied file can be a
         // build of the repository's own package: these names stay private.
-        if (!found.has(key) && !ownNames.has(name) && !privateScopes.has(name.split('/')[0] ?? '')) {
-            found.set(key, {
-                name,
-                version,
-                declared: version,
-                source,
-                file,
-                line,
-                isExactVersion: true,
-                isUnpinnedRange: false,
-                isLockfileUnaudited: false,
-                isDev: false
-            });
+        if (found.has(key) || ownNames.has(name) || privateScopes.has(name.split('/')[0] ?? '')) {
+            return;
         }
+        // A name read from a file name alone is a guess (`app-1.0.0.min.js` is not the npm package `app`): unless
+        // it is a known library, it is listed for the agent but never sent to the registry or OSV.
+        const isPublicName =
+            isPackageName(name) && (identifiedBy !== 'file name' || KNOWN_FILE_LIBRARIES.has(name));
+        found.set(key, {
+            name,
+            version,
+            declared: version,
+            source,
+            file,
+            line,
+            isExactVersion: true,
+            isUnpinnedRange: false,
+            isLockfileUnaudited: false,
+            isDev: false,
+            identifiedBy,
+            isPublicName
+        });
     };
 
     for (const file of scannedFiles(inventory)) {
@@ -540,7 +728,7 @@ export function findExternalLibraries(inventory: Inventory): Library[] {
             lines.forEach((text, index) => {
                 for (const pattern of NPM_CDN_PATTERNS) {
                     for (const match of text.matchAll(pattern)) {
-                        add(match[1] ?? '', match[2] ?? '', 'cdn', file.path, index + 1, true);
+                        add(match[1] ?? '', match[2] ?? '', 'cdn', file.path, index + 1, {isNpmName: true});
                     }
                 }
                 for (const pattern of CDN_PATTERNS) {
@@ -554,11 +742,13 @@ export function findExternalLibraries(inventory: Inventory): Library[] {
             continue;
         }
         const top = lines.slice(0, BANNER_LINES).join(' ');
-        const banner = BANNER_START.test(top) ? LIBRARY_BANNER.exec(top) : null;
+        // The library name is read right after the banner marker, not anywhere in the first lines.
+        const bannerStart = BANNER_START.exec(top);
+        const banner = bannerStart ? LIBRARY_BANNER.exec(top.slice(bannerStart.index)) : null;
         const byName = VERSIONED_FILE_NAME.exec(file.path);
         const isLikelyLibraryFile = VENDOR_DIRECTORY.test(file.path) || /\.min\.(js|css)$/i.test(file.path);
         if (banner) {
-            add(banner[1] ?? '', banner[2] ?? '', 'vendored', file.path, 1);
+            add(banner[1] ?? '', banner[2] ?? '', 'vendored', file.path, 1, {identifiedBy: 'license banner'});
         } else if (
             byName &&
             isLikelyLibraryFile &&
@@ -566,7 +756,7 @@ export function findExternalLibraries(inventory: Inventory): Library[] {
             !internalFileNames.has(toNpmName(byName[1] ?? '', byName[2] ?? '', 'file'))
         ) {
             // With a private registry, a file name may be an internal package: only known banners and CDNs are public.
-            add(byName[1] ?? '', byName[2] ?? '', 'vendored', file.path, null);
+            add(byName[1] ?? '', byName[2] ?? '', 'vendored', file.path, null, {identifiedBy: 'file name'});
         }
     }
 
@@ -636,6 +826,8 @@ interface RegistryInfo {
     packageDeprecation: string | null;
     /** Deprecation of each exact version asked, by version. */
     versionDeprecations: Map<string, string | null>;
+    /** Exact versions whose document could not be read: their deprecation is unknown. */
+    unreadVersions: string[];
 }
 
 /**
@@ -668,51 +860,75 @@ const asDeprecation = (value: unknown): string | null =>
 
 const encodeName = (name: string): string => name.replace('/', '%2F');
 
+const isNotFound = (error: unknown): boolean => error instanceof HttpError && error.status === HTTP_NOT_FOUND;
+
 /**
  * A few kilobytes per package: the latest version document, the document of
  * each exact version used when it differs, and the release date of the latest
- * version from deps.dev. null when the package is not on the public registry.
+ * version from deps.dev. `info` is null when the package is not on the public
+ * registry. A version document or a release date that could not be read is
+ * left unknown and described in `failures`: never reported as "nothing found".
  */
 async function fetchRegistryInfo(
     fetchImpl: Fetch,
     name: string,
     exactVersions: string[]
-): Promise<RegistryInfo | null> {
+): Promise<{info: RegistryInfo | null; failures: string[]}> {
     let latestDocument: any;
     try {
         latestDocument = await fetchJson(fetchImpl, `${REGISTRY_URL}/${encodeName(name)}/latest`);
     } catch (error) {
-        if (error instanceof HttpError && error.status === HTTP_NOT_FOUND) {
-            return null;
+        if (isNotFound(error)) {
+            return {info: null, failures: []};
         }
         throw error;
     }
+    const failures: string[] = [];
     const latest = asVersion(latestDocument?.version);
     const packageDeprecation = asDeprecation(latestDocument?.deprecated);
     const versionDeprecations = new Map<string, string | null>();
+    const unreadVersions: string[] = [];
     for (const version of exactVersions) {
         if (version === latest) {
             versionDeprecations.set(version, packageDeprecation);
             continue;
         }
-        const versionDocument = await fetchJson(
-            fetchImpl,
-            `${REGISTRY_URL}/${encodeName(name)}/${encodeURIComponent(version)}`
-        ).catch(() => null);
+        let versionDocument: any = null;
+        try {
+            versionDocument = await fetchJson(
+                fetchImpl,
+                `${REGISTRY_URL}/${encodeName(name)}/${encodeURIComponent(version)}`
+            );
+        } catch (error) {
+            // A version the registry does not have cannot be deprecated; any other failure leaves it unknown.
+            if (!isNotFound(error)) {
+                unreadVersions.push(version);
+                failures.push(`registry: ${name}@${version} (${(error as Error).message})`);
+            }
+        }
         versionDeprecations.set(version, asDeprecation(versionDocument?.deprecated));
     }
-    const release = latest
-        ? await fetchJson(
-              fetchImpl,
-              `${DEPS_DEV_URL}/${encodeURIComponent(name)}/versions/${encodeURIComponent(latest)}`
-          ).catch(() => null)
-        : null;
+    let release: any = null;
+    if (latest) {
+        try {
+            release = await fetchJson(
+                fetchImpl,
+                `${DEPS_DEV_URL}/${encodeURIComponent(name)}/versions/${encodeURIComponent(latest)}`
+            );
+        } catch (error) {
+            failures.push(`deps.dev: ${name} (${(error as Error).message})`);
+        }
+    }
 
     return {
-        latest,
-        lastRelease: asDate(release?.publishedAt),
-        packageDeprecation,
-        versionDeprecations
+        info: {
+            latest,
+            lastRelease: asDate(release?.publishedAt),
+            packageDeprecation,
+            versionDeprecations,
+            unreadVersions
+        },
+        failures
     };
 }
 
@@ -829,9 +1045,10 @@ export async function checkDependencyHealth(
                 .join(', ')}${unreadRanges.length > 5 ? ', …' : ''}`
         );
     }
-    if (findRegistrySettings(inventory).isDefaultRegistryPrivate) {
+    const {isDefaultRegistryPrivate, privateRegistryFile} = findRegistrySettings(inventory);
+    if (isDefaultRegistryPrivate) {
         notes.push(
-            'the repository installs from a private registry (.npmrc, .yarnrc or .yarnrc.yml): its package.json dependencies were not looked up'
+            `the repository installs from a private registry (${privateRegistryFile}): its package.json dependencies were not looked up`
         );
     }
     if (libraries.length === 0) {
@@ -847,6 +1064,9 @@ export async function checkDependencyHealth(
     // a version deprecation is only asked for a version that is really installed.
     const exactVersionsByName = new Map<string, Set<string>>();
     for (const library of libraries) {
+        if (!library.isPublicName) {
+            continue;
+        }
         const versions = exactVersionsByName.get(library.name) ?? new Set<string>();
         if (library.isExactVersion && library.version) {
             versions.add(library.version);
@@ -862,16 +1082,17 @@ export async function checkDependencyHealth(
         await mapWithLimit(lookups, ({name, exactVersions}) =>
             fetchRegistryInfo(fetchImpl, name, exactVersions)
         )
-    ).forEach((info, index) => {
+    ).forEach((answer, index) => {
         const {name} = lookups[index]!;
-        if (info instanceof Error) {
+        if (answer instanceof Error) {
             failures.push(`registry: ${name}`);
         } else {
             hasAnswer = true;
-            if (info === null) {
+            failures.push(...answer.failures);
+            if (answer.info === null) {
                 notOnRegistry.push(name);
             } else {
-                registry.set(name, info);
+                registry.set(name, answer.info);
             }
         }
     });
@@ -881,6 +1102,7 @@ export async function checkDependencyHealth(
     const unknownNames = new Set(notOnRegistry);
     const toCheck = libraries.filter(
         (library) =>
+            library.isPublicName &&
             library.version !== null &&
             !unknownNames.has(library.name) &&
             (library.source !== 'package.json' || library.isUnpinnedRange || library.isLockfileUnaudited)
@@ -916,18 +1138,21 @@ export async function checkDependencyHealth(
                     : libraryIds.map((id) => details.get(id) ?? {id, summary: '', severity: null});
         }
         // The deprecation of one old version matters only if that exact version is the one used.
-        const versionDeprecation =
-            library.isExactVersion && library.version
-                ? (info?.versionDeprecations.get(library.version) ?? null)
-                : null;
+        const usedVersion = library.isExactVersion ? library.version : null;
+        const versionDeprecation = usedVersion ? (info?.versionDeprecations.get(usedVersion) ?? null) : null;
+        const deprecated = info?.packageDeprecation ?? versionDeprecation;
 
         return {
             ...library,
-            deprecated: info?.packageDeprecation ?? versionDeprecation,
+            deprecated,
             latest: info?.latest ?? null,
             lastRelease: info?.lastRelease ?? null,
             vulnerabilities,
-            isKnownPackage: !unknownNames.has(library.name)
+            isKnownPackage: !unknownNames.has(library.name),
+            isDeprecationUnknown:
+                !deprecated && usedVersion !== null && (info?.unreadVersions.includes(usedVersion) ?? false),
+            // Only for a package the registry answered for: a failed registry lookup is already in the note.
+            isLastReleaseUnknown: info !== undefined && info.lastRelease === null
         };
     });
 
@@ -969,7 +1194,17 @@ const location = (library: Library): string => `${library.file}${library.line ? 
 const yearsSince = (isoDate: string, now: Date): number =>
     (now.getTime() - new Date(isoDate).getTime()) / MILLISECONDS_PER_YEAR;
 
-function formatVulnerabilities({vulnerabilities, isKnownPackage}: DependencyHealth): string {
+function formatVulnerabilities({
+    vulnerabilities,
+    isKnownPackage,
+    isPublicName,
+    identifiedBy
+}: DependencyHealth): string {
+    if (!isPublicName) {
+        return identifiedBy === 'file name'
+            ? 'name read from the file name only, not a known library: not looked up, identify the library and its version by hand'
+            : 'not a valid npm package name: not looked up';
+    }
     if (!isKnownPackage) {
         return 'unknown npm package name, not checked: identify the library and its version by hand';
     }
@@ -992,6 +1227,20 @@ function formatVulnerabilities({vulnerabilities, isKnownPackage}: DependencyHeal
 
     return `${vulnerabilities.length} known vulnerabilit${vulnerabilities.length === 1 ? 'y' : 'ies'} (OSV): ${listed.join('; ')}${more}`;
 }
+
+/** Where a library outside package.json comes from, and how sure its name is. */
+function origin(result: DependencyHealth): string {
+    if (result.source === 'cdn') {
+        return 'CDN';
+    }
+
+    return result.identifiedBy === 'license banner'
+        ? 'copied file (recognized by its license banner)'
+        : 'copied file (recognized by its file name only)';
+}
+
+const plural = (count: number, singular: string, pluralForm: string): string =>
+    `${count} ${count === 1 ? singular : pluralForm}`;
 
 function capped(lines: string[]): string[] {
     return lines.length > MAX_LISTED_PER_SECTION
@@ -1035,6 +1284,10 @@ export function formatDependencyHealth(
     const lockfileUnaudited = results.filter(
         (result) => result.isLockfileUnaudited && (result.vulnerabilities?.length ?? 0) > 0
     );
+    const unreadDeprecations = results.filter((result) => result.isDeprecationUnknown).length;
+    const unreadReleaseDates = new Set(
+        results.filter((result) => result.isLastReleaseUnknown).map((result) => result.name)
+    ).size;
 
     lines.push('### Deprecated packages (npm registry)');
     lines.push(
@@ -1047,10 +1300,15 @@ export function formatDependencyHealth(
                   )
               ))
     );
+    if (unreadDeprecations > 0) {
+        lines.push(
+            `Not checked for ${plural(unreadDeprecations, 'library', 'libraries')}: the npm registry did not give the document of the version used.`
+        );
+    }
 
     lines.push(
         '',
-        `### Possibly abandoned: no release for ${ABANDONED_AFTER_YEARS} years or more (npm registry)`
+        `### Possibly abandoned: no release for ${ABANDONED_AFTER_YEARS} years or more (npm registry and deps.dev; a lead to confirm, not a finding: a stable package can go years without a release)`
     );
     lines.push(
         ...(abandoned.length === 0
@@ -1062,6 +1320,11 @@ export function formatDependencyHealth(
                   )
               ))
     );
+    if (unreadReleaseDates > 0) {
+        lines.push(
+            `Not checked for ${plural(unreadReleaseDates, 'package', 'packages')}: deps.dev did not give the date of the latest release.`
+        );
+    }
 
     lines.push(
         '',
@@ -1073,7 +1336,7 @@ export function formatDependencyHealth(
             : capped(
                   external.map(
                       (result) =>
-                          `- ${result.name} ${result.version} — ${result.source === 'cdn' ? 'CDN' : 'copied file'} at ${location(result)} — ${formatVulnerabilities(result)}${result.latest && result.latest !== result.version ? ` — latest ${result.latest}` : ''}`
+                          `- ${result.name} ${result.version} — ${origin(result)} at ${location(result)} — ${formatVulnerabilities(result)}${result.latest && result.latest !== result.version ? ` — latest ${result.latest}` : ''}`
                   )
               ))
     );

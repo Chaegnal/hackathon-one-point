@@ -120,7 +120,7 @@ async function main(): Promise<void> {
     }
     const inventoryText = formatInventory(inventory);
     console.log(
-        `  ${inventory.files.length} files, ${inventory.gitleaks.results.length} gitleaks secret(s), ${inventory.npmAudit.results.length} vulnerable dependencies, ${countFlagged(inventory.dependencyHealth)} deprecated libraries or with vulnerabilities npm audit does not see`
+        `  ${inventory.files.length} files, ${inventory.gitleaks.results.length} gitleaks secret(s), ${inventory.npmAudit.results.length} vulnerable dependencies, ${countFlagged(inventory.dependencyHealth)} deprecated or vulnerable libraries beyond npm audit`
     );
 
     const outputDirectory = path.resolve(

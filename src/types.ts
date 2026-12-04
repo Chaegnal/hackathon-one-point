@@ -152,6 +152,8 @@ export interface PackageManifest {
     scripts: Record<string, string>;
     /** Name of the lockfile found next to the manifest, or null if there is none. */
     lockfile: string | null;
+    /** `publishConfig.registry`: where the package is published, or null when it does not say. */
+    publishRegistry: string | null;
 }
 
 export interface ToolResult<T> {

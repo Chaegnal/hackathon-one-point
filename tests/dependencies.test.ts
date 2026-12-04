@@ -13,6 +13,7 @@ import {
     findExternalLibraries,
     findRegistrySettings,
     formatDependencyHealth,
+    isPackageName,
     lowestVersion,
     toNpmName,
     type Fetch
@@ -436,12 +437,16 @@ test('build variants are stripped from names; a name unknown to npm is "not chec
     const requests: string[] = [];
     const health = await checkDependencyHealth(repo, fakeFetch(requests));
     const text = formatDependencyHealth(health, new Date('2026-12-04T00:00:00Z')).join('\n');
-    assert.match(text, /- moment 2\.18\.1 — copied file at .* — 1 known vulnerability/);
     assert.match(
         text,
-        /- homemade-widget 1\.0\.0 — copied file at .* — unknown npm package name, not checked/
+        /- moment 2\.18\.1 — copied file \(recognized by its file name only\) at .* — 1 known vulnerability/
     );
-    assert.ok(requests.every((url) => !url.includes('querybatch') || !url.includes('homemade-widget')));
+    assert.match(
+        text,
+        /- homemade-widget 1\.0\.0 — copied file .* — name read from the file name only, not a known library: not looked up/
+    );
+    // Not a known library: the name never leaves the repository, neither to the registry nor to OSV.
+    assert.ok(requests.every((url) => !url.includes('homemade-widget')));
 });
 
 test('a CDN library in a private scope is not looked up', () => {
@@ -746,4 +751,164 @@ test('a copied build of a scoped own or private-scope package is not looked up u
     const requests: string[] = [];
     await checkDependencyHealth(repo, fakeFetch(requests));
     assert.ok(requests.every((request) => !/widgets|charts/.test(request)));
+});
+
+test('a lockfile or a publishConfig pointing to a private registry keeps package.json names private', async () => {
+    // The registry is configured in ~/.npmrc, outside the repository: only the lockfile tells.
+    const lockfile = makeRepo({
+        'package.json': JSON.stringify(
+            {dependencies: {'acme-billing-core': '^2.0.0', lodash: '4.17.21'}},
+            null,
+            2
+        ),
+        'package-lock.json': JSON.stringify(
+            {
+                lockfileVersion: 3,
+                packages: {
+                    'node_modules/acme-billing-core': {
+                        version: '2.1.0',
+                        resolved:
+                            'https://artifactory.acme.corp/api/npm/npm/acme-billing-core/-/acme-billing-core-2.1.0.tgz'
+                    },
+                    'node_modules/lodash': {
+                        version: '4.17.21',
+                        resolved: 'https://registry.npmjs.org/lodash/-/lodash-4.17.21.tgz'
+                    }
+                }
+            },
+            null,
+            2
+        )
+    });
+    const settings = findRegistrySettings(lockfile);
+    assert.deepEqual(
+        {isPrivate: settings.isDefaultRegistryPrivate, file: settings.privateRegistryFile},
+        {isPrivate: true, file: 'package-lock.json'}
+    );
+    const requests: string[] = [];
+    const health = await checkDependencyHealth(lockfile, fakeFetch(requests));
+    assert.ok(requests.every((request) => !request.includes('acme-billing-core')));
+    assert.match(health.note ?? '', /installs from a private registry \(package-lock\.json\)/);
+
+    const yarn = makeRepo({
+        'package.json': JSON.stringify({dependencies: {'acme-billing-core': '^2.0.0'}}, null, 2),
+        'yarn.lock':
+            'acme-billing-core@^2.0.0:\n  version "2.1.0"\n  resolved "https://npm.acme.corp/acme-billing-core/-/acme-billing-core-2.1.0.tgz#abc"\n'
+    });
+    assert.equal(findRegistrySettings(yarn).isDefaultRegistryPrivate, true);
+
+    const published = makeRepo({
+        'package.json': JSON.stringify(
+            {
+                name: 'acme-app',
+                publishConfig: {registry: 'https://npm.acme.corp/'},
+                dependencies: {'acme-billing-core': '^2.0.0'}
+            },
+            null,
+            2
+        )
+    });
+    assert.equal(findRegistrySettings(published).privateRegistryFile, 'package.json');
+
+    // Public registry, public mirror and code hosts are not a private registry.
+    const publicOnly = makeRepo({
+        'package.json': JSON.stringify({dependencies: {lodash: '4.17.21', b: 'github:a/b'}}, null, 2),
+        'package-lock.json': JSON.stringify(
+            {
+                packages: {
+                    'node_modules/lodash': {
+                        resolved: 'https://registry.npmjs.org/lodash/-/lodash-4.17.21.tgz'
+                    },
+                    'node_modules/b': {resolved: 'git+ssh://git@github.com/a/b.git#abc'},
+                    'node_modules/c': {resolved: 'https://codeload.github.com/a/c/tar.gz/abc'}
+                }
+            },
+            null,
+            2
+        )
+    });
+    assert.equal(findRegistrySettings(publicOnly).isDefaultRegistryPrivate, false);
+});
+
+test('a copied file is looked up by its name only when that name is a known library', async () => {
+    const repo = makeRepo({
+        'public/js/app-1.0.0.min.js': 'var app = {};',
+        'public/css/theme-2.1.0.min.css': 'body{}',
+        'public/js/jquery-3.4.1.min.js': 'var $ = {};'
+    });
+    const found = findExternalLibraries(repo)
+        .map(
+            (library) => `${library.name}@${library.version} ${library.identifiedBy} ${library.isPublicName}`
+        )
+        .sort();
+    assert.deepEqual(found, [
+        'app@1.0.0 file name false',
+        'jquery@3.4.1 file name true',
+        'theme@2.1.0 file name false'
+    ]);
+    const requests: string[] = [];
+    const health = await checkDependencyHealth(repo, fakeFetch(requests));
+    assert.ok(requests.every((request) => !/\bapp\b|theme/.test(request)));
+    const text = formatDependencyHealth(health, new Date('2026-12-04T00:00:00Z')).join('\n');
+    assert.match(
+        text,
+        /- app 1\.0\.0 — copied file \(recognized by its file name only\) at .* — name read from the file name only/
+    );
+    assert.match(text, /- jquery 3\.4\.1 — copied file \(recognized by its file name only\) at /);
+});
+
+test('a banner is read only when it starts with the library name', () => {
+    const repo = makeRepo({
+        'js/vendor/carousel.js': '/*! MyCarousel 2.0.0 | requires jQuery 1.7.0 or later */\nvar c = {};',
+        'js/vendor/jquery-ui.js':
+            '/*! jQuery UI - v1.12.1 - 2016-09-14\n* http://jqueryui.com */\nvar ui = {};',
+        'js/vendor/bootstrap.js': '/*!\n * Bootstrap v3.3.7 (http://getbootstrap.com)\n */\nvar b = {};',
+        'js/vendor/lib.js': '/**\n * @license\n * Lodash 4.17.15\n */\nvar _ = {};',
+        'js/vendor/plugin.js': '// Plugin for jQuery v3.4.1\n/*! Plugin */\nvar p = {};'
+    });
+    assert.deepEqual(
+        findExternalLibraries(repo)
+            .map((library) => `${library.name}@${library.version} ${library.identifiedBy}`)
+            .sort(),
+        ['bootstrap@3.3.7 license banner', 'jquery-ui@1.12.1 license banner', 'lodash@4.17.15 license banner']
+    );
+});
+
+test('a version document or a release date that could not be read is "not checked", not "None"', async () => {
+    const repo = makeRepo({
+        'package.json': JSON.stringify({dependencies: {jquery: '3.4.1', 'node-serialize': '0.0.4'}}, null, 2)
+    });
+    const base = fakeFetch();
+    const flaky: Fetch = async (url, init) =>
+        url.includes('deps.dev') || url.endsWith('/jquery/3.4.1') ? reply(503, {}) : base(url, init);
+    const health = await checkDependencyHealth(repo, flaky);
+    assert.equal(health.isAvailable, true);
+    assert.match(health.note ?? '', /registry: jquery@3\.4\.1 \(HTTP 503/);
+    assert.match(health.note ?? '', /deps\.dev: node-serialize \(HTTP 503/);
+    const text = formatDependencyHealth(health, new Date('2026-12-04T00:00:00Z')).join('\n');
+    assert.match(
+        text,
+        /### Deprecated packages[^\n]*\nNone\.\nNot checked for 1 library: the npm registry did not give/
+    );
+    assert.match(
+        text,
+        /### Possibly abandoned[^\n]*\nNone\.\nNot checked for 2 packages: deps\.dev did not give/
+    );
+});
+
+test('names that are not npm package names are never requested', () => {
+    const repo = makeRepo({
+        'package.json': JSON.stringify(
+            {dependencies: {'../-/v1/search?text=a#': '1.0.0', '.hidden': '1.0.0', lodash: '4.17.21'}},
+            null,
+            2
+        )
+    });
+    assert.deepEqual(
+        findDeclaredLibraries(repo).map((library) => library.name),
+        ['lodash']
+    );
+    assert.equal(isPackageName('@scope/name.js'), true);
+    assert.equal(isPackageName('a/b/c'), false);
+    assert.equal(isPackageName('x'.repeat(215)), false);
 });

@@ -21,7 +21,9 @@ Using the security facts of the inventory (computed by code: leads, not findings
 - When a fact is wrong (the pattern matched a comment, a test or a constant), ignore it. Do not report a fact without reading its code.
 
 Using the dependency health section of the inventory (npm registry and OSV, computed by code):
-- A deprecated package, or one without a release for years, is a finding when the code really uses it (check with search): an abandoned package gets no security fix. Quote its line in the package.json.
+- A deprecated package is a finding when the code really uses it (check with search): it gets no security fix. Quote its line in the package.json.
+- A "possibly abandoned" package is a lead, not a finding: a small, stable package can go years without a release and still be maintained. Report it only when the code really uses it and the package is clearly unmaintained (its authors point to a replacement, or it has known vulnerabilities that were never fixed); otherwise leave it out.
+- A copied file "recognized by its file name only" may be an in-house file: open it before reporting anything about it.
 - A library loaded from a CDN or copied into the repository with known vulnerabilities is a finding on the line that loads it (the <script> or <link> tag, or the copied file). npm audit does not see these libraries.
 - A version range without lockfile that is vulnerable at its lowest allowed version is a finding on its package.json line: a fresh install can still pick a vulnerable version if the lockfile is not committed.
 - A range pinned by a lockfile npm audit did not read (yarn.lock, pnpm-lock.yaml, workspace lockfile) and vulnerable at its lowest version is a finding only if the lockfile pins a vulnerable version: read the locked version in the lockfile first.`;
