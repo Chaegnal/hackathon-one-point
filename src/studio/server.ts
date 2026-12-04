@@ -16,6 +16,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import {AXES, type Axis} from '../types.ts';
+import {listAlerts, summarizeOutcome, type RunOutcome} from './alerts.ts';
 import {advancePipeline, createPipeline, endPipeline, type Pipeline} from './pipeline.ts';
 import {SAFE_NAME, compareFindings, listRuns, readRun, readSourceExcerpt} from './runs.ts';
 
@@ -54,6 +55,8 @@ interface Audit {
     startedAt: number;
     endedAt: number | null;
     pipeline: Pipeline;
+    /** What changed since the previous run, once the report is written. */
+    outcome: RunOutcome | null;
 }
 const audits = new Map<string, Audit>();
 /** Pages following every audit (the activity indicator): they get one event per step change, not every log line. */
@@ -70,7 +73,8 @@ function describeAudit(audit: Audit) {
         startedAt: audit.startedAt,
         endedAt: audit.endedAt,
         steps: audit.pipeline.steps,
-        error: audit.pipeline.error
+        error: audit.pipeline.error,
+        outcome: audit.outcome
     };
 }
 
@@ -191,7 +195,8 @@ function launchAudit(input: {path?: unknown; model?: unknown; axes?: unknown}): 
         result: null,
         startedAt: Date.now(),
         endedAt: null,
-        pipeline: createPipeline(axes, Date.now())
+        pipeline: createPipeline(axes, Date.now()),
+        outcome: null
     };
     audits.set(audit.id, audit);
     rememberRepository(repositoryPath);
@@ -243,6 +248,13 @@ function launchAudit(input: {path?: unknown; model?: unknown; axes?: unknown}): 
         isEnded = true;
         audit.status = code === 0 && audit.result ? 'done' : 'failed';
         audit.endedAt = Date.now();
+        if (audit.result) {
+            try {
+                audit.outcome = summarizeOutcome(REPORTS_ROOT, audit.result.repository, audit.result.run);
+            } catch {
+                // The summary is a bonus: the end of the audit is notified without it.
+            }
+        }
         endPipeline(audit.pipeline, audit.status === 'done', audit.endedAt);
         broadcast(audit, 'end', {status: audit.status, result: audit.result});
         notifyActivity(audit);
@@ -356,6 +368,10 @@ async function handle(request: http.IncomingMessage, response: http.ServerRespon
         } catch (error) {
             sendJson(response, 400, {error: (error as Error).message});
         }
+        return;
+    }
+    if (request.method === 'GET' && url.pathname === '/api/alerts') {
+        sendJson(response, 200, listAlerts(REPORTS_ROOT, readRepositories()));
         return;
     }
     if (request.method === 'GET' && url.pathname === '/api/audits') {

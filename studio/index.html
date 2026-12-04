@@ -1403,6 +1403,196 @@
             .toast.failed {
                 border-left-color: var(--fail);
             }
+            .toast.warning {
+                border-left-color: var(--major);
+            }
+            .toast.warning .icon-svg {
+                color: var(--major);
+            }
+            /* Alerts: one look for the bell panel, the project cards and the project page */
+            .alerts-menu {
+                position: relative;
+            }
+            .bell-count {
+                position: absolute;
+                top: -0.35rem;
+                right: -0.35rem;
+                min-width: 1.15rem;
+                height: 1.15rem;
+                padding: 0 0.3rem;
+                border-radius: 999px;
+                display: grid;
+                place-items: center;
+                font-size: 0.7rem;
+                font-weight: 700;
+                background: var(--major);
+                color: var(--surface);
+            }
+            .bell-count.critical {
+                background: var(--critical);
+            }
+            .bell-count:empty {
+                display: none;
+            }
+            .alerts-panel {
+                position: absolute;
+                right: 0;
+                top: calc(100% + 0.5rem);
+                z-index: 20;
+                width: min(26rem, calc(100vw - 1.5rem));
+                max-height: min(32rem, calc(100vh - 6rem));
+                overflow-y: auto;
+                padding: 0.9rem 1rem 1rem;
+                box-shadow: 0 12px 32px rgba(16, 24, 40, 0.18);
+                color: var(--text);
+            }
+            @media (max-width: 600px) {
+                /* On a phone the panel takes the width of the screen, under the header. */
+                .alerts-panel {
+                    position: fixed;
+                    left: 0.75rem;
+                    right: 0.75rem;
+                    top: 4.5rem;
+                    width: auto;
+                }
+                .top nav a {
+                    padding: 0.45rem 0.5rem;
+                    font-size: 0.9rem;
+                }
+                .top-inner {
+                    gap: 0.4rem;
+                    padding: 0 0.9rem;
+                }
+                .top .icon-button {
+                    width: 2.25rem;
+                    height: 2.25rem;
+                }
+            }
+            .top nav a {
+                white-space: nowrap;
+            }
+            @media (max-width: 380px) {
+                /* Very narrow screens (320 px, the WCAG reflow width): the navigation gets its own row. */
+                .top-inner {
+                    flex-wrap: wrap;
+                    height: auto;
+                    padding-top: 0.5rem;
+                    padding-bottom: 0.5rem;
+                    row-gap: 0.35rem;
+                }
+                .top nav {
+                    order: 3;
+                    flex-basis: 100%;
+                }
+                .alerts-panel {
+                    top: 6.5rem;
+                }
+            }
+            .alerts-panel h2 {
+                font-size: 1rem;
+                margin: 0 0 0.6rem;
+            }
+            .alerts-panel h3 {
+                font-size: 0.85rem;
+                margin: 0.9rem 0 0.4rem;
+                color: var(--muted);
+                font-weight: 600;
+            }
+            .alerts-panel .footer {
+                margin: 0.75rem 0 0;
+                font-size: 0.88rem;
+            }
+            .alert-list {
+                display: flex;
+                flex-direction: column;
+                gap: 0.5rem;
+                margin: 0;
+                padding: 0;
+                list-style: none;
+            }
+            .alert {
+                display: flex;
+                gap: 0.65rem;
+                align-items: flex-start;
+                padding: 0.7rem 0.8rem;
+                border-radius: 10px;
+                background: var(--accent-soft);
+            }
+            .alert.critical {
+                background: var(--critical-soft);
+            }
+            .alert.warning {
+                background: var(--major-soft);
+            }
+            .alert > .icon-svg {
+                margin-top: 0.25rem;
+                color: var(--accent);
+            }
+            .alert.critical > .icon-svg {
+                color: var(--critical);
+            }
+            .alert.warning > .icon-svg {
+                color: var(--major);
+            }
+            .alert .alert-body {
+                flex: 1;
+                min-width: 0;
+            }
+            .alert p {
+                margin: 0;
+                font-size: 0.92rem;
+            }
+            .alert .alert-actions {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.25rem 1rem;
+                margin-top: 0.3rem;
+                font-size: 0.9rem;
+            }
+            .alert .alert-actions a {
+                font-weight: 600;
+            }
+            .link-button {
+                border: 0;
+                background: none;
+                padding: 0;
+                color: var(--muted);
+                text-decoration: underline;
+                text-underline-offset: 3px;
+                cursor: pointer;
+                font-size: inherit;
+            }
+            .link-button:hover {
+                color: var(--text);
+            }
+            .page-alerts {
+                margin: -0.5rem 0 1.25rem;
+            }
+            .page-alerts:empty,
+            .card-alerts:empty {
+                display: none;
+            }
+            .card-alerts {
+                display: flex;
+                flex-direction: column;
+                gap: 0.2rem;
+                margin: 0;
+                padding: 0;
+                list-style: none;
+                font-size: 0.88rem;
+            }
+            .card-alerts li {
+                display: flex;
+                gap: 0.4rem;
+                align-items: center;
+                color: var(--accent);
+            }
+            .card-alerts li.critical {
+                color: var(--critical);
+            }
+            .card-alerts li.warning {
+                color: var(--major);
+            }
             .toast .icon-svg {
                 margin-top: 0.25rem;
                 color: var(--pass);
@@ -1525,6 +1715,22 @@
                         >Activity<span id="activity-count"></span
                     ></a>
                 </nav>
+                <div class="alerts-menu">
+                    <button
+                        type="button"
+                        class="icon-button"
+                        id="alerts-button"
+                        aria-expanded="false"
+                        aria-controls="alerts-panel"
+                    ></button>
+                    <div
+                        class="card alerts-panel"
+                        id="alerts-panel"
+                        role="region"
+                        aria-labelledby="alerts-title"
+                        hidden
+                    ></div>
+                </div>
                 <button type="button" class="icon-button" id="theme"></button>
             </div>
         </header>
@@ -1576,6 +1782,8 @@
                 copy: 'M9 9h10v11H9zM5 15V4h10',
                 wrench: 'M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z',
                 warning: 'M12 3 2 20h20L12 3zM12 10v4M12 17v.5',
+                bell: 'M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9zM10 20.5a2.2 2.2 0 0 0 4 0',
+                info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5M12 7.6v.4',
                 spark: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z',
                 code: 'M8 7l-5 5 5 5M16 7l5 5-5 5'
             };
@@ -1668,7 +1876,13 @@
                 return data;
             }
             async function refresh() {
-                state = await api('/api/runs');
+                const [runs, alerts] = await Promise.all([
+                    api('/api/runs'),
+                    api('/api/alerts').catch(() => [])
+                ]);
+                state = runs;
+                allAlerts = alerts;
+                paintAlerts();
             }
             function setPage(nav, title) {
                 document.title = title ? `${title} · Audit Studio` : 'Audit Studio';
@@ -1716,6 +1930,7 @@
     <div class="row"><h2><a href="#/project/${enc(run.repository)}">${esc(run.repository)}</a></h2>${gateStatus(run)}</div>
     <div class="grades">${AXES.map((a) => `<span><span class="grade sm grade-${run.axes[a.key].grade}" aria-hidden="true">${run.axes[a.key].grade}</span><span><span class="sr-only">${a.label}: grade ${run.axes[a.key].grade}</span><span aria-hidden="true">${a.label}</span></span></span>`).join('')}</div>
     <div class="foot">${countsLine(totals(run.axes))}<span>${ago(run.date)}</span><span class="run-slot" data-repository="${esc(run.repository)}">${runningLink(run.repository)}</span></div>
+    <ul class="card-alerts" data-alerts-for="${esc(run.repository)}">${cardAlerts(run.repository)}</ul>
 </article>`
                     )
                     .join('')}</div>
@@ -1955,6 +2170,7 @@ ${[
 </div><a class="button" href="#/new/${enc(repository)}">Audit again</a></div>
 
 <div class="gate ${detail.gate.passed ? 'pass' : 'fail'}">${icon(detail.gate.passed ? 'check' : 'cross', '1.5rem')}<p>${gateSentence(detail)}</p></div>
+<div class="page-alerts" data-page-alerts="${esc(repository)}" data-run="${esc(summary.run)}">${pageAlerts(repository, summary.run)}</div>
 
 <div class="axes" role="group" aria-label="Show the problems of one axis">${AXES.map((a) => {
                     const axis = detail.axes[a.key];
@@ -2161,6 +2377,129 @@ ${gradeHelp()}`;
                     location.hash = `#/audit/${enc(result.id)}`;
                 });
             }
+
+            // ------------------------------------------------------------------ Alerts
+
+            /**
+             * Alerts of the latest run of each project (regression, incomplete audit, committed secret,
+             * outdated audit), computed by the server. A dismissed alert stays hidden until a new run.
+             */
+            let allAlerts = [];
+            const ALERT_ICON = {critical: 'warning', warning: 'warning', info: 'info'};
+            const dismissed = new Set(JSON.parse(localStorage.getItem('studio-dismissed') || '[]'));
+            const activeAlerts = () => allAlerts.filter((alert) => !dismissed.has(alert.id));
+            function saveDismissed() {
+                // Only the ids still listed are kept: older runs do not pile up.
+                const ids = new Set(allAlerts.map((alert) => alert.id));
+                localStorage.setItem(
+                    'studio-dismissed',
+                    JSON.stringify([...dismissed].filter((id) => ids.has(id)))
+                );
+            }
+            function alertItem(alert, showRepository) {
+                return `<li class="alert ${alert.level}">${icon(ALERT_ICON[alert.level], '1.05rem')}<div class="alert-body">
+<p><strong>${showRepository ? `${esc(alert.repository)}: ` : ''}${esc(alert.title)}</strong><span class="sr-only"> (${alert.level})</span></p>
+<p>${inline(alert.detail)}</p>
+<div class="alert-actions"><a href="${esc(alert.action.href)}">${esc(alert.action.label)}</a><button type="button" class="link-button" data-dismiss="${esc(alert.id)}">Dismiss<span class="sr-only">: ${esc(alert.title)}</span></button></div></div></li>`;
+            }
+            function cardAlerts(repository) {
+                return activeAlerts()
+                    .filter((alert) => alert.repository === repository)
+                    .slice(0, 2)
+                    .map(
+                        (alert) =>
+                            `<li class="${alert.level}">${icon(ALERT_ICON[alert.level])}${esc(alert.title)}</li>`
+                    )
+                    .join('');
+            }
+            function pageAlerts(repository, run) {
+                const alerts = activeAlerts().filter(
+                    (alert) => alert.repository === repository && alert.run === run
+                );
+                return alerts.length
+                    ? `<ul class="alert-list" aria-label="Alerts">${alerts.map((alert) => alertItem(alert, false)).join('')}</ul>`
+                    : '';
+            }
+            function paintAlerts() {
+                const active = activeAlerts();
+                const button = document.getElementById('alerts-button');
+                const isCritical = active.some((alert) => alert.level === 'critical');
+                button.innerHTML = `${icon('bell', '1.15rem')}<span class="bell-count${isCritical ? ' critical' : ''}" aria-hidden="true">${active.length || ''}</span>`;
+                button.setAttribute(
+                    'aria-label',
+                    active.length
+                        ? `Alerts: ${plural(active.length, 'alert')}${isCritical ? ', critical among them' : ''}`
+                        : 'Alerts: none'
+                );
+                const panel = document.getElementById('alerts-panel');
+                const byRepository = Map.groupBy
+                    ? Map.groupBy(active, (alert) => alert.repository)
+                    : groupBy(active);
+                panel.innerHTML = `<h2 id="alerts-title">Alerts</h2>${
+                    active.length
+                        ? [...byRepository]
+                              .map(
+                                  ([repository, alerts]) =>
+                                      `<h3><a href="#/project/${enc(repository)}">${esc(repository)}</a></h3><ul class="alert-list">${alerts.map((alert) => alertItem(alert, false)).join('')}</ul>`
+                              )
+                              .join('')
+                        : '<p class="muted">No alert: nothing needs your attention in the latest audits.</p>'
+                }${dismissed.size ? `<p class="footer"><button type="button" class="link-button" id="restore-alerts">Show the ${plural(dismissed.size, 'dismissed alert')} again</button></p>` : ''}`;
+                for (const list of document.querySelectorAll('[data-alerts-for]'))
+                    list.innerHTML = cardAlerts(list.dataset.alertsFor);
+                for (const slot of document.querySelectorAll('[data-page-alerts]'))
+                    slot.innerHTML = pageAlerts(slot.dataset.pageAlerts, slot.dataset.run);
+            }
+            function groupBy(alerts) {
+                const groups = new Map();
+                for (const alert of alerts)
+                    groups.set(alert.repository, [...(groups.get(alert.repository) ?? []), alert]);
+                return groups;
+            }
+            function toggleAlerts(open) {
+                const button = document.getElementById('alerts-button');
+                const panel = document.getElementById('alerts-panel');
+                panel.hidden = !open;
+                button.setAttribute('aria-expanded', String(open));
+                if (open) panel.querySelector('a, button')?.focus();
+            }
+            document
+                .getElementById('alerts-button')
+                .addEventListener('click', () =>
+                    toggleAlerts(document.getElementById('alerts-panel').hidden)
+                );
+            document.addEventListener('click', (event) => {
+                const dismiss = event.target.closest?.('[data-dismiss]');
+                if (dismiss) {
+                    dismissed.add(dismiss.dataset.dismiss);
+                    saveDismissed();
+                    const inPanel = dismiss.closest('#alerts-panel');
+                    paintAlerts();
+                    announce('Alert dismissed.');
+                    if (inPanel) document.getElementById('alerts-panel').querySelector('a, button')?.focus();
+                    return;
+                }
+                if (event.target.closest?.('#restore-alerts')) {
+                    dismissed.clear();
+                    saveDismissed();
+                    paintAlerts();
+                    document.getElementById('alerts-panel').querySelector('a, button')?.focus();
+                    return;
+                }
+                // A link of the panel was followed, or a click landed outside: the panel closes.
+                const panel = document.getElementById('alerts-panel');
+                if (
+                    !panel.hidden &&
+                    (event.target.closest?.('#alerts-panel a') || !event.target.closest?.('.alerts-menu'))
+                )
+                    toggleAlerts(false);
+            });
+            document.addEventListener('keydown', (event) => {
+                if (event.key === 'Escape' && !document.getElementById('alerts-panel').hidden) {
+                    toggleAlerts(false);
+                    document.getElementById('alerts-button').focus();
+                }
+            });
 
             // ------------------------------------------------------------------ Activity
 
@@ -2407,24 +2746,61 @@ ${workflowGraph(audit)}`;
                 clearTimeout(groupTimer);
                 groupTimer = setTimeout(flushEnds, 2500);
             }
+            /** What a finished audit changed, in one sentence: from its outcome, computed by the server. */
+            function outcomeText(audit) {
+                const o = audit.outcome;
+                if (!o) return '';
+                const parts = [];
+                if (o.previousGatePassed === null) parts.push('first audit of this project');
+                else {
+                    if (o.newCritical) parts.push(plural(o.newCritical, 'new critical problem'));
+                    else if (o.added) parts.push(plural(o.added, 'new problem'));
+                    if (o.fixed) parts.push(`${o.fixed} fixed`);
+                    for (const change of o.gradeChanges)
+                        parts.push(`${change.label} ${change.before} → ${change.after}`);
+                    if (!parts.length) parts.push('no change in the problems');
+                }
+                if (o.failedAxes.length) parts.push(`${o.failedAxes.join(' and ')} incomplete`);
+                const gate = o.gatePassed
+                    ? o.previousGatePassed === false
+                        ? 'The quality gate passes now.'
+                        : 'Quality gate passed.'
+                    : o.previousGatePassed
+                      ? 'The quality gate failed again.'
+                      : `Quality gate failed (${plural(o.critical, 'critical problem')}).`;
+                return `${parts.join(', ')}. ${gate}`;
+            }
+            /** A finished audit deserves attention when it made things worse: its toast then stays. */
+            function isRegression(audit) {
+                const o = audit.outcome;
+                return Boolean(
+                    o &&
+                    (o.newCritical > 0 ||
+                        o.failedAxes.length > 0 ||
+                        (o.previousGatePassed === true && !o.gatePassed) ||
+                        o.gradeChanges.some((change) => change.after > change.before))
+                );
+            }
             function flushEnds() {
                 const ends = pendingEnds.splice(0);
                 if (!ends.length) return;
                 const failed = ends.filter((a) => a.status === 'failed');
+                const worse = ends.filter((a) => a.status === 'done' && isRegression(a));
                 // The same sentence twice: with links for the toast, as plain text for the system notification.
                 const sentence = (name) =>
                     ends.length === 1
                         ? ends[0].status === 'done'
-                            ? `Audit of ${name(ends[0])} finished.`
+                            ? `${name(ends[0])}: ${outcomeText(ends[0]) || 'audit finished.'}`
                             : `Audit of ${name(ends[0])} failed.`
-                        : `${ends.length} audits ${failed.length ? `ended, ${failed.length} failed` : 'finished'}: ${ends.map(name).join(', ')}.`;
+                        : `${ends.length} audits ${failed.length ? `ended, ${failed.length} failed` : 'finished'}${worse.length ? `, ${worse.length} with a regression` : ''}: ${ends.map(name).join(', ')}.`;
+                const level = failed.length ? 'failed' : worse.length ? 'warning' : 'success';
                 showToast(
                     sentence((a) => `<a href="#/audit/${enc(a.id)}">${esc(a.repository)}</a>`),
-                    failed.length > 0
+                    level
                 );
                 if (document.hidden) {
                     titleBefore ??= document.title;
-                    document.title = `${failed.length ? '✕' : '✓'} ${titleBefore}`;
+                    document.title = `${level === 'success' ? '✓' : level === 'warning' ? '▲' : '✕'} ${titleBefore}`;
                     if (
                         localStorage.getItem('studio-notify') === 'on' &&
                         window.Notification?.permission === 'granted'
@@ -2440,20 +2816,25 @@ ${workflowGraph(audit)}`;
                     }
                 }
             }
-            function showToast(html, isFailure) {
+            /**
+             * level: success (fades away), warning (a regression) or failed: these two stay until closed.
+             * A success replaces the previous success; the toasts that stay are three at most.
+             */
+            function showToast(html, level) {
                 const region = document.getElementById('toasts');
-                // A success replaces the previous success; failures stay until closed, three at most.
-                region.querySelector('.toast:not(.failed)')?.remove();
-                const failures = region.querySelectorAll('.toast.failed');
-                if (isFailure && failures.length >= 3) failures[0].remove();
+                const isLasting = level !== 'success';
+                region.querySelector('.toast.success')?.remove();
+                const lasting = region.querySelectorAll('.toast:not(.success)');
+                if (isLasting && lasting.length >= 3) lasting[0].remove();
+                const symbol = {success: 'check', warning: 'warning', failed: 'cross'}[level];
                 region.insertAdjacentHTML(
                     'beforeend',
-                    `<div class="card toast${isFailure ? ' failed' : ''}">${icon(isFailure ? 'cross' : 'check', '1.1rem')}<p>${html}</p><button type="button" class="close" aria-label="Close the notification">${icon('cross')}</button></div>`
+                    `<div class="card toast ${level}">${icon(symbol, '1.1rem')}<p>${html}</p><button type="button" class="close" aria-label="Close the notification">${icon('cross')}</button></div>`
                 );
                 const toast = region.lastElementChild;
                 toast.querySelector('.close').addEventListener('click', () => toast.remove());
                 toast.addEventListener('click', (event) => event.target.closest('a') && toast.remove());
-                if (isFailure) return;
+                if (isLasting) return;
                 let timer = setTimeout(() => toast.remove(), 10000);
                 // Kept while the pointer or the keyboard is on it.
                 const hold = () => clearTimeout(timer);
