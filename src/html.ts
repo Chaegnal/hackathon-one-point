@@ -333,6 +333,12 @@ function renderMethod(data: ReportData): string {
         if (trace.stopReason === 'refusal') {
             notes.push(`The ${trace.agent} agent stopped on a model refusal: its axis is incomplete.`);
         }
+        if (trace.stopReason === 'error') {
+            const error = trace.events.find((event) => event.type === 'error');
+            notes.push(
+                `The ${trace.agent} agent failed (${String(error?.message ?? 'API error')}): this axis has no findings in this report.`
+            );
+        }
     }
     const agentSummaries = axisTraces
         .map((trace) => {

@@ -289,6 +289,12 @@ function renderMethodSection(inventory: Inventory, axisTraces: Trace[]): string[
         if (trace.stopReason === 'refusal') {
             lines.push(`- The \`${trace.agent}\` agent stopped on a model refusal: its axis is incomplete.`);
         }
+        if (trace.stopReason === 'error') {
+            const error = trace.events.find((event) => event.type === 'error');
+            lines.push(
+                `- **The \`${trace.agent}\` agent failed (${String(error?.message ?? 'API error')}): this axis has no findings in this report.**`
+            );
+        }
     }
     lines.push('', '### Agent summaries', '');
     for (const trace of axisTraces) {

@@ -267,3 +267,40 @@ test('values assigned to a sensitive name are collected, plain words and markup 
         'Line 9 holds the plain-text password "Fix*******" for volunteers.'
     );
 });
+
+test('an axis agent that failed is flagged in the Markdown and HTML reports', () => {
+    const failedTrace = {
+        agent: 'axis-green-it',
+        model: 'm',
+        system: '',
+        instruction: '',
+        events: [{type: 'error', message: 'Connection error.'}],
+        stopReason: 'error',
+        usage: emptyUsage(),
+        durationMs: 0
+    };
+    const data = {
+        inventory,
+        inventoryText: formatInventory(inventory),
+        config: {
+            model: 'm',
+            effort: 'high' as const,
+            isVerificationEnabled: true,
+            isNpmAuditEnabled: false,
+            maxIterations: 1
+        },
+        retained: [],
+        rejected: [],
+        summary: null,
+        axisTraces: [failedTrace],
+        verificationTraces: [],
+        summaryUsage: emptyUsage(),
+        date: new Date('2026-12-04T10:00:00.000Z'),
+        durationMs: 1000
+    };
+    assert.match(
+        renderReport(data),
+        /The `axis-green-it` agent failed \(Connection error\.\): this axis has no findings in this report\./
+    );
+    assert.match(renderHtmlReport(data), /The axis-green-it agent failed \(Connection error\.\)/);
+});
