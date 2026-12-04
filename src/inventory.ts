@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {formatAccessibilityScan, scanAccessibility} from './accessibility.ts';
+import {formatDependencyHealth} from './dependencies.ts';
 import {collectSecretValues, registerKnownSecrets} from './secrets.ts';
 import type {
     HistoryLeak,
@@ -177,7 +178,9 @@ function readManifests(root: string, files: RepoFile[]): PackageManifest[] {
                 dependencies: json.dependencies ?? {},
                 devDependencies: json.devDependencies ?? {},
                 scripts: json.scripts ?? {},
-                lockfile: lockfile ?? null
+                lockfile: lockfile ?? null,
+                publishRegistry:
+                    typeof json.publishConfig?.registry === 'string' ? json.publishConfig.registry : null
             });
         } catch {
             // Unreadable package.json: the agents will see it when they read the file.
@@ -708,6 +711,14 @@ export function buildInventory(root: string, options: {isNpmAuditEnabled: boolea
                   results: [],
                   auditedManifests: []
               },
+        // Network lookups: filled by `checkDependencyHealth` once the inventory is built.
+        dependencyHealth: {
+            isAvailable: false,
+            note: options.isNpmAuditEnabled
+                ? 'dependency health not checked'
+                : 'npm registry, deps.dev and OSV lookups disabled (--no-npm-audit)',
+            results: []
+        },
         accessibility: scanAccessibility(root, files)
     };
 }
@@ -964,7 +975,10 @@ export function formatInventory(inventory: Inventory): string {
     lines.push(
         '',
         '## npm audit (known vulnerabilities of the dependencies)',
-        ...formatNpmAuditSection(inventory.npmAudit)
+        ...formatNpmAuditSection(inventory.npmAudit),
+        '',
+        '## Dependency health (npm registry, deps.dev and OSV: deprecated, abandoned, and libraries outside package.json)',
+        ...formatDependencyHealth(inventory.dependencyHealth)
     );
 
     lines.push('', '## Accessibility pre-scan', ...formatAccessibilityScan(inventory.accessibility));

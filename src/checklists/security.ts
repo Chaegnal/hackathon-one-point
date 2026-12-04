@@ -18,4 +18,12 @@ Using the security facts of the inventory (computed by code: leads, not findings
 - Express routes: each route comes with its full path and the middleware that runs before it. A warning "no authentication" is a finding only if the route exposes or changes data that should be private: a public page or a login route is fine. For "possible IDOR", read the handler and check whether the query filters on the logged-in user; a route that takes an id and returns or changes another user's data is critical.
 - User input reaching dangerous calls: start with the lines marked "user input on this line" or "uses …": read the handler around them and follow the value from the request to the call. A query with placeholders (?, $1, :name) is safe even if it is built over several lines; a value concatenated into SQL, a command, HTML or a path is not.
 - Server settings: each line points to a configuration to check in the file (CORS, session, cookies, static files, rate limits, CSRF). A setting already handled elsewhere (a reverse proxy config, helmet in another file) is not a finding.
-- When a fact is wrong (the pattern matched a comment, a test or a constant), ignore it. Do not report a fact without reading its code.`;
+- When a fact is wrong (the pattern matched a comment, a test or a constant), ignore it. Do not report a fact without reading its code.
+
+Using the dependency health section of the inventory (npm registry and OSV, computed by code):
+- A deprecated package is a finding when the code really uses it (check with search): it gets no security fix. Quote its line in the package.json.
+- A "possibly abandoned" package is a lead, not a finding: a small, stable package can go years without a release and still be maintained. Report it only when the code really uses it and the package is clearly unmaintained (its authors point to a replacement, or it has known vulnerabilities that were never fixed); otherwise leave it out.
+- A copied file "recognized by its file name only" may be an in-house file: open it before reporting anything about it.
+- A library loaded from a CDN or copied into the repository with known vulnerabilities is a finding on the line that loads it (the <script> or <link> tag, or the copied file). npm audit does not see these libraries.
+- A version range without lockfile that is vulnerable at its lowest allowed version is a finding on its package.json line: a fresh install can still pick a vulnerable version if the lockfile is not committed.
+- A range pinned by a lockfile npm audit did not read (yarn.lock, pnpm-lock.yaml, workspace lockfile) and vulnerable at its lowest version is a finding only if the lockfile pins a vulnerable version: read the locked version in the lockfile first.`;

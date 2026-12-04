@@ -362,6 +362,9 @@ function renderMethod(data: ReportData): string {
     if (inventory.npmAudit.note) {
         notes.push(`${inventory.npmAudit.note}.`);
     }
+    if (inventory.dependencyHealth.note) {
+        notes.push(`Dependency health: ${inventory.dependencyHealth.note}.`);
+    }
     for (const trace of axisTraces) {
         if (trace.stopReason === 'max_iterations') {
             notes.push(

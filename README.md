@@ -217,7 +217,20 @@ The audited repositories are in French: their code is quoted as is.
 
 - contrasts are computed from the colors declared in the CSS;
 - weights are those of the repository files, not those of a loaded page;
-- `npm audit` queries the npm registry and therefore needs the network.
+- `npm audit` and the dependency health need the network.
+
+**What leaves the machine for the dependency checks.** The names and versions of the public packages are sent
+to registry.npmjs.org, api.deps.dev and api.osv.dev. Never sent:
+
+- local, git and privately scoped dependencies, and the packages of the repository itself (monorepo);
+- every package.json dependency of a repository that installs from a private registry. A private registry is
+  recognized from the .npmrc, .yarnrc or .yarnrc.yml of the repository, from a lockfile that resolves packages
+  from another host, or from a `publishConfig.registry`; a registry configured only in `~/.npmrc`, with no
+  lockfile committed, cannot be seen. In such a repository, copied library files are only looked up when their
+  license banner names a known public library (jQuery, Bootstrap…), and libraries loaded from a public CDN are
+  still checked;
+- a copied file recognized by its name alone, unless that name is a known library: `jquery-3.4.1.min.js` is
+  looked up, `app-1.0.0.min.js` is listed in the inventory and never sent.
 
 **What we measured on our own runs:**
 
@@ -245,7 +258,7 @@ A report is a list of problems that were found and checked, not the proof that t
 | `--model <id>`         | Claude model (default: `claude-haiku-5-5`, or `AUDIT_MODEL` variable)                       |
 | `--effort <level>`     | `low`, `medium`, `high` (default), `xhigh` or `max`                                         |
 | `--no-verification`    | Do not run the verifier agent                                                               |
-| `--no-npm-audit`       | Do not run `npm audit` (useful offline)                                                     |
+| `--no-npm-audit`       | Do not run `npm audit` nor query the npm registry, deps.dev and OSV (useful offline)        |
 | `--axes <list>`        | Only run these axes, comma-separated (default: all three); for evaluation runs, see `eval/` |
 
 The audit reads the `.env` file at the root of this project when there is one; it is ignored by git. A

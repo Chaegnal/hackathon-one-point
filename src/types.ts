@@ -1,6 +1,7 @@
 import type {BetaRunnableTool} from '@anthropic-ai/sdk/lib/tools/BetaRunnableTool';
 import {z} from 'zod';
 import type {AccessibilityScan} from './accessibility.ts';
+import type {DependencyHealth} from './dependencies.ts';
 
 export const AXES = ['accessibility', 'security', 'green-it'] as const;
 export type Axis = (typeof AXES)[number];
@@ -156,6 +157,8 @@ export interface PackageManifest {
     scripts: Record<string, string>;
     /** Name of the lockfile found next to the manifest, or null if there is none. */
     lockfile: string | null;
+    /** `publishConfig.registry`: where the package is published, or null when it does not say. */
+    publishRegistry: string | null;
 }
 
 export interface ToolResult<T> {
@@ -223,6 +226,8 @@ export interface Inventory {
     /** Secrets removed from the files but still in the git history. */
     gitleaksHistory: ToolResult<HistoryLeak>;
     npmAudit: NpmAuditResult;
+    /** Deprecated, abandoned and out-of-package.json libraries; filled after the inventory (network lookups). */
+    dependencyHealth: ToolResult<DependencyHealth>;
     accessibility: AccessibilityScan;
 }
 
