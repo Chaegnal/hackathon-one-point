@@ -33,6 +33,8 @@ export interface PageOutline {
     /** Location of the <html> tag, or null when the page has none. */
     htmlTag: string | null;
     title: string | null;
+    /** Location of the <title> tag, or null when the page has none. */
+    titleTag: string | null;
     landmarks: string[];
     h1Count: number;
     headings: Array<{level: number; location: string}>;
@@ -66,6 +68,22 @@ const SCRIPT_FILES = /\.(js|mjs|cjs|ts|jsx|tsx|vue|svelte)$/i;
 // Text that warns that a link opens a new window or tab (French and English).
 const NEW_WINDOW_WARNING =
     /nouvelle\s+fen[eê]tre|nouvel\s+onglet|new\s+(window|tab)|external\s+(link|site)|lien\s+externe|\bouvre\s+(dans\s+)?une?\s+(nouvelle|autre)\b/i;
+// Ways a single-page app sets the title of each view (a <title> tag only counts in a component file).
+const TITLE_SETTERS =
+    /\bdocument\s*\.\s*title\s*=|\b(Helmet|useHead|useSeoMeta|useTitle|useDocumentTitle|useMeta)\b|\bmeta\s*:\s*\{[^{}]*\btitle\s*:/;
+// Error pages shipped next to the entry page of a single-page app (404.html…).
+const ERROR_PAGE = /(^|\/)(404|500|50x|error|erreur|not-?found|offline)\.[a-z]+$/i;
+// Click handlers in JSX, HTML, Vue (with modifiers: @click.prevent) and Svelte (on:click|preventDefault).
+const CLICK_HANDLER = /(?:^|[\s"'}])(?:on[Cc]lick|(?:@|v-on:)click(?:\.[\w.]+)?|on:click(?:\|[\w|]+)?)\s*=/;
+// Attributes whose value can switch the look of a control: icon, class, image.
+const TOGGLED_ATTRIBUTE =
+    /(?:^|[\s"'}])(icon|icone|className|class|src|:class|v-bind:class|:src)\s*=\s*([{"'])/g;
+// Svelte class directive that sets a class from a condition: class:active={selected}.
+const CLASS_DIRECTIVE = /(?:^|[\s"'}])class:([\w-]+)\s*=/g;
+const STATE_ATTRIBUTE = /(?:^|[\s"'}:])aria-(pressed|checked|expanded|selected|current)\s*=/;
+// Class or icon words that name a state, not a size or a loading step.
+const STATE_WORD =
+    /^(active|actif|actifs|selected|selectionne|current|courant|on|off|open|opened|ouvert|closed|ferme|checked|pressed|toggled|expanded|collapsed|fav|favori|favorite|favourite|liked|solid|regular|fill|filled|plein|vide|empty|play|pause|playing|paused|muted|unmuted|o)$/;
 // Personal data fields and the autocomplete value they need (WCAG 1.3.5).
 const PERSONAL_DATA: Array<[RegExp, string]> = [
     [/^(e-?mail|mail|courriel)$/, 'email'],
@@ -596,6 +614,7 @@ function buildOutline(
         lang: html ? getAttribute(html.tag.attributes, 'lang') : null,
         htmlTag: html ? location(html) : null,
         title,
+        titleTag: titleEvent ? location(titleEvent) : null,
         landmarks,
         h1Count: headings.filter((heading) => heading.level === 1).length,
         headings,
@@ -1396,6 +1415,279 @@ function scanCharts(markup: Array<{file: string; source: string}>): Accessibilit
     return facts;
 }
 
+/** Static <title> shared by several pages, or a single-page app that never changes it: every view has the same title. */
+function scanTitles(
+    pages: PageOutline[],
+    scripts: Array<{file: string; source: string}>,
+    hasComponents: boolean
+): AccessibilityFact[] {
+    const facts: AccessibilityFact[] = [];
+    const at = (location: string) => {
+        const separator = location.lastIndexOf(':');
+        return {file: location.slice(0, separator), line: Number(location.slice(separator + 1))};
+    };
+    const byTitle = new Map<string, PageOutline[]>();
+    for (const page of pages) {
+        if (page.title && page.titleTag && !TEMPLATE_EXPRESSION.test(page.title)) {
+            byTitle.set(page.title, [...(byTitle.get(page.title) ?? []), page]);
+        }
+    }
+    for (const [title, shared] of byTitle) {
+        if (shared.length >= 2) {
+            facts.push({
+                ...at(shared[0].titleTag!),
+                check: 'same title on several pages',
+                detail: `<title>${title}</title> is the same on ${shared.length} pages (${shared.map((page) => page.files[0]).join(', ')}): the title does not tell users of a screen reader or of tabs which page they are on`
+            });
+        }
+    }
+    const setsTitle = scripts.some(({file, source}) => {
+        const code = source.replace(/<svg\b[\s\S]*?<\/svg\s*>/gi, '');
+        // In a page, <title> is the static title itself; in a component, it is a title set per view.
+        return TITLE_SETTERS.test(code) || (COMPONENT_FILES.test(file) && /<title\b/.test(code));
+    });
+    const entries = pages.filter((page) => !ERROR_PAGE.test(page.files[0]));
+    if (hasComponents && !setsTitle && entries.length === 1 && entries[0].titleTag) {
+        facts.push({
+            ...at(entries[0].titleTag),
+            check: 'same title on several pages',
+            detail: `single-page app: its <title> "${entries[0].title ?? ''}" is never changed by the scripts (no document.title, Helmet, useHead or route meta title), so every view has the same title`
+        });
+    }
+
+    return facts;
+}
+
+/** Value of an attribute that starts at `open` ({…} with nested braces, or a quoted string). */
+function attributeValue(text: string, open: number): string {
+    const quote = text[open];
+    if (quote !== '{') {
+        const close = text.indexOf(quote, open + 1);
+        return close >= 0 ? text.slice(open + 1, close) : '';
+    }
+    let depth = 0;
+    for (let index = open; index < text.length && index < open + MAX_TAG_LENGTH; index++) {
+        if (text[index] === '{') {
+            depth++;
+        } else if (text[index] === '}' && --depth === 0) {
+            return text.slice(open + 1, index);
+        }
+    }
+
+    return '';
+}
+
+/** End of the string literal that starts at `start` (after its closing quote). */
+function skipString(text: string, start: number): number {
+    const quote = text[start];
+    for (let index = start + 1; index < text.length; index++) {
+        if (text[index] === '\\') {
+            index++;
+        } else if (text[index] === quote) {
+            return index + 1;
+        }
+    }
+
+    return text.length;
+}
+
+/**
+ * Branches of the conditional operators of an expression (`a ? b : c`), including those inside the ${…} of a template
+ * literal; the condition itself is left out.
+ */
+function ternaryBranches(expression: string): string[] {
+    const branches: string[] = [];
+    const segments = [expression];
+    for (const template of expression.matchAll(/`[^`]*`/g)) {
+        for (const part of template[0].matchAll(/\$\{([^}]*)\}/g)) {
+            segments.push(part[1]);
+        }
+    }
+    for (const segment of segments) {
+        // Depth of each character (strings skipped), so that a condition nested in a call, parentheses or an array
+        // (clsx("tab", active ? "on" : ""), [liked ? 'on' : 'off', 'btn']) is read at its own depth.
+        const depths: number[] = [];
+        const isCode: boolean[] = [];
+        let depth = 0;
+        for (let index = 0; index < segment.length; index++) {
+            const char = segment[index];
+            if (char === '"' || char === "'" || char === '`') {
+                const end = skipString(segment, index);
+                for (; index < end; index++) {
+                    depths.push(depth);
+                    isCode.push(false);
+                }
+                index--;
+                continue;
+            }
+            if (')]}'.includes(char)) {
+                depth--;
+            }
+            depths.push(depth);
+            isCode.push(true);
+            if ('([{'.includes(char)) {
+                depth++;
+            }
+        }
+        for (let question = 0; question < segment.length; question++) {
+            const isTernary =
+                isCode[question] &&
+                segment[question] === '?' &&
+                !/[.?]/.test(segment[question + 1] ?? '') &&
+                segment[question - 1] !== '?';
+            if (!isTernary) {
+                continue;
+            }
+            const level = depths[question];
+            let colon = -1;
+            let end = segment.length;
+            for (let index = question + 1; index < segment.length; index++) {
+                if (!isCode[index]) {
+                    continue;
+                }
+                // The expression ends at a closing bracket of its level, or at a comma of its level (call, array).
+                if (
+                    depths[index] < level ||
+                    (colon >= 0 && depths[index] === level && segment[index] === ',')
+                ) {
+                    end = index;
+                    break;
+                }
+                if (colon < 0 && depths[index] === level && segment[index] === ':') {
+                    colon = index;
+                }
+            }
+            if (colon > question) {
+                branches.push(segment.slice(question + 1, colon), segment.slice(colon + 1, end));
+            }
+        }
+    }
+
+    return branches;
+}
+
+/** Words of a branch: its strings and the parts of its identifiers (styles.active -> styles, active). */
+function branchWords(branch: string): string[] {
+    return branch
+        .replace(/([a-z])([A-Z])/g, '$1 $2')
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+        .filter(Boolean);
+}
+
+/** Keys of an object of conditional classes: {active: isActive} in Vue :class, clsx() or classnames(). */
+function conditionalClassKeys(expression: string): string[] {
+    return [...expression.matchAll(/[{,]\s*['"]?([\w-]+)['"]?\s*:(?!:)/g)].map((key) => key[1].toLowerCase());
+}
+
+/**
+ * Start tag that begins at `start`, read with braces and quotes balanced: an arrow function in an attribute
+ * (`onClick={() => { toggle(); }}`) does not end the tag.
+ */
+function readStartTag(text: string, start: number): {name: string; attributes: string; end: number} | null {
+    const name = /^<([A-Za-z][\w.:-]*)/.exec(text.slice(start, start + 100))?.[1];
+    if (!name) {
+        return null;
+    }
+    let depth = 0;
+    for (
+        let index = start + name.length + 1;
+        index < text.length && index < start + MAX_TAG_LENGTH;
+        index++
+    ) {
+        const char = text[index];
+        if (char === '"' || char === "'" || (char === '`' && depth > 0)) {
+            index = skipString(text, index) - 1;
+        } else if (char === '{') {
+            depth++;
+        } else if (char === '}') {
+            depth--;
+        } else if (char === '<' && depth === 0) {
+            return null;
+        } else if (char === '>' && depth === 0) {
+            return {name, attributes: text.slice(start + name.length + 1, index), end: index + 1};
+        }
+    }
+
+    return null;
+}
+
+/** A real conditional operator: `a ? b : c`, not `?.` nor `??`. */
+function hasTernary(value: string): boolean {
+    return /(?<!\?)\?(?![.?])[^:]*:/.test(value);
+}
+
+/**
+ * A control whose icon or class switches between two states (favorite, active tab, play/pause) without aria-pressed,
+ * aria-current or aria-selected and without a text that changes: the state is only visual.
+ */
+function scanIconToggles(markup: Array<{file: string; source: string}>): AccessibilityFact[] {
+    const facts: AccessibilityFact[] = [];
+    for (const {file, source} of markup) {
+        const text = source.replace(COMMENT, blankOut);
+        for (const opening of text.matchAll(/<[A-Za-z]/g)) {
+            const tag = readStartTag(text, opening.index);
+            if (!tag) {
+                continue;
+            }
+            const {attributes} = tag;
+            if (!CLICK_HANDLER.test(attributes) || STATE_ATTRIBUTE.test(attributes)) {
+                continue;
+            }
+            // The class or icon switches between words that name a state: only the two branches are read, not the
+            // condition (size === "on" ? "btn-sm" : "btn-lg" is a size, not a state).
+            let toggled: {name: string; value: string} | null = null;
+            for (const attribute of attributes.matchAll(TOGGLED_ATTRIBUTE)) {
+                const value = attributeValue(attributes, attribute.index + attribute[0].length - 1);
+                const words = [
+                    ...ternaryBranches(value).flatMap(branchWords),
+                    ...(/^(class|className|:class|v-bind:class)$/.test(attribute[1])
+                        ? conditionalClassKeys(value)
+                        : [])
+                ];
+                if (words.some((word) => STATE_WORD.test(word))) {
+                    toggled = {name: attribute[1], value};
+                    break;
+                }
+            }
+            for (const directive of attributes.matchAll(CLASS_DIRECTIVE)) {
+                if (
+                    !toggled &&
+                    directive[1]
+                        .toLowerCase()
+                        .split(/[-_]+/)
+                        .some((word) => STATE_WORD.test(word))
+                ) {
+                    toggled = {name: `class:${directive[1]}`, value: directive[0].trim()};
+                }
+            }
+            if (!toggled) {
+                continue;
+            }
+            // A label or a visible text that changes with the same condition already tells the state.
+            const label = [
+                getAttribute(attributes, 'aria-label') ?? '',
+                getAttribute(attributes, 'title') ?? '',
+                /:aria-label\s*=\s*"([^"]*)"/.exec(attributes)?.[1] ?? ''
+            ].join(' ');
+            const isSelfClosing = /\/\s*$/.test(attributes);
+            const close = text.indexOf(`</${tag.name}`, tag.end);
+            const content = !isSelfClosing && close >= 0 ? text.slice(tag.end, close) : '';
+            if (hasTernary(label) || hasTernary(content)) {
+                continue;
+            }
+            facts.push({
+                file,
+                line: lineAt(text, opening.index),
+                check: 'toggle state shown only visually',
+                detail: `<${tag.name}> changes its ${toggled.name} with a condition (${toggled.value.trim().replace(/\s+/g, ' ').slice(0, 90)}) but no state attribute (aria-pressed for a toggle button, aria-current or aria-selected for the active tab or item, aria-checked or aria-expanded where they fit) and no label or text that changes: screen reader users cannot tell its state`
+            });
+        }
+    }
+
+    return facts;
+}
+
 /** Motion (CSS transitions and animations, style changes on scroll) with no prefers-reduced-motion anywhere. */
 function scanMotion(
     styles: Array<{file: string; source: string}>,
@@ -1586,6 +1878,12 @@ export function scanAccessibility(root: string, files: RepoFile[]): Accessibilit
             ...scanDynamicContent(markupSources, writes),
             ...scanColorOnly(markupSources, styles, writes),
             ...scanMotion(styles, scripts),
+            ...scanTitles(
+                pages,
+                scripts,
+                candidates.some((file) => COMPONENT_FILES.test(file.path))
+            ),
+            ...scanIconToggles(markupSources),
             ...scanAutoUpdate(scripts),
             ...scanCharts(markupSources)
         ].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
