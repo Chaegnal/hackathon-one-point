@@ -248,3 +248,21 @@ test('a run notified again keeps its failed axes, and the report path is never a
     });
     assert.equal(absolute.reportPath, path.join('reports', 'r', 'run', 'REPORT.html'));
 });
+
+test('the channel of --dry-run can come before or after the run directory', async () => {
+    const {parseNotifyArgs} = await import('../src/notify-run.ts');
+    const expected = {directory: 'reports/r/run', dryRun: true, only: 'slack'};
+    assert.deepEqual(parseNotifyArgs(['--dry-run', 'slack', 'reports/r/run']), expected);
+    assert.deepEqual(parseNotifyArgs(['reports/r/run', '--dry-run', 'slack']), expected);
+    assert.deepEqual(parseNotifyArgs(['reports/r/run']), {
+        directory: 'reports/r/run',
+        dryRun: false,
+        only: undefined
+    });
+    assert.equal(
+        parseNotifyArgs(['reports/r/run', 'slack']),
+        null,
+        'a channel name only makes sense with --dry-run'
+    );
+    assert.equal(parseNotifyArgs([]), null);
+});

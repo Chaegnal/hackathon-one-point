@@ -55,18 +55,34 @@ export function readFailedAxes(runDirectory: string): Axis[] {
     });
 }
 
-async function main(): Promise<void> {
+const CHANNEL_NAMES = ['discord', 'slack'];
+
+/**
+ * Arguments in any order: the run directory, and with --dry-run an optional channel name, before or after it
+ * (`--dry-run slack <run>` as well as `<run> --dry-run slack`). Null when they do not make sense.
+ */
+export function parseNotifyArgs(
+    args: string[]
+): {directory: string; dryRun: boolean; only: string | undefined} | null {
     const {values, positionals} = parseArgs({
+        args,
         allowPositionals: true,
         options: {'dry-run': {type: 'boolean', default: false}}
     });
-    const [directory, only] = positionals;
+    const channels = positionals.filter((value) => CHANNEL_NAMES.includes(value));
+    const directories = positionals.filter((value) => !CHANNEL_NAMES.includes(value));
     const dryRun = values['dry-run'];
-    if (
-        !directory ||
-        !fs.existsSync(path.join(directory, 'findings.json')) ||
-        (only !== undefined && (!dryRun || !['discord', 'slack'].includes(only)))
-    ) {
+    if (directories.length !== 1 || channels.length > 1 || (channels.length > 0 && !dryRun)) {
+        return null;
+    }
+
+    return {directory: directories[0]!, dryRun, only: channels[0]};
+}
+
+async function main(): Promise<void> {
+    const args = parseNotifyArgs(process.argv.slice(2));
+    const {directory, dryRun, only} = args ?? {directory: '', dryRun: false, only: undefined};
+    if (!args || !fs.existsSync(path.join(directory, 'findings.json'))) {
         console.error(
             'Usage: npm run notify -- reports/<repository>/<run> [--dry-run [discord|slack]]   (a directory that holds findings.json)'
         );
