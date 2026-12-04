@@ -287,3 +287,88 @@ test('timers that update the page, charts without text alternative, and React co
         fs.rmSync(directory, {recursive: true, force: true});
     }
 });
+
+test('reads, reused variable names and unrelated writes are not dynamic updates', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-alias-'));
+    try {
+        const files: Record<string, string> = {
+            'page.html': [
+                '<p id="first">a</p>',
+                '<p id="second">b</p>',
+                '<p id="read">c</p>',
+                '<form id="form"><input></form>',
+                '<ul id="list"></ul>',
+                '<p id="query">d</p>'
+            ].join('\n'),
+            'app.js': [
+                'function one() { var el = document.getElementById("first"); console.log(el.id); }',
+                'function two() { var el = document.getElementById("second"); el.textContent = "new"; }',
+                'var read = document.getElementById("read");',
+                'if (read.classList.contains("open") || read.className === "x") { console.log(1); }',
+                'var form = document.getElementById("form");',
+                'var value = form.querySelector("input").value;',
+                'other.textContent = value;',
+                'var list = document.getElementById("list");',
+                'var items = list.querySelectorAll("li");',
+                'items.forEach(function (item) { item.classList.toggle("done"); });',
+                'const query = document.querySelector("#query");',
+                'query.innerHTML += "more";'
+            ].join('\n')
+        };
+        for (const [filePath, content] of Object.entries(files)) {
+            fs.writeFileSync(path.join(directory, filePath), content);
+        }
+        const repoFiles = Object.entries(files).map(([filePath, content]) => ({
+            path: filePath,
+            bytes: Buffer.byteLength(content),
+            isBinary: false,
+            lineCount: content.split('\n').length,
+            isGenerated: false,
+            isGitTracked: true
+        }));
+        const found = scanAccessibility(directory, repoFiles)
+            .facts.filter((fact) => fact.check === 'dynamic content not announced')
+            .map((fact) => `${fact.file}:${fact.line} ${fact.detail.match(/\(([^)]*)\)/)?.[1]}`);
+        assert.deepEqual(found, ['page.html:2 app.js:2', 'page.html:5 app.js:10', 'page.html:6 app.js:12']);
+    } finally {
+        fs.rmSync(directory, {recursive: true, force: true});
+    }
+});
+
+test('color only: static and template classes are combined, containers and decoration are skipped', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-classes-'));
+    try {
+        const files: Record<string, string> = {
+            'page.ejs': [
+                "<span class=\"seat <%= free ? 'free' : 'taken' %>\"></span>",
+                '<div id="app" class="panel"></div>',
+                '<div class="bar" role="presentation"></div>',
+                '<div class="bar"></div>'
+            ].join('\n'),
+            'app.js': 'document.getElementById("app").innerHTML = "<p>loaded</p>";',
+            'style.css': [
+                '.seat.free { background: #4caf50; }',
+                '.seat.taken { background: #e53935; }',
+                '.panel { background: #ffffff; }',
+                '.bar { background: #e53935; }'
+            ].join('\n')
+        };
+        for (const [filePath, content] of Object.entries(files)) {
+            fs.writeFileSync(path.join(directory, filePath), content);
+        }
+        const repoFiles = Object.entries(files).map(([filePath, content]) => ({
+            path: filePath,
+            bytes: Buffer.byteLength(content),
+            isBinary: false,
+            lineCount: content.split('\n').length,
+            isGenerated: false,
+            isGitTracked: true
+        }));
+        const found = scanAccessibility(directory, repoFiles)
+            .facts.filter((fact) => fact.check === 'information conveyed by color only')
+            .map((fact) => fact.line);
+        assert.deepEqual(found, [1, 4]);
+    } finally {
+        fs.rmSync(directory, {recursive: true, force: true});
+    }
+});

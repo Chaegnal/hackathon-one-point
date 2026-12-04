@@ -11,12 +11,18 @@ import {after, before, test} from 'node:test';
 import Anthropic from '@anthropic-ai/sdk';
 import {isTransientError, retryAxisAgent, stripToolResidue} from '../src/agents.ts';
 import {renderHtmlReport, renderRichText} from '../src/html.ts';
-import {buildInventory, formatInventory} from '../src/inventory.ts';
-import {buildRunDirectoryName, numberFindings, renderReport} from '../src/report.ts';
+import {buildFileUrlBase, buildInventory, formatInventory} from '../src/inventory.ts';
+import {
+    buildFileUrl,
+    buildRunDirectoryName,
+    formatFixCode,
+    numberFindings,
+    renderReport
+} from '../src/report.ts';
 import {collectSecretValues, maskSecrets, maskSecretsDeep, registerKnownSecrets} from '../src/secrets.ts';
 import {createReadTools} from '../src/tools.ts';
 import {emptyUsage, type Finding, type Inventory} from '../src/types.ts';
-import {checkExtracts} from '../src/verification.ts';
+import {checkExtracts, checkNewDependencies} from '../src/verification.ts';
 
 let root: string;
 let inventory: Inventory;
@@ -44,7 +50,9 @@ function makeFinding(overrides: Partial<Finding>): Finding {
         extract: null,
         rule: 'OWASP A03:2021',
         description: 'Description.',
-        fix: 'Fix.',
+        fix_code: null,
+        fix_note: 'Fix.',
+        new_dependency: null,
         ...overrides
     };
 }
@@ -137,7 +145,8 @@ test('the report keeps multi-line fixes inside their list item and masks secrets
         status: 'confirmed',
         justification: 'Seen, duplicate of C2.',
         extract: 'const SECRET = "supersecret123";',
-        fix: 'Write:\n```js\nconst SECRET = process.env.SECRET;\n```'
+        fix_code: 'const SECRET = process.env.SECRET;',
+        fix_note: 'Set `SECRET` in the environment.'
     });
     const rejected = makeFinding({id: 'C2', status: 'rejected', justification: 'False positive.'});
     const {retained, rejected: rejectedFindings} = numberFindings([confirmed, rejected]);
@@ -162,7 +171,16 @@ test('the report keeps multi-line fixes inside their list item and masks secrets
     });
     assert.match(report, /### SEC-01 · 🟠 Major · Title/);
     assert.match(report, /duplicate of REJ-01/);
-    assert.match(report, /\n  ```js\n  const SECRET = process\.env\.SECRET;\n  ```/);
+    assert.match(
+        report,
+        /\n  ```html\n  const SECRET = process\.env\.SECRET;\n  ```\n\n  Set `SECRET` in the environment\./
+    );
+    // Extract (with its location) comes first, then the finding, the fix, the rule and the review.
+    assert.match(
+        report,
+        /- \*\*Extract\*\* · `index\.html:1`\n\n  ```html\n[^\n]+\n  ```\n- \*\*Finding:\*\*[^\n]+\n- \*\*Fix:\*\*/
+    );
+    assert.match(report, /\n- \*\*Rule:\*\* OWASP A03:2021\n- \*\*Verification:\*\*/);
     assert.doesNotMatch(report, /supersecret123/);
     assert.match(report, /Generated on 2026-12-04 at 10:00 UTC/);
 });
@@ -197,7 +215,9 @@ test('the HTML report escapes repository content, masks secrets and needs no scr
         title: 'Unescaped <script>alert(1)</script> output',
         extract: '<img src=x onerror="alert(1)">',
         description: 'The line const SECRET = "supersecret123"; is public.',
-        fix: 'Write:\n```js\nelement.textContent = value;\n```\nand keep `innerHTML` out.'
+        fix_code: 'element.textContent = value;',
+        fix_note: 'Keep `innerHTML` out.',
+        new_dependency: 'dompurify'
     });
     const {retained, rejected} = numberFindings([finding]);
     const html = renderHtmlReport({
@@ -227,7 +247,11 @@ test('the HTML report escapes repository content, masks secrets and needs no scr
     assert.match(html, /Unescaped &lt;script&gt;alert\(1\)&lt;\/script&gt; output/);
     assert.match(html, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
     assert.doesNotMatch(html, /<script|<img|onerror="|supersecret123|https?:\/\//);
-    assert.match(html, /<pre><code>element\.textContent = value;<\/code><\/pre>/);
+    assert.match(
+        html,
+        /<pre><code>element\.textContent = value;<\/code><\/pre><p>Keep <code>innerHTML<\/code> out\.<\/p>/
+    );
+    assert.match(html, /New dependency:<\/strong> this fix adds <code>dompurify<\/code>/);
     assert.match(html, /id="filter-axis-security" checked/);
 });
 
@@ -267,6 +291,69 @@ test('values assigned to a sensitive name are collected, plain words and markup 
         maskSecrets('Line 9 holds the plain-text password "Fixture93!" for volunteers.'),
         'Line 9 holds the plain-text password "Fix*******" for volunteers.'
     );
+});
+
+test('a git remote becomes a link to the quoted line of the audited commit', () => {
+    const base = 'https://github.com/owner/repo/blob/abc123';
+    assert.equal(buildFileUrlBase('git@github.com:owner/repo.git', 'abc123'), base);
+    assert.equal(buildFileUrlBase('https://user:token@github.com/owner/repo.git\n', 'abc123'), base);
+    assert.equal(buildFileUrlBase('ssh://git@github.com/owner/repo', 'abc123'), base);
+    assert.equal(
+        buildFileUrlBase('git@gitlab.com:group/sub/repo.git', 'abc123'),
+        'https://gitlab.com/group/sub/repo/-/blob/abc123'
+    );
+    assert.equal(
+        buildFileUrlBase('https://gitlab.example.com:8443/group/repo.git', 'abc123'),
+        'https://gitlab.example.com:8443/group/repo/-/blob/abc123'
+    );
+    assert.equal(
+        buildFileUrlBase('ssh://git@gitlab.example.com:2222/group/repo.git', 'abc123'),
+        'https://gitlab.example.com/group/repo/-/blob/abc123'
+    );
+    assert.equal(buildFileUrlBase('git@example.com:owner/repo.git', 'abc123'), null);
+    assert.equal(buildFileUrlBase(null, 'abc123'), null);
+
+    const linked = {...inventory, fileUrlBase: base};
+    assert.equal(
+        buildFileUrl(linked, makeFinding({file: 'img/équipe.txt', line: 4})),
+        `${base}/img/%C3%A9quipe.txt#L4`
+    );
+    assert.equal(buildFileUrl(linked, makeFinding({file: null, line: null})), null);
+    assert.equal(buildFileUrl(inventory, makeFinding({})), null);
+});
+
+test('a dependency the repository already declares is not flagged as new', () => {
+    const withDependency = {
+        ...inventory,
+        manifests: [{...inventory.manifests[0]!, dependencies: {helmet: '^7.0.0'}}]
+    };
+    const findings = [
+        makeFinding({new_dependency: 'Helmet@7'}),
+        makeFinding({new_dependency: 'npm install helmet'}),
+        makeFinding({new_dependency: 'helmet (npm)'}),
+        makeFinding({new_dependency: 'dompurify (npm)'}),
+        makeFinding({new_dependency: 'express-rate-limit and helmet'}),
+        makeFinding({new_dependency: 'npm install -D @types/node@24'}),
+        makeFinding({new_dependency: '  '})
+    ];
+    checkNewDependencies(withDependency, findings);
+    assert.deepEqual(
+        findings.map((finding) => finding.new_dependency),
+        [null, null, null, 'dompurify (npm)', 'express-rate-limit', 'npm install -D @types/node@24', null]
+    );
+});
+
+test('fix code loses the indentation copied from the file and its blank edge lines', () => {
+    assert.equal(
+        formatFixCode('\n    el.textContent =\n        "Bonjour " + prenom;  \n\n'),
+        'el.textContent =\n    "Bonjour " + prenom;'
+    );
+    assert.equal(formatFixCode('\t<p>\n\t\t<b>x</b>\n\t</p>'), '<p>\n\t<b>x</b>\n</p>');
+    // A tab is kept wherever it is: a Makefile recipe needs it, and so does a value it separates.
+    assert.equal(formatFixCode('build:\n\ttsc -p .\n'), 'build:\n\ttsc -p .');
+    assert.equal(formatFixCode('    x\ty'), 'x\ty');
+    assert.equal(formatFixCode('  \n '), null);
+    assert.equal(formatFixCode(null), null);
 });
 
 test('an axis agent that failed is flagged in the Markdown and HTML reports', () => {

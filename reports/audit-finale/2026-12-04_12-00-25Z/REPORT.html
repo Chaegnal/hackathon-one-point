@@ -1,0 +1,1179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Audit report — audit-finale</title>
+<style>
+:root {
+    color-scheme: light dark;
+    --text: #14161c; --muted: #565b6b; --background: #f4f5f8; --surface: #ffffff; --sunken: #f0f1f5;
+    --border: #dcdfe7; --accent: #3b4cca; --accent-soft: #e8ebfd; --shadow: 0 1px 2px rgb(20 22 28 / 6%), 0 4px 16px rgb(20 22 28 / 5%);
+    --critical: #c8261b; --critical-text: #8c1d18; --critical-soft: #fde7e5;
+    --major: #c2590a; --major-text: #7a3b00; --major-soft: #fdecd8;
+    --minor: #8f7400; --minor-text: #5a4b00; --minor-soft: #f8efc4;
+    --ok-text: #14603a; --ok-soft: #e2f4e9;
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --text: #eceef4; --muted: #a9aebd; --background: #0e1014; --surface: #181b22; --sunken: #10131a;
+        --border: #2c313d; --accent: #a5b4ff; --accent-soft: #232a52; --shadow: 0 1px 2px rgb(0 0 0 / 40%);
+        --critical: #ff6b5e; --critical-text: #ffb4ab; --critical-soft: #451613;
+        --major: #ff9d45; --major-text: #ffcf9e; --major-soft: #40250b;
+        --minor: #e3c64a; --minor-text: #f0df8a; --minor-soft: #383007;
+        --ok-text: #8fe0b0; --ok-soft: #12321f;
+    }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 5.5rem; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+    margin: 0 auto; padding: 2.5rem 1.25rem 5rem; max-width: 68rem;
+    font: 1rem/1.6 system-ui, -apple-system, 'Segoe UI', sans-serif; color: var(--text); background: var(--background);
+}
+a { color: var(--accent); text-underline-offset: 0.15em; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 0.25rem; }
+.skip-link { position: absolute; left: -999rem; }
+.skip-link:focus { position: static; }
+.eyebrow { margin: 0; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); line-height: 1.15; letter-spacing: -0.02em; margin: 0.25rem 0 0.4rem; overflow-wrap: anywhere; }
+h2 { font-size: 1.4rem; letter-spacing: -0.01em; margin: 3rem 0 1rem; }
+h3 { font-size: 1.05rem; margin: 0; }
+.lead { margin: 0 0 1rem; color: var(--muted); }
+.muted { color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.chip { padding: 0.2rem 0.7rem; border: 1px solid var(--border); border-radius: 2rem; background: var(--surface); font-size: 0.875rem; color: var(--muted); }
+.chip strong { color: var(--text); font-weight: 600; }
+code, pre { font: 0.875em/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; }
+code { background: var(--sunken); padding: 0.12em 0.35em; border-radius: 0.3rem; overflow-wrap: anywhere; }
+pre { background: var(--sunken); border: 1px solid var(--border); padding: 0.75rem 0.9rem; border-radius: 0.5rem; overflow-x: auto; margin: 0.4rem 0; }
+pre code { background: none; padding: 0; overflow-wrap: normal; font-size: 1em; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 0.9rem; box-shadow: var(--shadow); }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.9rem; margin: 2rem 0 0.9rem; padding: 0; list-style: none; }
+.tile { padding: 1rem 1.15rem; border-top: 4px solid var(--border); }
+.tile.critical { border-top-color: var(--critical); }
+.tile.major { border-top-color: var(--major); }
+.tile.minor { border-top-color: var(--minor); }
+.tile.total { border-top-color: var(--accent); }
+.tile-value { display: block; font-size: 2.3rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.tile-label { color: var(--muted); font-size: 0.9rem; }
+.axes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.9rem; margin: 0; padding: 0; list-style: none; }
+.axis-card { padding: 1rem 1.15rem; }
+.axis-card a { font-weight: 700; font-size: 1.05rem; }
+.axis-total { float: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bar { display: flex; gap: 2px; height: 0.6rem; margin: 0.75rem 0 0.6rem; border-radius: 1rem; overflow: hidden; background: var(--sunken); }
+.bar span { min-width: 0.4rem; }
+.bar .critical { background: var(--critical); }
+.bar .major { background: var(--major); }
+.bar .minor { background: var(--minor); }
+.axis-detail { margin: 0; font-size: 0.875rem; color: var(--muted); }
+.summary { margin-top: 0.9rem; padding: 1.25rem 1.4rem; }
+.summary p { margin: 0 0 1rem; max-width: 75ch; }
+.summary h3 { margin-bottom: 0.75rem; }
+.summary .eyebrow { margin: 0 0 0.6rem; }
+.priorities { margin: 0; padding: 0; list-style: none; counter-reset: priority; }
+.priorities li { counter-increment: priority; position: relative; padding: 0.55rem 0 0.55rem 2.6rem; border-top: 1px solid var(--border); }
+.priorities li::before {
+    content: counter(priority); position: absolute; left: 0; top: 0.55rem; width: 1.7rem; height: 1.7rem; border-radius: 50%;
+    background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 0.875rem; line-height: 1.7rem; text-align: center;
+}
+.filters {
+    position: sticky; top: 0.6rem; z-index: 1; display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; padding: 0.6rem 0.9rem; margin: 0 0 1rem;
+}
+fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; border: 0; margin: 0; padding: 0; min-width: 0; }
+legend { float: left; padding: 0; margin-right: 0.5rem; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+fieldset label {
+    display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.25rem 0.75rem; border: 1px solid var(--border);
+    border-radius: 2rem; font-size: 0.9rem; cursor: pointer; user-select: none;
+}
+fieldset label:has(input:checked) { background: var(--accent-soft); border-color: var(--accent); }
+fieldset label:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
+fieldset input { accent-color: var(--accent); margin: 0; }
+.table-card { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 0.55rem 0.9rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+thead th { font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: var(--sunken); }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover { background: var(--sunken); }
+td p { margin: 0; }
+caption { text-align: left; font-weight: 700; padding: 0.8rem 0.9rem; }
+.badge { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.1rem 0.6rem; border-radius: 2rem; font-size: 0.8rem; font-weight: 700; white-space: nowrap; }
+.badge::before { content: ''; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: currentColor; }
+.badge.critical { color: var(--critical-text); background: var(--critical-soft); }
+.badge.major { color: var(--major-text); background: var(--major-soft); }
+.badge.minor { color: var(--minor-text); background: var(--minor-soft); }
+.badge.confirmed { color: var(--ok-text); background: var(--ok-soft); }
+.section-count { color: var(--muted); font-weight: 400; }
+.finding { margin: 0 0 1rem; border-left: 5px solid var(--border); overflow: hidden; }
+.finding[data-severity='critical'] { border-left-color: var(--critical); }
+.finding[data-severity='major'] { border-left-color: var(--major); }
+.finding[data-severity='minor'] { border-left-color: var(--minor); }
+.finding:target { outline: 3px solid var(--accent); outline-offset: 2px; }
+.finding-header { padding: 1rem 1.25rem 0.9rem; border-bottom: 1px solid var(--border); }
+.finding-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0 0 0.45rem; font-size: 0.875rem; }
+.finding-id { font: 700 0.875rem ui-monospace, 'SF Mono', Menlo, Consolas, monospace; color: var(--muted); }
+.finding h3 { font-size: 1.15rem; line-height: 1.35; }
+.finding dl { margin: 0; padding: 1rem 1.25rem; display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.75rem 1rem; }
+.finding dt { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding-top: 0.15rem; }
+.finding dd { margin: 0; min-width: 0; }
+.finding dd p { margin: 0 0 0.4rem; max-width: 80ch; }
+.finding dd > :last-child { margin-bottom: 0; }
+.back { margin: 0; padding: 0 1.25rem 0.9rem; font-size: 0.875rem; }
+details { margin: 0.6rem 0; padding: 0.7rem 1rem; }
+summary { cursor: pointer; font-weight: 600; }
+details[open] summary { margin-bottom: 0.5rem; }
+@media (max-width: 46rem) {
+    .tiles { grid-template-columns: repeat(2, 1fr); }
+    .axes { grid-template-columns: 1fr; }
+    .filters { position: static; }
+    .finding dl { grid-template-columns: 1fr; gap: 0.15rem; }
+    .finding dd { margin-bottom: 0.6rem; }
+}
+@media print {
+    body { background: none; max-width: none; padding: 0; }
+    .filters, .back { display: none; }
+    .card { box-shadow: none; }
+    .finding { break-inside: avoid; }
+}
+body:has(#filter-axis-accessibility:not(:checked)) main [data-axis="accessibility"],
+body:has(#filter-axis-security:not(:checked)) main [data-axis="security"],
+body:has(#filter-axis-green-it:not(:checked)) main [data-axis="green-it"],
+body:has(#filter-severity-critical:not(:checked)) main [data-severity="critical"],
+body:has(#filter-severity-major:not(:checked)) main [data-severity="major"],
+body:has(#filter-severity-minor:not(:checked)) main [data-severity="minor"] { display: none; }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#findings">Skip to the findings</a>
+<header>
+<p class="eyebrow">Audit report</p>
+<h1>audit-finale</h1>
+<p class="lead">Automatic audit on three axes: accessibility, security, green IT.</p>
+<ul class="chips"><li class="chip">Commit <strong>b2d17d7</strong></li><li class="chip"><strong>20</strong> files</li><li class="chip">Model <strong>claude-haiku-5-5</strong></li><li class="chip"><strong>2026-12-04 at 12:00 UTC</strong></li><li class="chip">Every finding reviewed by a verifier agent</li></ul>
+</header>
+<main>
+<ul class="tiles">
+<li class="tile card total"><span class="tile-value">61</span> <span class="tile-label">findings retained</span></li>
+<li class="tile card critical"><span class="tile-value">5</span> <span class="tile-label">critical</span></li>
+<li class="tile card major"><span class="tile-value">35</span> <span class="tile-label">major</span></li>
+<li class="tile card minor"><span class="tile-value">21</span> <span class="tile-label">minor</span></li>
+</ul>
+<ul class="axes">
+<li class="axis-card card"><span class="axis-total">18</span><a href="#axis-accessibility">Accessibility</a>
+<div class="bar" aria-hidden="true"><span class="major" style="flex-grow:12"></span><span class="minor" style="flex-grow:6"></span></div>
+<p class="axis-detail">0 critical · 12 major · 6 minor</p></li>
+<li class="axis-card card"><span class="axis-total">27</span><a href="#axis-security">Security</a>
+<div class="bar" aria-hidden="true"><span class="critical" style="flex-grow:5"></span><span class="major" style="flex-grow:15"></span><span class="minor" style="flex-grow:7"></span></div>
+<p class="axis-detail">5 critical · 15 major · 7 minor</p></li>
+<li class="axis-card card"><span class="axis-total">16</span><a href="#axis-green-it">Green IT</a>
+<div class="bar" aria-hidden="true"><span class="major" style="flex-grow:8"></span><span class="minor" style="flex-grow:8"></span></div>
+<p class="axis-detail">0 critical · 8 major · 8 minor</p></li>
+</ul>
+<section class="summary card" aria-labelledby="summary-title"><h2 id="summary-title" class="eyebrow">Summary</h2><p>The repository is in a weak state overall, and security is the most urgent axis: five of the 27 security findings are critical, including a live API key and session secret committed in .env, SQL injection and eval()-based code execution on the search route, and the whole project root served statically, which exposes the SQLite database. Accessibility has twelve major findings, mainly low contrast, unlabelled form controls, removed focus outlines and a missing lang attribute on every page. Green IT has sixteen findings, eight of them major, concentrated on the home page, which runs unbounded queries and sequential external geocoding calls on every request, and on oversized unoptimised images. Several dependencies also carry high-severity npm advisories, including express, ejs, axios and sqlite3.</p><h3>Where to start</h3><ol class="priorities"><li>Replace the string concatenation and the eval() call in the search route with parameterised SQL and a fixed filter whitelist (SEC-02, SEC-03).</li><li>Rotate the committed geocoding API key and session secret, then remove .env from git tracking and history and add it to .gitignore (SEC-01, SEC-06).</li><li>Stop serving the project root statically so covoit.db and the source files are no longer reachable, and move the database out of the public tree (SEC-04).</li><li>Escape the comment output in views/trajet.ejs and set the session cookie to httpOnly, secure and SameSite (SEC-05, SEC-17).</li><li>Upgrade express, ejs, axios, sqlite3 and express-session to patched versions and commit a package-lock.json so the audit results are reproducible (SEC-07, SEC-08, SEC-09, SEC-10, SEC-22, SEC-21).</li><li>Add a visible focus style, labels on the search and filter fields, the lang attribute on the html element, and sufficient contrast for the grey details text and the reservation button (A11Y-03, A11Y-04, A11Y-05, A11Y-09, A11Y-01, A11Y-02).</li></ol></section>
+<h2 id="findings">Findings</h2>
+<div class="filters card">
+<fieldset><legend>Axes</legend><label><input type="checkbox" id="filter-axis-accessibility" checked> Accessibility</label><label><input type="checkbox" id="filter-axis-security" checked> Security</label><label><input type="checkbox" id="filter-axis-green-it" checked> Green IT</label></fieldset>
+<fieldset><legend>Severities</legend><label><input type="checkbox" id="filter-severity-critical" checked> Critical</label><label><input type="checkbox" id="filter-severity-major" checked> Major</label><label><input type="checkbox" id="filter-severity-minor" checked> Minor</label></fieldset>
+</div>
+<div class="table-card card"><table>
+<caption>List of findings</caption>
+<thead><tr><th scope="col">Id</th><th scope="col">Severity</th><th scope="col">Finding</th><th scope="col">Location</th></tr></thead>
+<tbody><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-01">A11Y-01</a></td><td><span class="badge major">Major</span></td><td>Trip details text (grey #a8a8a8 on white) fails contrast (2.38:1)</td><td><code>public/css/style.css:45</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-02">A11Y-02</a></td><td><span class="badge major">Major</span></td><td>White text on the reservation button fails contrast (2.10:1)</td><td><code>public/css/style.css:69</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-03">A11Y-03</a></td><td><span class="badge major">Major</span></td><td>Focus outline removed on links and buttons with no replacement</td><td><code>public/css/style.css:76</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-04">A11Y-04</a></td><td><span class="badge major">Major</span></td><td>Search text field has only a placeholder, no label</td><td><code>views/index.ejs:9</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-05">A11Y-05</a></td><td><span class="badge major">Major</span></td><td>Filter select has no label</td><td><code>views/index.ejs:10</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-06">A11Y-06</a></td><td><span class="badge major">Major</span></td><td>Login error message is an empty paragraph, error conveyed by a red bar only</td><td><code>views/index.ejs:19</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-07">A11Y-07</a></td><td><span class="badge major">Major</span></td><td>Driver avatar image in trip list without alt attribute</td><td><code>views/index.ejs:25</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-08">A11Y-08</a></td><td><span class="badge major">Major</span></td><td>Several links with the same non-descriptive text &quot;Voir&quot;</td><td><code>views/index.ejs:29</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-09">A11Y-09</a></td><td><span class="badge major">Major</span></td><td>Missing lang attribute on the html element (all pages)</td><td><code>views/partials/entete.ejs:2</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-10">A11Y-10</a></td><td><span class="badge major">Major</span></td><td>Icon-only navigation links without accessible name (home and account)</td><td><code>views/partials/entete.ejs:16</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-11">A11Y-11</a></td><td><span class="badge major">Major</span></td><td>Seat availability conveyed by colour only, spans empty</td><td><code>views/trajet.ejs:10</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-12">A11Y-12</a></td><td><span class="badge major">Major</span></td><td>Map iframe without title</td><td><code>views/trajet.ejs:16</code></td></tr><tr data-axis="accessibility" data-severity="minor"><td><a href="#A11Y-13">A11Y-13</a></td><td><span class="badge minor">Minor</span></td><td>Live seat count updates are not announced to assistive technologies</td><td><code>public/js/carte.js:12</code></td></tr><tr data-axis="accessibility" data-severity="minor"><td><a href="#A11Y-14">A11Y-14</a></td><td><span class="badge minor">Minor</span></td><td>Heading level skipped from h1 to h3 on home page</td><td><code>views/index.ejs:27</code></td></tr><tr data-axis="accessibility" data-severity="minor"><td><a href="#A11Y-15">A11Y-15</a></td><td><span class="badge minor">Minor</span></td><td>Page title identical on every page</td><td><code>views/partials/entete.ejs:6</code></td></tr><tr data-axis="accessibility" data-severity="minor"><td><a href="#A11Y-16">A11Y-16</a></td><td><span class="badge minor">Minor</span></td><td>No skip link before the header on any page</td><td><code>views/partials/entete.ejs:13</code></td></tr><tr data-axis="accessibility" data-severity="minor"><td><a href="#A11Y-17">A11Y-17</a></td><td><span class="badge minor">Minor</span></td><td>Reservation action implemented as a link with href=&quot;#&quot;</td><td><code>views/trajet.ejs:14</code></td></tr><tr data-axis="accessibility" data-severity="minor"><td><a href="#A11Y-18">A11Y-18</a></td><td><span class="badge minor">Minor</span></td><td>Comment author field without autocomplete on personal data</td><td><code>views/trajet.ejs:28</code></td></tr><tr data-axis="security" data-severity="critical"><td><a href="#SEC-01">SEC-01</a></td><td><span class="badge critical">Critical</span></td><td>Live third-party API key committed in .env (tracked by git)</td><td><code>.env:3</code></td></tr><tr data-axis="security" data-severity="critical"><td><a href="#SEC-02">SEC-02</a></td><td><span class="badge critical">Critical</span></td><td>SQL injection in the trajets search through string concatenation</td><td><code>routes/trajets.js:18</code></td></tr><tr data-axis="security" data-severity="critical"><td><a href="#SEC-03">SEC-03</a></td><td><span class="badge critical">Critical</span></td><td>Remote code execution: user-supplied filter passed to eval()</td><td><code>routes/trajets.js:23</code></td></tr><tr data-axis="security" data-severity="critical"><td><a href="#SEC-04">SEC-04</a></td><td><span class="badge critical">Critical</span></td><td>Whole project directory served statically: database, source and config exposed</td><td><code>server.js:12</code></td></tr><tr data-axis="security" data-severity="critical"><td><a href="#SEC-05">SEC-05</a></td><td><span class="badge critical">Critical</span></td><td>Stored XSS: comment text rendered unescaped with &lt;%- %&gt;</td><td><code>views/trajet.ejs:22</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-06">SEC-06</a></td><td><span class="badge major">Major</span></td><td>Session signing secret committed in .env (flagged by gitleaks)</td><td><code>.env:2</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-07">SEC-07</a></td><td><span class="badge major">Major</span></td><td>Vulnerable dependency: axios 0.27.2 (SSRF, CSRF and prototype pollution advisories)</td><td><code>package.json:10</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-08">SEC-08</a></td><td><span class="badge major">Major</span></td><td>Vulnerable dependency: ejs 3.1.6 (critical template injection)</td><td><code>package.json:12</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-09">SEC-09</a></td><td><span class="badge major">Major</span></td><td>Vulnerable dependency: express 4.17.1 (open redirect and XSS in redirect advisories)</td><td><code>package.json:13</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-10">SEC-10</a></td><td><span class="badge major">Major</span></td><td>Vulnerable dependency: sqlite3 5.0.2 (DoS and code execution advisories)</td><td><code>package.json:16</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-11">SEC-11</a></td><td><span class="badge major">Major</span></td><td>Passwords hashed with unsalted SHA-1</td><td><code>routes/compte.js:8</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-12">SEC-12</a></td><td><span class="badge major">Major</span></td><td>No rate limit or lockout on the login endpoint</td><td><code>routes/compte.js:11</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-13">SEC-13</a></td><td><span class="badge major">Major</span></td><td>Session fixation: session ID not regenerated at login</td><td><code>routes/compte.js:16</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-14">SEC-14</a></td><td><span class="badge major">Major</span></td><td>Broken access control: any logged-in user can edit any other profile</td><td><code>routes/compte.js:30</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-15">SEC-15</a></td><td><span class="badge major">Major</span></td><td>Unhandled promise rejection in the listing loop can crash the server</td><td><code>routes/trajets.js:26</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-16">SEC-16</a></td><td><span class="badge major">Major</span></td><td>Hardcoded fallback value for the session secret</td><td><code>server.js:14</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-17">SEC-17</a></td><td><span class="badge major">Major</span></td><td>Session cookie without HttpOnly and Secure flags</td><td><code>server.js:17</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-18">SEC-18</a></td><td><span class="badge major">Major</span></td><td>Phone numbers of drivers displayed publicly on the home page</td><td><code>views/index.ejs:28</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-19">SEC-19</a></td><td><span class="badge major">Major</span></td><td>No CSRF protection on state-changing forms</td><td><code>views/index.ejs:36</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-20">SEC-20</a></td><td><span class="badge major">Major</span></td><td>Third-party CDN scripts and styles loaded without Subresource Integrity</td><td><code>views/partials/entete.ejs:7</code></td></tr><tr data-axis="security" data-severity="minor"><td><a href="#SEC-21">SEC-21</a></td><td><span class="badge minor">Minor</span></td><td>No package-lock.json: dependency versions not reproducible</td><td>Repository as a whole</td></tr><tr data-axis="security" data-severity="minor"><td><a href="#SEC-22">SEC-22</a></td><td><span class="badge minor">Minor</span></td><td>Vulnerable dependency: express-session 1.17.0 (cookie and on-headers advisories)</td><td><code>package.json:14</code></td></tr><tr data-axis="security" data-severity="minor"><td><a href="#SEC-23">SEC-23</a></td><td><span class="badge minor">Minor</span></td><td>Vulnerable dependency: moment 2.29.3 (ReDoS and path traversal via locale)</td><td><code>package.json:15</code></td></tr><tr data-axis="security" data-severity="minor"><td><a href="#SEC-24">SEC-24</a></td><td><span class="badge minor">Minor</span></td><td>Predictable password reset token generated with Math.random()</td><td><code>routes/compte.js:22</code></td></tr><tr data-axis="security" data-severity="minor"><td><a href="#SEC-25">SEC-25</a></td><td><span class="badge minor">Minor</span></td><td>Stack traces returned to the client by the default error handler</td><td><code>routes/trajets.js:20</code></td></tr><tr data-axis="security" data-severity="minor"><td><a href="#SEC-26">SEC-26</a></td><td><span class="badge minor">Minor</span></td><td>Comment route accepts unauthenticated, unbounded free-text input</td><td><code>routes/trajets.js:45</code></td></tr><tr data-axis="security" data-severity="minor"><td><a href="#SEC-27">SEC-27</a></td><td><span class="badge minor">Minor</span></td><td>No security headers (helmet, CSP, clickjacking protection)</td><td><code>server.js:8</code></td></tr><tr data-axis="green-it" data-severity="major"><td><a href="#GREEN-01">GREEN-01</a></td><td><span class="badge major">Major</span></td><td>Places status polled every 2 s forever, from every open trajet page, without stopping</td><td><code>public/js/carte.js:7</code></td></tr><tr data-axis="green-it" data-severity="major"><td><a href="#GREEN-02">GREEN-02</a></td><td><span class="badge major">Major</span></td><td>Home page loads every trajet with no LIMIT, then filters in memory (and evaluates a query string)</td><td><code>routes/trajets.js:17</code></td></tr><tr data-axis="green-it" data-severity="major"><td><a href="#GREEN-03">GREEN-03</a></td><td><span class="badge major">Major</span></td><td>Geocoding API called once per trajet on every home page request, and the result is never used</td><td><code>routes/trajets.js:26</code></td></tr><tr data-axis="green-it" data-severity="major"><td><a href="#GREEN-04">GREEN-04</a></td><td><span class="badge major">Major</span></td><td>Hero image campus.png is a 3.25 MB PNG photo loaded on every visit to the home page</td><td><code>views/index.ejs:4</code></td></tr><tr data-axis="green-it" data-severity="major"><td><a href="#GREEN-05">GREEN-05</a></td><td><span class="badge major">Major</span></td><td>Avatar PNGs of 700×700 px (0.84 to 1.22 MB) displayed at 48 px on the home page</td><td><code>views/index.ejs:25</code></td></tr><tr data-axis="green-it" data-severity="major"><td><a href="#GREEN-06">GREEN-06</a></td><td><span class="badge major">Major</span></td><td>Leaflet map library loaded on every page, while its container is hidden and never shown</td><td><code>views/partials/entete.ejs:10</code></td></tr><tr data-axis="green-it" data-severity="major"><td><a href="#GREEN-07">GREEN-07</a></td><td><span class="badge major">Major</span></td><td>Large avatar image shown at its native 700×700 px on the trajet page (no size rule for .avatar-grand)</td><td><code>views/trajet.ejs:4</code></td></tr><tr data-axis="green-it" data-severity="major"><td><a href="#GREEN-08">GREEN-08</a></td><td><span class="badge major">Major</span></td><td>Embedded OpenStreetMap iframe on every trajet page, for a fixed campus area and not lazy-loaded</td><td><code>views/trajet.ejs:16</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-09">GREEN-09</a></td><td><span class="badge minor">Minor</span></td><td>Full page reload after each reservation, to a non-existent endpoint</td><td><code>public/js/carte.js:18</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-10">GREEN-10</a></td><td><span class="badge minor">Minor</span></td><td>axios used for a single GET request, where native fetch is available</td><td><code>routes/trajets.js:2</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-11">GREEN-11</a></td><td><span class="badge minor">Minor</span></td><td>moment imported for a single date format</td><td><code>routes/trajets.js:3</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-12">GREEN-12</a></td><td><span class="badge minor">Minor</span></td><td>Commentaires queried with SELECT * on a column with no index</td><td><code>routes/trajets.js:38</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-13">GREEN-13</a></td><td><span class="badge minor">Minor</span></td><td>No response compression on the Express server</td><td><code>server.js:11</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-14">GREEN-14</a></td><td><span class="badge minor">Minor</span></td><td>Campus photo and avatars are not served with any HTTP cache (max-age 0 on static files)</td><td><code>server.js:12</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-15">GREEN-15</a></td><td><span class="badge minor">Minor</span></td><td>Sessions created and saved for every visitor in the default in-memory store</td><td><code>server.js:16</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-16">GREEN-16</a></td><td><span class="badge minor">Minor</span></td><td>Full Font Awesome CSS loaded on every page to display two icons</td><td><code>views/partials/entete.ejs:8</code></td></tr></tbody>
+</table></div>
+<section data-axis="accessibility"><h2 id="axis-accessibility">Accessibility <span class="section-count">— 18 findings</span></h2>
+<article class="finding card" id="A11Y-01" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-01</span> <span class="badge major">Major</span> <code>public/css/style.css:45</code></p>
+<h3>Trip details text (grey #a8a8a8 on white) fails contrast (2.38:1)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 3.2</dd>
+<dt>Finding</dt><dd><p>The .details paragraph (date, price, driver first name and phone number in views/index.ejs:28) has no background of its own. Checked the ancestors in the markup: .trajet li, ul.trajets, main and body declare no background, so the text sits on the browser white. #a8a8a8 on #ffffff gives 2.38:1, below 4.5:1 for normal text at 0.8rem (about 12.8px). Essential trip information is hard to read.</p></dd>
+<dt>Extract</dt><dd><pre><code>color: #a8a8a8;</code></pre></dd>
+<dt>Fix</dt><dd><p>Use a darker grey that reaches 4.5:1 on white, for example color: #595959 (about 7:1).</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>.details (line 44-47) sets #a8a8a8 with no background, and views/index.ejs:28 applies it to the paragraph with date, price, driver name and phone. The ancestors (li.trajet, ul.trajets, main, body) declare no background in style.css, and no other stylesheet or inline style applies one, so the text sits on white; #a8a8a8 on white is about 2.38:1, below 4.5:1.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-02" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-02</span> <span class="badge major">Major</span> <code>public/css/style.css:69</code></p>
+<h3>White text on the reservation button fails contrast (2.10:1)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 3.2</dd>
+<dt>Finding</dt><dd><p>The .bouton rule (used for &quot;Réserver&quot; in views/trajet.ejs:14) sets white text #ffffff on its own background #8bc34a. The contrast ratio is 2.10:1 (pre-scan, confirmed by hand from the luminances), below the 4.5:1 required for normal text. The text is 16px+ in a bold-free style, so the large-text threshold of 3:1 does not apply and it still fails.</p></dd>
+<dt>Extract</dt><dd><pre><code>color: #fff;</code></pre></dd>
+<dt>Fix</dt><dd><p>Use a darker background that gives at least 4.5:1 with white, for example background: #33691e (about 6.0:1), or keep #8bc34a and use dark text: color: #1b1b1b (about 9.6:1).</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>.bouton sets color #fff on background #8bc34a (lines 65-71), and views/trajet.ejs:14 uses this class for &quot;Réserver&quot; with no bold or larger font override. My luminance computation gives about 1.95:1, not 2.10:1 as stated, but either value is far below the 4.5:1 threshold for normal text, so the failure stands.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-03" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-03</span> <span class="badge major">Major</span> <code>public/css/style.css:76</code></p>
+<h3>Focus outline removed on links and buttons with no replacement</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 10.7</dd>
+<dt>Finding</dt><dd><p>The rule &quot;button:focus, .bouton:focus, a:focus&quot; removes the default focus outline and sets no other focus style. Keyboard users cannot see which link, button or form control has focus on any page of the site (nav, &quot;Voir&quot;, &quot;Réserver&quot;, &quot;Rechercher&quot;, &quot;Connexion&quot;, &quot;Publier&quot;).</p></dd>
+<dt>Extract</dt><dd><pre><code>outline: 0;</code></pre></dd>
+<dt>Fix</dt><dd><p>Replace the outline removal with a visible indicator, for example: button:focus-visible, .bouton:focus-visible, a:focus-visible { outline: 3px solid #1a4d1c; outline-offset: 2px; } and keep the default outline for other elements.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Lines 73-77 set &quot;outline: 0&quot; on button:focus, .bouton:focus and a:focus, and a search of the repository finds no other focus style (no box-shadow or outline replacement in any stylesheet or template). Keyboard focus is therefore invisible on those controls.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-04" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-04</span> <span class="badge major">Major</span> <code>views/index.ejs:9</code></p>
+<h3>Search text field has only a placeholder, no label</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 11.1</dd>
+<dt>Finding</dt><dd><p>The departure-city field has no label element, aria-label or aria-labelledby; &quot;Ville de départ&quot; exists only as a placeholder. The placeholder disappears once a value is typed and is not a reliable label for all assistive technologies, so the field purpose is lost while the user is filling it in.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;input type=&quot;text&quot; name=&quot;ville&quot; value=&quot;&lt;%= ville %&gt;&quot; placeholder=&quot;Ville de départ&quot;&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Add a visible label linked to the field: &lt;label for=&quot;ville&quot;&gt;Ville de départ&lt;/label&gt; followed by &lt;input type=&quot;text&quot; id=&quot;ville&quot; name=&quot;ville&quot; value=&quot;&lt;%= ville %&gt;&quot; placeholder=&quot;Ex. Rennes&quot;&gt;.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 9 is an input with only a placeholder &quot;Ville de départ&quot;; there is no label element, aria-label or aria-labelledby for it in index.ejs, and the form&#39;s other labels (lines 37, 39) do not apply to it.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-05" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-05</span> <span class="badge major">Major</span> <code>views/index.ejs:10</code></p>
+<h3>Filter select has no label</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 11.1</dd>
+<dt>Finding</dt><dd><p>The filter select has no label, aria-label or aria-labelledby. Its first option &quot;Tous les trajets&quot; is not a label, so screen reader users hear an unnamed combo box and do not know what the options filter (price or seats).</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;select name=&quot;filtre&quot;&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Add &lt;label for=&quot;filtre&quot;&gt;Filtrer par&lt;/label&gt; before the select and set id=&quot;filtre&quot; on it: &lt;select id=&quot;filtre&quot; name=&quot;filtre&quot;&gt;.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The select at line 10 has no label, aria-label or aria-labelledby; its first option &quot;Tous les trajets&quot; is a value, not a name for the control.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-06" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-06</span> <span class="badge major">Major</span> <code>views/index.ejs:19</code></p>
+<h3>Login error message is an empty paragraph, error conveyed by a red bar only</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 11.10</dd>
+<dt>Finding</dt><dd><p>When a login fails (routes/compte.js:15 renders index with erreur: true), the template outputs a &amp;lt;p&amp;gt; with no text. The only signal is a 4px red bar set in style.css:79-82, so the error is conveyed by colour alone, is not read by screen readers, and the user does not know why the login failed. The connection form fields are not linked to the error either.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;p class=&quot;message-erreur&quot;&gt;&lt;/p&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Put the message text in the paragraph and announce it: &lt;p class=&quot;mes***********&quot; role=&quot;alert&quot;&gt;E-mail ou mot de passe incorrect.&lt;/p&gt;, and reference it from the fields with aria-describedby (and aria-invalid=&quot;true&quot; on the email and mdp inputs).</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>routes/compte.js:15 renders index with erreur: true on failed login, and line 19 outputs an empty &lt;p class=&quot;message-erreur&quot;&gt;&lt;/p&gt;; style.css:79-82 only sets a 4px red bar, and the form fields are not associated with any error text.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-07" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-07</span> <span class="badge major">Major</span> <code>views/index.ejs:25</code></p>
+<h3>Driver avatar image in trip list without alt attribute</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 1.1</dd>
+<dt>Finding</dt><dd><p>Each trip card has an avatar &lt;img&gt; with no alt attribute, so the image is announced by its file name (for example &quot;membre-1.png&quot;) or not at all. The driver&#39;s first name is already printed in the text of the card, so the correct value is an empty alt, which the trip detail page already uses (views/trajet.ejs:4).</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;img src=&quot;/public/img/avatars/&lt;%= t.avatar %&gt;&quot; class=&quot;avatar&quot;&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Add alt=&quot;&quot; since the name is given in the text: &lt;img src=&quot;/public/img/avatars/&lt;%= t.avatar %&gt;&quot; alt=&quot;&quot; class=&quot;avatar&quot;&gt;.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The avatar img at line 25 has no alt attribute, while views/trajet.ejs:4 uses alt=&quot;&quot; for the same kind of avatar; the driver&#39;s first name is already printed on the card, so an empty alt is the correct value.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-08" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-08</span> <span class="badge major">Major</span> <code>views/index.ejs:29</code></p>
+<h3>Several links with the same non-descriptive text &quot;Voir&quot;</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 6.1</dd>
+<dt>Finding</dt><dd><p>Every trip card ends with a link whose text is only &quot;Voir&quot;. Out of context (links list in a screen reader), the destination of each link cannot be known, and the same name is repeated for every trip.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;a href=&quot;/trajet/&lt;%= t.id %&gt;&quot;&gt;Voir&lt;/a&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Make the text specific to the trip, either visibly or in a visually hidden span: &lt;a href=&quot;/trajet/&lt;%= t.id %&gt;&quot;&gt;Voir le trajet &lt;span class=&quot;hors-ecran&quot;&gt;&lt;%= t.depart %&gt; → &lt;%= t.arrivee %&gt;&lt;/span&gt;&lt;/a&gt;, with a .hors-ecran class in style.css.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Each trip card&#39;s link at line 29 has the text &quot;Voir&quot; only, repeated for every trip, and does not describe its destination out of context.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-09" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-09</span> <span class="badge major">Major</span> <code>views/partials/entete.ejs:2</code></p>
+<h3>Missing lang attribute on the html element (all pages)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 8.3</dd>
+<dt>Finding</dt><dd><p>The shared header partial opens the document with a bare &lt;html&gt; tag, so every page (index.ejs and trajet.ejs, both including this partial) has no language declared. Screen readers cannot choose the French voice and pronounce the French content with the default language.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;html&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Declare the language on the root element of the partial: &lt;html lang=&quot;fr&quot;&gt;.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 2 is a bare <code>&lt;html&gt;</code> tag, and a search for <code>lang=</code> across the repository returns no match, so no page declares a language. Both index.ejs and trajet.ejs include this partial, so the defect applies to every page.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-10" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-10</span> <span class="badge major">Major</span> <code>views/partials/entete.ejs:16</code></p>
+<h3>Icon-only navigation links without accessible name (home and account)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 6.1</dd>
+<dt>Finding</dt><dd><p>Both links of the nav (home, line 16, and account, line 17 with fa-user) contain only a Font Awesome icon with no text or aria-label, so screen reader users hear an unnamed link. The account link is the only route to /compte from the site, so for these users the account area is unreachable.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;a href=&quot;/&quot;&gt;&lt;i class=&quot;fa-solid fa-car&quot;&gt;&lt;/i&gt;&lt;/a&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Give each link a name: &lt;a href=&quot;/&quot; aria-label=&quot;Accueil&quot;&gt;&lt;i class=&quot;fa-solid fa-car&quot; aria-hidden=&quot;true&quot;&gt;&lt;/i&gt;&lt;/a&gt; and &lt;a href=&quot;/compte&quot; aria-label=&quot;Mon compte&quot;&gt;&lt;i class=&quot;fa-solid fa-user&quot; aria-hidden=&quot;true&quot;&gt;&lt;/i&gt;&lt;/a&gt;. Alternatively add visually hidden text inside the link.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span> Severity revised from critical to major.</p><p>Lines 16-17 are <code>&lt;a&gt;</code> elements containing only an empty <code>&lt;i&gt;</code> icon, with no text or aria-label, so both links are unnamed. A search confirms <code>/compte</code> is linked only from this header, so the account route is reachable only through the unnamed link. The impact is serious but not blocking, since the home page still works and login is on the home page, so I downgraded it from critical to major.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-11" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-11</span> <span class="badge major">Major</span> <code>views/trajet.ejs:10</code></p>
+<h3>Seat availability conveyed by colour only, spans empty</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 3.1</dd>
+<dt>Finding</dt><dd><p>The four seat indicators are empty spans; free and taken seats differ only by background colour (green #4caf50 vs red #e53935 in style.css:57-63). Colour-blind users and screen reader users cannot tell how many seats remain, which is the key information of the trip page.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;span class=&quot;&lt;%= i &lt; trajet.places ? &#39;place libre&#39; : &#39;place prise&#39; %&gt;&quot;&gt;&lt;/span&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Add a text alternative to each seat, e.g. &lt;span class=&quot;place libre&quot; role=&quot;img&quot; aria-label=&quot;Place libre&quot;&gt;&lt;/span&gt; and aria-label=&quot;Place prise&quot; for taken seats, or a visually hidden text such as &quot;2 places libres sur 4&quot; next to the &quot;Places :&quot; paragraph. carte.js:12 must update the label too.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The four seat spans are empty (no text, aria-label or title), and style.css:57-63 sets only green/red backgrounds, so free vs. taken seats are conveyed by colour alone. The carte.js polling only changes classNames, so nothing textual is ever exposed.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-12" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-12</span> <span class="badge major">Major</span> <code>views/trajet.ejs:16</code></p>
+<h3>Map iframe without title</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 2.1</dd>
+<dt>Finding</dt><dd><p>The embedded OpenStreetMap frame has no title attribute, so screen reader users hear an unnamed frame and cannot tell what the 300px block contains (the map of the departure area).</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;iframe src=&quot;https://www.openstreetmap.org/export/embed.html?bbox=-1.66,48.10,-1.62,48.13&quot; width=&quot;100%&quot; height=&quot;300&quot;&gt;&lt;/iframe&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Add a descriptive title: &lt;iframe title=&quot;Carte de la zone de départ du trajet&quot; src=&quot;...&quot; width=&quot;100%&quot; height=&quot;300&quot;&gt;&lt;/iframe&gt;.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The iframe on line 16 has no title attribute, as quoted, and no other mechanism names it. The impact is partial since the map is supplementary content, so major is kept at the upper bound of the scale.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-13" data-axis="accessibility" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-13</span> <span class="badge minor">Minor</span> <code>public/js/carte.js:12</code></p>
+<h3>Live seat count updates are not announced to assistive technologies</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 7.5</dd>
+<dt>Finding</dt><dd><p>The script polls /api/places every 2 seconds and silently changes the class of the seat spans. No aria-live region or status message exists in trajet.ejs, so a screen reader user is never told that the number of seats has changed while reading the page.</p></dd>
+<dt>Extract</dt><dd><pre><code>points.forEach(function (p, i) { p.className = i &lt; d.places ? &quot;place libre&quot; : &quot;place prise&quot;; });</code></pre></dd>
+<dt>Fix</dt><dd><p>Wrap the seat container (views/trajet.ejs:8) in a status region, e.g. &lt;div id=&quot;places&quot; role=&quot;status&quot; aria-live=&quot;polite&quot; ...&gt;, or write the count into a visually hidden element with aria-live=&quot;polite&quot; after each update when the value changes.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The class of the seat spans is silently rewritten at line 12 after each poll, and a repository-wide search finds no aria-live or role=&quot;status&quot; anywhere. The spans in views/trajet.ejs are empty, so seat availability is conveyed only by colour and the live update is never announced to assistive technology.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-14" data-axis="accessibility" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-14</span> <span class="badge minor">Minor</span> <code>views/index.ejs:27</code></p>
+<h3>Heading level skipped from h1 to h3 on home page</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 9.1</dd>
+<dt>Finding</dt><dd><p>The trip titles inside the loop are h3, but the only preceding heading is the h1 (line 5), so the outline jumps from level 1 to level 3. The &quot;Se connecter&quot; h2 at line 35 then comes after the h3 items. The heading hierarchy is inconsistent for screen reader heading navigation.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;h3&gt;&lt;%= t.depart %&gt; → &lt;%= t.arrivee %&gt;&lt;/h3&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Use h2 for the trip titles: &lt;h2&gt;&lt;%= t.depart %&gt; → &lt;%= t.arrivee %&gt;&lt;/h2&gt;. The &quot;Se connecter&quot; heading (line 35) then remains a sibling h2.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The only heading before the loop is the h1 at line 5, so the trip titles at line 27 (h3) skip level 2, and the h2 &quot;Se connecter&quot; at line 35 comes after them.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-15" data-axis="accessibility" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-15</span> <span class="badge minor">Minor</span> <code>views/partials/entete.ejs:6</code></p>
+<h3>Page title identical on every page</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 8.5</dd>
+<dt>Finding</dt><dd><p>The title is the same static string for the home page and for each trip page (views/trajet.ejs also includes this partial), so users cannot tell pages apart in tabs, history or the screen reader page list.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;title&gt;Covoit&#39;Campus&lt;/title&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Let each view pass its own title to the partial, e.g. &lt;title&gt;&lt;%= typeof titre !== &quot;undefined&quot; ? titre + &quot; · Covoit&#39;Campus&quot; : &quot;Covoit&#39;Campus&quot; %&gt;&lt;/title&gt;, and set titre in the render calls (for example &quot;Trajet Rennes → Beaulieu · Covoit&#39;Campus&quot;).</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 6 holds the static title &quot;Covoit&#39;Campus&quot;, the only <code>&lt;title&gt;</code> in the views. trajet.ejs and index.ejs both include this partial and set no other title, so every page shares the same title.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-16" data-axis="accessibility" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-16</span> <span class="badge minor">Minor</span> <code>views/partials/entete.ejs:13</code></p>
+<h3>No skip link before the header on any page</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 12.7</dd>
+<dt>Finding</dt><dd><p>The header (logo and two navigation links) is placed before the main content on every page and there is no skip link to jump to &amp;lt;main&amp;gt;. Keyboard users must tab through the header on each page. Confirmed by a grep: no skip link exists in any view.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;header class=&quot;entete&quot;&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Add as the first element of the body in entete.ejs: &lt;a class=&quot;lien-evitement&quot; href=&quot;#contenu&quot;&gt;Aller au contenu&lt;/a&gt;, and put id=&quot;contenu&quot; on &lt;main&gt; in index.ejs and trajet.ejs. Make the link visible on focus in style.css.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The header (logo plus two links) precedes <code>&lt;main&gt;</code> on both pages, and a search finds no skip link in any view. The header is short, so the impact is low, which keeps the minor severity.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-17" data-axis="accessibility" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-17</span> <span class="badge minor">Minor</span> <code>views/trajet.ejs:14</code></p>
+<h3>Reservation action implemented as a link with href=&quot;#&quot;</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 6.1</dd>
+<dt>Finding</dt><dd><p>The &quot;Réserver&quot; action is an anchor with href=&quot;#&quot; and an onclick handler, so it is announced as a link while it performs a state change (a POST that then reloads the page). The reload gives no confirmation message and moves focus back to the top of the page. Keyboard activation works through the native link, so this is about semantics and feedback, not blocking.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;a href=&quot;#&quot; class=&quot;bouton&quot; onclick=&quot;reserver(&lt;%= trajet.id %&gt;); return false;&quot;&gt;Réserver&lt;/a&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Use a real button inside a form for the action, e.g. &lt;form method=&quot;post&quot; action=&quot;/api/reserver/&lt;%= trajet.id %&gt;&quot;&gt;&lt;button type=&quot;submit&quot; class=&quot;bouton&quot;&gt;Réserver&lt;/button&gt;&lt;/form&gt;, and show the result in a role=&quot;status&quot; message.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 14 is an anchor with href=&quot;#&quot; and an onclick calling reserver(), which posts via fetch and then calls location.reload() in carte.js:18. It is a semantic and feedback issue with native keyboard activation, so minor is right. Note that no /api/reserver route exists in the repository, which is a separate functional bug not raised by this finding.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-18" data-axis="accessibility" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-18</span> <span class="badge minor">Minor</span> <code>views/trajet.ejs:28</code></p>
+<h3>Comment author field without autocomplete on personal data</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 11.13</dd>
+<dt>Finding</dt><dd><p>The &quot;Votre prénom&quot; field collects a first name, which is personal data, but has no autocomplete attribute. Users with autofill support, and assistive tools relying on the input purpose, cannot fill it automatically. The sibling login form does set autocomplete on its personal-data fields (index.ejs:38 and 40).</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;input type=&quot;text&quot; id=&quot;auteur&quot; name=&quot;auteur&quot;&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Add the token: &lt;input type=&quot;text&quot; id=&quot;aut***&quot; name=&quot;aut***&quot; autocomplete=&quot;giv*******&quot;&gt;.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The input on line 28 has no autocomplete attribute, while index.ejs:38 and :40 do set autocomplete on their personal-data fields, as claimed. This is a minor RGAA 11.13 deviation.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article></section>
+<section data-axis="security"><h2 id="axis-security">Security <span class="section-count">— 27 findings</span></h2>
+<article class="finding card" id="SEC-01" data-axis="security" data-severity="critical">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-01</span> <span class="badge critical">Critical</span> <code>.env:3</code></p>
+<h3>Live third-party API key committed in .env (tracked by git)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A07:2021 – Identification and Authentication Failures (hardcoded credentials, CWE-798)</dd>
+<dt>Finding</dt><dd><p>A live geocoding API key (gk_live_ prefix, flagged by gitleaks as generic-api-key) is stored in the repository, and .gitignore only excludes node_modules/, so .env is versioned. Anyone with read access to the repository, or to its history, can use the key and consume the quota or access the provider account.</p></dd>
+<dt>Extract</dt><dd><pre><code>GEOCODAGE_CLE=gk_live_7Hq2mX9vR4tL8cW1nB6zP3sD0fJ5yK2a</code></pre></dd>
+<dt>Fix</dt><dd><p>Revoke and rotate the key at the provider now (it stays in git history). Then:<br>- add &quot;.env&quot; to .gitignore (and keep only a committed .env.example with empty values: GEOCODAGE_CLE=)<br>- remove the file from the index: git rm --cached .env<br>- read the key only from the environment in routes/trajets.js (process.env.GEOCODAGE_CLE), and fail at startup if it is missing.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The .env file at line 3 contains the GEOCODAGE_CLE value exactly as quoted, and .gitignore only excludes node_modules/, so .env is not ignored. No .git directory is present in the snapshot, so tracking could not be checked directly, but the key is a live secret in a versioned-looking repository and is used by routes/trajets.js.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-02" data-axis="security" data-severity="critical">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-02</span> <span class="badge critical">Critical</span> <code>routes/trajets.js:18</code></p>
+<h3>SQL injection in the trajets search through string concatenation</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A03:2021 – Injection (CWE-89)</dd>
+<dt>Finding</dt><dd><p>The query parameter <code>ville</code> from GET / is concatenated directly into the SQL string, so any visitor can break out of the LIKE literal and run arbitrary SQL (read the membres table with password hashes and emails, UNION-based extraction, or modify data). No authentication is needed.</p></dd>
+<dt>Extract</dt><dd><pre><code>&quot;WHERE t.depart LIKE &#39;%&quot; + ville + &quot;%&#39; ORDER BY t.date&quot;;</code></pre></dd>
+<dt>Fix</dt><dd><p>Use a bound parameter and keep the wildcards in the value:<br>const sql = &quot;SELECT t.*, m.prenom, m.telephone, m.email, m.avatar FROM trajets t JOIN membres m ON m.id = t.conducteur_id WHERE t.depart LIKE ? ORDER BY t.date&quot;;<br>db.all(sql, [&quot;%&quot; + ville + &quot;%&quot;], async function (err, lignes) { ... });</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 18 concatenates req.query.ville directly into the LIKE literal of a db.all() query with no parameter binding or escaping, and the route is public with no authentication. This is a real SQL injection reachable by any anonymous visitor.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-03" data-axis="security" data-severity="critical">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-03</span> <span class="badge critical">Critical</span> <code>routes/trajets.js:23</code></p>
+<h3>Remote code execution: user-supplied filter passed to eval()</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A03:2021 – Injection (CWE-95, code injection)</dd>
+<dt>Finding</dt><dd><p>The <code>filtre</code> query parameter is executed as JavaScript with eval() inside the Node.js process. Any anonymous visitor can run arbitrary code on the server (read process.env secrets such as SESSION_SECRET and GEOCODAGE_CLE, read files, spawn commands), which is full server compromise.</p></dd>
+<dt>Extract</dt><dd><pre><code>liste = lignes.filter(function (trajet) { return eval(req.query.filtre); });</code></pre></dd>
+<dt>Fix</dt><dd><p>Never eval user input. Map the allowed filter values to fixed predicates, for example:<br>const FILTRES = { prix3: t =&gt; t.prix &lt;= 3, places2: t =&gt; t.places &gt;= 2 };<br>liste = lignes.filter(FILTRES[req.query.filtre] || (() =&gt; true));<br>and change the &lt;option value&gt; in views/index.ejs to the whitelisted keys.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 23 passes req.query.filtre directly to eval() inside the filter callback, and the GET / route is public. The only UI values are in views/index.ejs, but the parameter is accepted from any request, so arbitrary JavaScript runs in the Node process with access to process.env.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-04" data-axis="security" data-severity="critical">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-04</span> <span class="badge critical">Critical</span> <code>server.js:12</code></p>
+<h3>Whole project directory served statically: database, source and config exposed</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A01:2021 – Broken Access Control (sensitive files exposed, CWE-552)</dd>
+<dt>Finding</dt><dd><p>express.static(__dirname) publishes the whole project root: GET /covoit.db (created by db.js:3 in the same directory) downloads the SQLite database with emails, phone numbers and SHA-1 password hashes, and /server.js, /routes/compte.js, /package.json and /db.js are readable. Dotfiles such as .env are only protected by serve-static&#39;s default dotfiles option, not by an explicit rule.</p></dd>
+<dt>Extract</dt><dd><pre><code>app.use(express.static(__dirname));</code></pre></dd>
+<dt>Fix</dt><dd><p>Serve only the public folder, under its own URL prefix (the views already use /public/...):<br>const path = require(&quot;path&quot;);<br>app.use(&quot;/public&quot;, express.static(path.join(__dirname, &quot;public&quot;)));<br>Move covoit.db out of the web root (for example to a data/ directory outside the project) and set its path from an environment variable.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 12 serves the whole project root with express.static(__dirname) and no path restriction; db.js creates ./covoit.db in the same directory and server.js, db.js and package.json are plain files there. The only protection for dotfiles such as .env is serve-static&#39;s default, so the DB with credentials and personal data would be downloadable.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-05" data-axis="security" data-severity="critical">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-05</span> <span class="badge critical">Critical</span> <code>views/trajet.ejs:22</code></p>
+<h3>Stored XSS: comment text rendered unescaped with &lt;%- %&gt;</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A03:2021 – Injection (XSS, CWE-79)</dd>
+<dt>Finding</dt><dd><p>The comment body stored by POST /trajet/:id/commentaire is output raw, so a script posted once runs in the browser of every visitor of that trip page. Combined with the session cookie being readable from JavaScript (httpOnly: false, see server.js:17), it allows session hijacking of any member, including through the reserve button.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;p&gt;&lt;%- c.texte %&gt;&lt;/p&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Escape the output with the default tag and keep the line-breaks through CSS:<br>&lt;p class=&quot;commentaire-texte&quot;&gt;&lt;%= c.texte %&gt;&lt;/p&gt;<br>Do not use &lt;%- %&gt; for any user-originated value. Also set a Content-Security-Policy (see the headers finding).</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 22 outputs c.texte with &lt;%- %&gt;, and routes/trajets.js:44-49 stores req.body.texte without any sanitisation or escaping. server.js:17 sets httpOnly: false on the session cookie and no CSP is configured, so the stored XSS is exploitable and critical.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-06" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-06</span> <span class="badge major">Major</span> <code>.env:2</code></p>
+<h3>Session signing secret committed in .env (flagged by gitleaks)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A07:2021 – Identification and Authentication Failures (CWE-798, weak secret)</dd>
+<dt>Finding</dt><dd><p>The express-session signing secret is a short, human-readable string committed in the repository (gitleaks: generic-api-key). Anyone who knows it can forge signed session cookies for the application and tamper with session data.</p></dd>
+<dt>Extract</dt><dd><pre><code>SESSION_SECRET=cov************</code></pre></dd>
+<dt>Fix</dt><dd><p>Generate a random secret outside the repository and rotate it: node -e &quot;console.log(require(&#39;crypto&#39;).randomBytes(48).toString(&#39;hex&#39;))&quot;, put it only in the deployment environment, and keep it out of .env (see the .gitignore fix above).</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 2 contains SESSION_SECRET=cov************ as quoted, and the same weak value is hardcoded as fallback in server.js line 14. Session membre is used as the authentication gate in routes/compte.js line 28, so knowing the secret allows forging signed session cookies; severity major is appropriate given the partial impact and the need for the cookie to be forged.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-07" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-07</span> <span class="badge major">Major</span> <code>package.json:10</code></p>
+<h3>Vulnerable dependency: axios 0.27.2 (SSRF, CSRF and prototype pollution advisories)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A06:2021 – Vulnerable and Outdated Components</dd>
+<dt>Finding</dt><dd><p>npm audit reports axios &lt;=0.33.0 as high (cross-site request forgery, SSRF and credential leakage via absolute URL, NO_PROXY bypass, prototype pollution gadget). The application uses axios for the geocoding call in routes/trajets.js:9.</p></dd>
+<dt>Extract</dt><dd><pre><code>&quot;axios&quot;: &quot;0.27.2&quot;,</code></pre></dd>
+<dt>Fix</dt><dd><p>Upgrade to the patched line: &quot;axios&quot;: &quot;1.22.0&quot; (major version bump; check the call in routes/trajets.js:9, which uses only axios.get with params, is compatible), then run npm audit.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>&quot;axios&quot;: &quot;0.27.2&quot; is pinned and routes/trajets.js:9 calls axios.get(process.env.GEOCODAGE_URL) with user input only in the params object, so the SSRF/absolute-URL advisories are not directly reachable from user input. The pinned version is still older than the advisory fixes, so the finding stands as a major dependency risk with conditions not met.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-08" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-08</span> <span class="badge major">Major</span> <code>package.json:12</code></p>
+<h3>Vulnerable dependency: ejs 3.1.6 (critical template injection)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A06:2021 – Vulnerable and Outdated Components</dd>
+<dt>Finding</dt><dd><p>npm audit reports ejs &lt;=3.1.9 as critical (template injection and prototype-pollution protection gap); the installed range pins 3.1.6, which is affected. The template engine renders every page of the site.</p></dd>
+<dt>Extract</dt><dd><pre><code>&quot;ejs&quot;: &quot;3.1.6&quot;,</code></pre></dd>
+<dt>Fix</dt><dd><p>Upgrade the pinned version: &quot;ejs&quot;: &quot;3.1.10&quot;, then run npm install and npm audit to confirm the advisory is gone.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span> Severity revised from critical to major.</p><p>package.json pins &quot;ejs&quot;: &quot;3.1.6&quot; exactly (no lockfile), a version older than the 3.1.7 fix for the known template-injection advisory, and server.js sets ejs as the view engine. However, the advisory requires attacker-controlled render options; every res.render call in routes/trajets.js passes fixed option keys with user input only as values, so it is not exploitable as is, which lowers the severity from critical to major.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-09" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-09</span> <span class="badge major">Major</span> <code>package.json:13</code></p>
+<h3>Vulnerable dependency: express 4.17.1 (open redirect and XSS in redirect advisories)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A06:2021 – Vulnerable and Outdated Components</dd>
+<dt>Finding</dt><dd><p>npm audit reports express &lt;=4.21.2 as high (XSS via response.redirect(), open redirect in malformed URLs, and vulnerable body-parser, cookie and send transitive packages). This is the framework that serves every route of the application.</p></dd>
+<dt>Extract</dt><dd><pre><code>&quot;express&quot;: &quot;4.17.1&quot;,</code></pre></dd>
+<dt>Fix</dt><dd><p>Upgrade within the 4.x line: &quot;express&quot;: &quot;4.22.3&quot;, then npm install and npm audit.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>&quot;express&quot;: &quot;4.17.1&quot; is pinned and server.js uses it for every route, and its transitive body-parser 1.19.0 is affected by a known high-severity advisory. The redirect XSS and open redirect advisories need user-controlled redirect targets, which routes/trajets.js:47 does not provide (the target is prefixed with &quot;/trajet/&quot;), so the impact is partial.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-10" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-10</span> <span class="badge major">Major</span> <code>package.json:16</code></p>
+<h3>Vulnerable dependency: sqlite3 5.0.2 (DoS and code execution advisories)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A06:2021 – Vulnerable and Outdated Components</dd>
+<dt>Finding</dt><dd><p>npm audit reports sqlite3 2.2.0 to 5.1.7 as high (denial of service when binding invalid parameters, code execution through object coercion). The package is the only database access layer (db.js).</p></dd>
+<dt>Extract</dt><dd><pre><code>&quot;sqlite3&quot;: &quot;5.0.2&quot;</code></pre></dd>
+<dt>Fix</dt><dd><p>Upgrade: &quot;sqlite3&quot;: &quot;5.1.7&quot;, reinstall the native module and run npm audit.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>&quot;sqlite3&quot;: &quot;5.0.2&quot; is pinned and db.js loads it as the sole database layer, with parameters bound from request bodies in routes/compte.js. I could not verify the exact advisory ranges offline, but the version predates the fixes for the known sqlite3 advisories, so the finding is kept at major as a conditional risk.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-11" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-11</span> <span class="badge major">Major</span> <code>routes/compte.js:8</code></p>
+<h3>Passwords hashed with unsalted SHA-1</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A02:2021 – Cryptographic Failures (OWASP Password Storage Cheat Sheet)</dd>
+<dt>Finding</dt><dd><p>Passwords are stored as a fast, unsalted SHA-1 digest, so identical passwords produce identical hashes and a leaked database (see the static-file finding) can be cracked quickly with precomputed tables or GPU brute force.</p></dd>
+<dt>Extract</dt><dd><pre><code>return crypto.createHash(&quot;sha1&quot;).update(mdp).digest(&quot;hex&quot;);</code></pre></dd>
+<dt>Fix</dt><dd><p>Use a slow, salted hash such as argon2id (or bcrypt with cost &gt;= 12), and compare with the library&#39;s verify function:<br>const argon2 = require(&quot;argon2&quot;);<br>const hash = await argon2.hash(mdp);            // at registration<br>const ok = await argon2.verify(stored, mdp);    // at login<br>Rehash existing SHA-1 values on next successful login.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The hacher function on line 8 is the only password hashing and is a bare SHA-1 digest with no salt, used both for storing and checking passwords on line 12. Exploitation requires access to the database, so the impact is significant but conditional.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-12" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-12</span> <span class="badge major">Major</span> <code>routes/compte.js:11</code></p>
+<h3>No rate limit or lockout on the login endpoint</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A07:2021 – Identification and Authentication Failures (CWE-307, brute force)</dd>
+<dt>Finding</dt><dd><p>POST /compte/connexion accepts unlimited password attempts per account or per IP, so passwords of campus accounts can be brute-forced or credential-stuffed. Nothing in the application slows this down.</p></dd>
+<dt>Extract</dt><dd><pre><code>router.post(&quot;/connexion&quot;, function (req, res, next) {</code></pre></dd>
+<dt>Fix</dt><dd><p>Add a limiter on the route, for example express-rate-limit (requires the dependency to be added): <br>const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10, standardHeaders: true });<br>router.post(&quot;/connexion&quot;, loginLimiter, function (req, res, next) { ... });<br>and consider a per-account lockout after repeated failures.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The /connexion handler on line 11 has no attempt counter, delay, or lockout, and no rate-limiting middleware (express-rate-limit or similar) is present in server.js or package-level code. Unlimited password guessing is therefore possible.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-13" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-13</span> <span class="badge major">Major</span> <code>routes/compte.js:16</code></p>
+<h3>Session fixation: session ID not regenerated at login</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A07:2021 – Identification and Authentication Failures (CWE-384, session fixation)</dd>
+<dt>Finding</dt><dd><p>The authenticated user object is written into the existing session without a new session ID. An attacker who fixes a session ID in the victim&#39;s browser (the session is created with saveUninitialized: true, so an attacker can obtain one) becomes authenticated as the victim after login.</p></dd>
+<dt>Extract</dt><dd><pre><code>req.session.membre = membre;</code></pre></dd>
+<dt>Fix</dt><dd><p>Regenerate the session before storing the identity:<br>req.session.regenerate(function (err) {<br>  if (err) return next(err);<br>  req.session.membre = { id: membre.id, prenom: membre.prenom, email: membre.email };<br>  res.redirect(&quot;/&quot;);<br>});</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 16 assigns req.session.membre with no req.session.regenerate() call anywhere in the repository. server.js creates sessions with saveUninitialized: true and a non-httpOnly cookie, so a pre-created session ID survives login, which is a real fixation path.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-14" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-14</span> <span class="badge major">Major</span> <code>routes/compte.js:30</code></p>
+<h3>Broken access control: any logged-in user can edit any other profile</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A01:2021 – Broken Access Control (IDOR, CWE-639)</dd>
+<dt>Finding</dt><dd><p>The route checks only that a session exists, then updates the row whose id comes from the URL (req.params.id) instead of req.session.membre.id. A logged-in member can change the first name and phone number of any other member by changing the id in the path.</p></dd>
+<dt>Extract</dt><dd><pre><code>[req.body.prenom, req.body.telephone, req.params.id], function (err) {</code></pre></dd>
+<dt>Fix</dt><dd><p>Ignore the URL id for ownership and use the session identity:<br>router.post(&quot;/profil&quot;, function (req, res, next) {<br>  if (!req.session.membre) return res.redirect(&quot;/&quot;);<br>  db.run(&quot;UPDATE membres SET prenom = ?, telephone = ? WHERE id = ?&quot;,<br>    [req.body.prenom, req.body.telephone, req.session.membre.id], ...);<br>});<br>(or keep /:id/profil and return 403 when req.params.id !== String(req.session.membre.id)).</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The check on line 28 only tests that req.session.membre exists, and line 30 binds req.params.id from the URL into the UPDATE&#39;s WHERE clause instead of req.session.membre.id. Any logged-in member can therefore edit another member&#39;s prenom and telephone.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-15" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-15</span> <span class="badge major">Major</span> <code>routes/trajets.js:26</code></p>
+<h3>Unhandled promise rejection in the listing loop can crash the server</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A05:2021 – Security Misconfiguration (unhandled exceptional conditions, CWE-755)</dd>
+<dt>Finding</dt><dd><p>The async callback passed to db.all() is never awaited by sqlite3, so an error from the geocoding call (network failure, non-2xx response, or a response without <code>resultats</code>, which throws at routes/trajets.js:12) becomes an unhandled rejection. On Node.js 15+ this terminates the process, and the request never receives a response, so any user search can take the whole site down for everyone when the external service misbehaves.</p></dd>
+<dt>Extract</dt><dd><pre><code>trajet.position = await coordonnees(trajet.depart);</code></pre></dd>
+<dt>Fix</dt><dd><p>Catch errors inside the callback and answer the request, without letting the process crash:<br>db.all(sql, params, async function (err, lignes) {<br>  if (err) return next(err);<br>  try {<br>    for (const trajet of liste) { trajet.position = await coordonnees(trajet.depart); ... }<br>    res.render(&quot;index&quot;, { trajets: liste, ville });<br>  } catch (e) { next(e); }<br>});<br>Also return null from coordonnees when the response has no results, and add a timeout on axios.get.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The async db.all() callback awaits coordonnees() with no try/catch, and sqlite3 does not handle the returned promise, so a geocoding failure or a response without resultats produces an unhandled rejection that can crash Node 15+. The impact is conditional on the external service failing, so major is the right level.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-16" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-16</span> <span class="badge major">Major</span> <code>server.js:14</code></p>
+<h3>Hardcoded fallback value for the session secret</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A07:2021 – Identification and Authentication Failures (CWE-798, CWE-1188)</dd>
+<dt>Finding</dt><dd><p>If SESSION_SECRET is not set, the application silently signs sessions with a public literal string, so any deployment that forgets the variable is forgeable by anyone reading the repository.</p></dd>
+<dt>Extract</dt><dd><pre><code>secret: process.env.SESSION_SECRET || &quot;cov************&quot;,</code></pre></dd>
+<dt>Fix</dt><dd><p>Fail at startup instead of falling back:<br>const secret = process.env.SESSION_SECRET;<br>if (!secret) throw new Error(&quot;SESSION_SECRET is required&quot;);<br>app.use(session({ secret, ... }));</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The fallback literal &quot;cov************&quot; is present on line 14, and .env (committed, since .gitignore only excludes node_modules/) sets SESSION_SECRET to the same value, so the deployed secret is the public literal. Impact is that anyone reading the repository can forge sessions if the variable is missing.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-17" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-17</span> <span class="badge major">Major</span> <code>server.js:17</code></p>
+<h3>Session cookie without HttpOnly and Secure flags</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A05:2021 – Security Misconfiguration (OWASP Session Management Cheat Sheet, cookie attributes)</dd>
+<dt>Finding</dt><dd><p>httpOnly: false lets any script read the session cookie, which turns the stored XSS in views/trajet.ejs:22 into account takeover. secure: false allows the cookie to be sent over plain HTTP. No SameSite attribute is set either, which weakens CSRF protection.</p></dd>
+<dt>Extract</dt><dd><pre><code>cookie: { secure: false, httpOnly: false },</code></pre></dd>
+<dt>Fix</dt><dd><p>cookie: { httpOnly: true, secure: process.env.NODE_ENV === &quot;production&quot;, sameSite: &quot;lax&quot;, maxAge: 2 * 60 * 60 * 1000 }<br>and set app.set(&quot;trust proxy&quot;, 1) behind a TLS-terminating reverse proxy so that secure cookies work.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 17 explicitly sets httpOnly: false and secure: false, and no sameSite is configured. views/trajet.ejs:22 renders the comment text unescaped with &lt;%- c.texte %&gt;, so the stored XSS referenced in the finding is real and would expose the non-HttpOnly session cookie.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-18" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-18</span> <span class="badge major">Major</span> <code>views/index.ejs:28</code></p>
+<h3>Phone numbers of drivers displayed publicly on the home page</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A01:2021 – Broken Access Control (exposure of personal data to unauthenticated users, CWE-359)</dd>
+<dt>Finding</dt><dd><p>Every anonymous visitor of GET / sees the personal phone number of each driver, and the search query in routes/trajets.js:17 also loads the e-mail address of each driver. This is personal data of students and staff, published without any need or consent. Scraping the page gives a phone list of the campus.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;p class=&quot;details&quot;&gt;&lt;%= t.dateLisible %&gt; · &lt;%= t.prix %&gt; € · &lt;%= t.prenom %&gt; · &lt;%= t.telephone %&gt;&lt;/p&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Remove the phone number from the listing (the driver&#39;s contact should be reached through an authenticated flow), and select only the needed columns in the SQL, for example SELECT t.id, t.depart, t.arrivee, t.date, t.prix, t.places, m.prenom, m.avatar, instead of m.telephone, m.email.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The GET / route (routes/trajets.js:15-31) has no authentication check and renders t.telephone for every trip at line 28; the query at trajets.js:17 also selects m.email, so the personal data is exposed to anonymous visitors.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-19" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-19</span> <span class="badge major">Major</span> <code>views/index.ejs:36</code></p>
+<h3>No CSRF protection on state-changing forms</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A01:2021 – Broken Access Control (CSRF, CWE-352)</dd>
+<dt>Finding</dt><dd><p>The login, profile update and comment POST forms carry no anti-CSRF token and the session cookie has no SameSite attribute (server.js:17). A third-party site can submit the profile form on behalf of a logged-in member, or log a victim into an attacker-controlled account. The same applies to POST /trajet/:id/commentaire in routes/trajets.js:45.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;form action=&quot;/compte/connexion&quot; method=&quot;post&quot; class=&quot;connexion&quot;&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Add a CSRF token (csurf is deprecated; use a maintained alternative such as csrf-sync or a per-session token checked with crypto.timingSafeEqual) to every POST form, and set sameSite: &quot;lax&quot; on the session cookie as a second layer.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>server.js:13-18 sets the session cookie with no sameSite attribute and no CSRF middleware exists in the repository (search for csrf/csurf/SameSite returned nothing); the POST routes in routes/compte.js and routes/trajets.js:44 accept requests without any token. Browser defaults such as Lax mitigate part of the risk, so the severity stays major.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-20" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-20</span> <span class="badge major">Major</span> <code>views/partials/entete.ejs:7</code></p>
+<h3>Third-party CDN scripts and styles loaded without Subresource Integrity</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A08:2021 – Software and Data Integrity Failures (OWASP Third Party JavaScript Management Cheat Sheet, SRI)</dd>
+<dt>Finding</dt><dd><p>Leaflet JavaScript (line 10) and both CSS files (lines 7 and 8, Font Awesome from cdnjs) are fetched from external hosts without an integrity attribute and without crossorigin. If the CDN or the package is compromised, arbitrary JavaScript runs with access to the session and every page of the site. Line 10 is the most critical because it is executable code.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;link rel=&quot;stylesheet&quot; href=&quot;https://unpkg.com/leaflet@1.9.4/dist/leaflet.css&quot;&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Add integrity and crossorigin attributes with the hashes of the exact versions, for example:<br>&lt;script src=&quot;https://unpkg.com/leaflet@1.9.4/dist/leaflet.js&quot; integrity=&quot;sha384-&lt;hash&gt;&quot; crossorigin=&quot;anonymous&quot;&gt;&lt;/script&gt;<br>Better: serve leaflet and Font Awesome from /public (npm packages copied locally) and drop the external hosts.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Lines 7, 8 and 10 load Leaflet CSS, Font Awesome CSS and Leaflet JS from unpkg and cdnjs with no integrity or crossorigin attribute. Leaflet JS is executable code that runs on every page, so a compromised CDN could reach the session, but the attack requires a third-party compromise, which keeps the severity at major.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-21" data-axis="security" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-21</span> <span class="badge minor">Minor</span> Repository as a whole</p>
+<h3>No package-lock.json: dependency versions not reproducible</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A08:2021 – Software and Data Integrity Failures</dd>
+<dt>Finding</dt><dd><p>The repository has no lockfile, so npm install resolves the transitive tree again on every installation. This allows a different (and possibly vulnerable, e.g. request, tar, form-data flagged by npm audit) tree on each deployment, and the audit results cannot be reproduced.</p></dd>
+
+<dt>Fix</dt><dd><p>Run npm install once to generate package-lock.json, commit it, and use npm ci in deployment and CI.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The repository file listing contains no package-lock.json, yarn.lock or pnpm-lock file, and .gitignore only excludes node_modules/. The direct dependencies in package.json are pinned to exact versions, so the impact is limited to transitive dependencies floating on each install; the specific packages named (request, tar, form-data) were not verified in the repository, but the reproducibility gap itself is real.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-22" data-axis="security" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-22</span> <span class="badge minor">Minor</span> <code>package.json:14</code></p>
+<h3>Vulnerable dependency: express-session 1.17.0 (cookie and on-headers advisories)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A06:2021 – Vulnerable and Outdated Components</dd>
+<dt>Finding</dt><dd><p>npm audit reports express-session 1.0.1 to 1.18.1 as low, through the cookie and on-headers transitive packages. The impact is limited but the pinned version is affected.</p></dd>
+<dt>Extract</dt><dd><pre><code>&quot;express-session&quot;: &quot;1.17.0&quot;,</code></pre></dd>
+<dt>Fix</dt><dd><p>Upgrade: &quot;express-session&quot;: &quot;1.19.0&quot;, then npm install and npm audit.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>&quot;express-session&quot;: &quot;1.17.0&quot; is pinned and server.js:4 uses it for all sessions, and its transitive cookie and on-headers versions fall in the affected ranges of known advisories. The impact is limited, as the finding itself states, so the minor severity is kept.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-23" data-axis="security" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-23</span> <span class="badge minor">Minor</span> <code>package.json:15</code></p>
+<h3>Vulnerable dependency: moment 2.29.3 (ReDoS and path traversal via locale)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A06:2021 – Vulnerable and Outdated Components</dd>
+<dt>Finding</dt><dd><p>npm audit reports moment 2.18.0 to 2.30.1 as high (inefficient regular expression complexity and path traversal through a crafted locale name). The version is used to format trip dates in routes/trajets.js:27.</p></dd>
+<dt>Extract</dt><dd><pre><code>&quot;moment&quot;: &quot;2.29.3&quot;,</code></pre></dd>
+<dt>Fix</dt><dd><p>Upgrade: &quot;moment&quot;: &quot;2.31.0&quot; (or replace with Intl.DateTimeFormat, which removes the dependency).</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span> Severity revised from major to minor.</p><p>&quot;moment&quot;: &quot;2.29.3&quot; is pinned and routes/trajets.js:27 formats dates with moment(trajet.date) from database values, so the ReDoS advisory (affecting 2.29.3) has no direct user-input path in this code. The path-traversal-via-locale claim is inaccurate for 2.29.3 (that fix shipped in 2.29.2) and no locale is loaded from user input, so the severity is lowered to minor.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-24" data-axis="security" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-24</span> <span class="badge minor">Minor</span> <code>routes/compte.js:22</code></p>
+<h3>Predictable password reset token generated with Math.random()</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A07:2021 – Identification and Authentication Failures (CWE-330, predictable token)</dd>
+<dt>Finding</dt><dd><p>The reset token is about 8 base-36 characters from Math.random(), which is not cryptographically secure and has a small search space. It is stored in clear in membres.jeton_reinit with no expiry, and no route consumes it, so the token is never delivered or verified. Any future reset implementation would inherit a guessable token.</p></dd>
+<dt>Extract</dt><dd><pre><code>const jeton = Math.random().toString(36).slice(2, 10);</code></pre></dd>
+<dt>Fix</dt><dd><p>Generate the token with a CSPRNG, store only its SHA-256 hash, add an expiry, and send the raw token only by e-mail:<br>const jeton = crypto.randomBytes(32).toString(&quot;hex&quot;);<br>const hash = crypto.createHash(&quot;sha256&quot;).update(jeton).digest(&quot;hex&quot;);<br>db.run(&quot;UPDATE membres SET jeton_reinit = ?, jeton_expire = ? WHERE email = ?&quot;, [hash, Date.now() + 3600000, req.body.email]);</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span> Severity revised from major to minor.</p><p>Line 22 does use Math.random() for the reset token, stored in clear in jeton_reinit with no expiry, but a search finds no other reference to jeton_reinit or any route that consumes or delivers it. The weakness is real but currently latent, so severity is downgraded from major to minor.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-25" data-axis="security" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-25</span> <span class="badge minor">Minor</span> <code>routes/trajets.js:20</code></p>
+<h3>Stack traces returned to the client by the default error handler</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A05:2021 – Security Misconfiguration (CWE-209, information exposure through error messages)</dd>
+<dt>Finding</dt><dd><p>Errors are forwarded to next(err) and no custom error handler is registered in server.js, while NODE_ENV is not set anywhere (package.json start script, .env). Express&#39;s default handler then prints the full stack trace, file paths and SQL text in the HTTP response, which helps an attacker map the code. The same applies to next(err) at routes/trajets.js:31 and routes/compte.js:14.</p></dd>
+<dt>Extract</dt><dd><pre><code>if (err) return next(err);</code></pre></dd>
+<dt>Fix</dt><dd><p>Set NODE_ENV=production in the start script and register a generic handler at the end of server.js:<br>app.use(function (err, req, res, next) { console.error(err); res.status(500).send(&quot;Erreur interne&quot;); });</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>server.js registers no custom error handler, and NODE_ENV is not set in package.json, .env or elsewhere, so Express&#39;s default handler will return stack traces for next(err). This is an information-exposure deviation with limited impact.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-26" data-axis="security" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-26</span> <span class="badge minor">Minor</span> <code>routes/trajets.js:45</code></p>
+<h3>Comment route accepts unauthenticated, unbounded free-text input</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A04:2021 – Insecure Design (input validation, CWE-20)</dd>
+<dt>Finding</dt><dd><p>Anyone can post a comment under any name (req.body.auteur is free text, so a member can be impersonated), with no length limit on auteur or texte and no rate limit. The insert also ignores errors (the callback at line 46 never reads err), so failures are silently reported as success.</p></dd>
+<dt>Extract</dt><dd><pre><code>db.run(&quot;INSERT INTO commentaires (trajet_id, auteur, texte) VALUES (?, ?, ?)&quot;,</code></pre></dd>
+<dt>Fix</dt><dd><p>Validate lengths and types before the insert, take the author from the session when logged in, and check the error:<br>const auteur = String(req.body.auteur || &quot;&quot;).slice(0, 60);<br>const texte = String(req.body.texte || &quot;&quot;).slice(0, 2000);<br>if (!texte) return res.status(400).send(&quot;Commentaire vide&quot;);</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The comment POST route has no authentication, no length validation on auteur or texte, and no rate limit. The callback at line 46 ignores err, so insert failures are reported as success.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-27" data-axis="security" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-27</span> <span class="badge minor">Minor</span> <code>server.js:8</code></p>
+<h3>No security headers (helmet, CSP, clickjacking protection)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A05:2021 – Security Misconfiguration (OWASP HTTP Headers Cheat Sheet)</dd>
+<dt>Finding</dt><dd><p>No Content-Security-Policy, X-Content-Type-Options, Referrer-Policy or frame-ancestors header is set, and the application has no helmet middleware. A CSP would limit the impact of the stored XSS (views/trajet.ejs:22), and frame-ancestors would prevent clickjacking of the reservation button.</p></dd>
+<dt>Extract</dt><dd><pre><code>const app = express();</code></pre></dd>
+<dt>Fix</dt><dd><p>Install helmet and register it before the routes:<br>const helmet = require(&quot;helmet&quot;);<br>app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc: [&quot;&#39;self&#39;&quot;], scriptSrc: [&quot;&#39;self&#39;&quot;, &quot;https://unpkg.com&quot;], styleSrc: [&quot;&#39;self&#39;&quot;, &quot;https://unpkg.com&quot;, &quot;https://cdnjs.cloudflare.com&quot;], imgSrc: [&quot;&#39;self&#39;&quot;, &quot;https://*.openstreetmap.org&quot;, &quot;https://tile.openstreetmap.org&quot;, &quot;data:&quot;], frameSrc: [&quot;https://www.openstreetmap.org&quot;] } } }));</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The app is created at line 8 with no helmet or any header-setting middleware, and a search finds no helmet reference anywhere in the repository. This is a missing hardening measure with a low, defence-in-depth impact, so minor is appropriate.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article></section>
+<section data-axis="green-it"><h2 id="axis-green-it">Green IT <span class="section-count">— 16 findings</span></h2>
+<article class="finding card" id="GREEN-01" data-axis="green-it" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-01</span> <span class="badge major">Major</span> <code>public/js/carte.js:7</code></p>
+<h3>Places status polled every 2 s forever, from every open trajet page, without stopping</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>CNUMR BP (client: polling frequency and stop when not needed); RGESN (limit useless network requests)</dd>
+<dt>Finding</dt><dd><p>A <code>setInterval</code> fires every 2000 ms and sends a GET <code>/api/places/:id</code> (one DB query each time) for as long as the page stays open. It is never cleared (no clearInterval, no document.hidden / visibilitychange check), so a background tab keeps polling indefinitely: about 1800 requests per hour per tab. The places count only changes when a reservation is made, and the reservation endpoint <code>/api/reserver/</code> is not defined anywhere in the server, so the polled value practically never changes.</p></dd>
+<dt>Extract</dt><dd><pre><code>setInterval(function () {</code></pre></dd>
+<dt>Fix</dt><dd><p>Remove the polling, or poll rarely and only while the tab is visible, and stop it otherwise:<br>var timer = null;<br>function demarrer() { if (!timer) timer = setInterval(rafraichir, 30000); }<br>function arreter() { clearInterval(timer); timer = null; }<br>document.addEventListener(&quot;visibilitychange&quot;, function () {<br>  document.hidden ? arreter() : (rafraichir(), demarrer());<br>});<br>demarrer();<br>Better still, do not poll at all: refresh the places after the reservation request succeeds, using the response.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span> Severity revised from critical to major.</p><p>The setInterval at line 7 polls /api/places/:id every 2 s with no clearInterval and no visibility check, and each call runs a DB query (routes/trajets.js line 52). No code anywhere updates trajets.places, so the polled value effectively never changes. However, the claimed &quot;critical&quot; impact is overstated: each response is a tiny JSON payload (well under a megabyte per hour per tab), and browsers throttle background-tab timers, so this is a significant waste but not a massive one.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-02" data-axis="green-it" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-02</span> <span class="badge major">Major</span> <code>routes/trajets.js:17</code></p>
+<h3>Home page loads every trajet with no LIMIT, then filters in memory (and evaluates a query string)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>CNUMR BP (pagination of lists; query only the needed data); RGESN (limit data volume)</dd>
+<dt>Finding</dt><dd><p>The list query has no LIMIT or pagination and selects <code>t.*</code> plus member columns (email, telephone) that are not all displayed. The <code>filtre</code> option is applied after loading all rows, in JavaScript (line 23), not in SQL. The cost of every home page request therefore grows with the total number of trajets, and combined with the per-row geocoding call it multiplies the waste.</p></dd>
+<dt>Extract</dt><dd><pre><code>const sql = &quot;SELECT t.*, m.prenom, m.telephone, m.email, m.avatar FROM trajets t JOIN membres m ON m.id = t.conducteur_id &quot; +</code></pre></dd>
+<dt>Fix</dt><dd><p>Paginate in SQL and move the filter into the WHERE clause (the filter values are fixed: price and places), e.g.:<br>const limite = 20, page = Math.max(1, parseInt(req.query.page) || 1);<br>db.all(&quot;SELECT t.id, t.depart, t.arrivee, t.date, t.prix, t.places, m.prenom, m.telephone, m.avatar FROM trajets t JOIN membres m ON m.id = t.conducteur_id WHERE t.depart LIKE ? AND (? IS NULL OR t.prix &lt;= ?) ORDER BY t.date LIMIT ? OFFSET ?&quot;, [...], cb);<br>Also add a pagination control in views/index.ejs.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The home query has no LIMIT or pagination, selects t.* plus m.email and m.telephone (email is not displayed in index.ejs), and the filtre is applied in JavaScript at line 23 after loading all rows. The waste is real but its impact is partial given campus-scale volume.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-03" data-axis="green-it" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-03</span> <span class="badge major">Major</span> <code>routes/trajets.js:26</code></p>
+<h3>Geocoding API called once per trajet on every home page request, and the result is never used</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>CNUMR BP (server: no repeated external calls per item; caching of external results); N+1 pattern</dd>
+<dt>Finding</dt><dd><p>Inside the <code>for</code> loop over every trajet, <code>coordonnees()</code> performs a sequential axios GET to the external geocoding service (GEOCODAGE_URL), with no cache and no deduplication, on every request to <code>/</code>. Many trajets share the same departure city, so the same address is requested again and again, and the latency grows linearly with the number of trajets. The value stored in <code>trajet.position</code> is never read: views/index.ejs does not reference <code>position</code>, so these external calls are pure waste.</p></dd>
+<dt>Extract</dt><dd><pre><code>trajet.position = await coordonnees(trajet.depart);</code></pre></dd>
+<dt>Fix</dt><dd><p>Remove the loop and the external call, since the result is unused. If positions are really needed later, geocode once and store the result in the database (or an in-memory cache keyed by address) and read it back, for example:<br>const cache = new Map();<br>async function coordonneesCachees(adresse) {<br>  if (!cache.has(adresse)) cache.set(adresse, coordonnees(adresse));<br>  return cache.get(adresse);<br>}<br>and only geocode the addresses that the view actually displays.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span> Severity revised from critical to major.</p><p>The loop calls the external geocoding API once per trajet on every GET /, with no cache, and trajet.position is never read: grep finds no use of &#39;position&#39; in views or public JS. The waste is real and systematic, but it scales linearly with a small campus dataset rather than being massive, so critical is overstated and major is retained.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-04" data-axis="green-it" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-04</span> <span class="badge major">Major</span> <code>views/index.ejs:4</code></p>
+<h3>Hero image campus.png is a 3.25 MB PNG photo loaded on every visit to the home page</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN 4.6 (images: format and weight adapted to usage); CNUMR BP 034 (images)</dd>
+<dt>Finding</dt><dd><p>public/img/campus.png weighs 3.25 MB, is 1700×900 px and is a photograph encoded as PNG. It is displayed full width (<code>.accroche img { width: 100% }</code>) above the fold on the home page, so every visitor downloads several MB before the page is usable. The img also has no width/height, no srcset and no modern format (WebP/AVIF/JPEG).</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;img src=&quot;/public/img/campus.png&quot; alt=&quot;Parking du campus de Beaulieu au petit matin&quot;&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Re-encode the photo as WebP (or AVIF) with a JPEG fallback at the real display size, and serve several widths:<br>&lt;picture&gt;<br>  &lt;source type=&quot;image/webp&quot; srcset=&quot;/public/img/campus-800.webp 800w, /public/img/campus-1600.webp 1600w&quot; sizes=&quot;100vw&quot;&gt;<br>  &lt;img src=&quot;/public/img/campus-1600.webp&quot; width=&quot;1700&quot; height=&quot;900&quot; alt=&quot;Parking du campus de Beaulieu au petit matin&quot;&gt;<br>&lt;/picture&gt;<br>Keep the PNG out of the repository for photos; add width/height to avoid layout shift.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span> Severity revised from critical to major.</p><p>The file list confirms public/img/campus.png is 3.25 MB, 1700×900 px, and style.css:26-29 makes it full width above the fold on the home page. The image is actually displayed, so the waste comes from its oversized PNG encoding and missing modern formats rather than from unused bytes; that is a significant issue but not the &quot;several useless MB&quot; critical case, so I downgrade it to major.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-05" data-axis="green-it" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-05</span> <span class="badge major">Major</span> <code>views/index.ejs:25</code></p>
+<h3>Avatar PNGs of 700×700 px (0.84 to 1.22 MB) displayed at 48 px on the home page</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN 4.6 (images adapted to display size); CNUMR BP 034 (images)</dd>
+<dt>Finding</dt><dd><p>Each trajet of the list displays its driver&#39;s avatar at 48×48 px (<code>.avatar</code> in style.css), but the source PNGs are membre-1.png (1.05 MB), membre-2.png (1.22 MB) and membre-3.png (840.4 kB), all 700×700 px. That is about 200 times more pixels than displayed, and roughly 3 MB is downloaded for three thumbnails. The img has no loading=&quot;lazy&quot;, so all avatars of the list are fetched even when they are below the fold.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;img src=&quot;/public/img/avatars/&lt;%= t.avatar %&gt;&quot; class=&quot;avatar&quot;&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Generate small square variants (96×96 px for 2x screens, WebP) and add lazy loading and dimensions:<br>&lt;img src=&quot;/public/img/avatars/membre-1-96.webp&quot; width=&quot;48&quot; height=&quot;48&quot; loading=&quot;lazy&quot; alt=&quot;&quot; class=&quot;avatar&quot;&gt;<br>Keep the 700×700 originals out of the list pages.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The file list confirms membre-1/2/3.png are 700×700 px and 0.84–1.22 MB, and style.css:38-42 displays .avatar at 48×48 px; the img at line 25 has no loading=&quot;lazy&quot;. The ~3 MB total only applies when all three avatars appear in the list, so major is kept.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-06" data-axis="green-it" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-06</span> <span class="badge major">Major</span> <code>views/partials/entete.ejs:10</code></p>
+<h3>Leaflet map library loaded on every page, while its container is hidden and never shown</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>CNUMR BP (third-party resources only when needed); RGESN (no unused scripts or resources)</dd>
+<dt>Finding</dt><dd><p>The shared header loads Leaflet JS and CSS from unpkg on every page. Its only use is public/js/carte.js, which creates a background map in <code>#carte-fond</code>, and that element is <code>display: none</code> (style.css lines 21-24) and never made visible. The library and the OpenStreetMap tile requests (carte.js line 3) are therefore downloaded and executed for nothing on every page, and a second CDN is added to the page load.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;script src=&quot;https://unpkg.com/leaflet@1.9.4/dist/leaflet.js&quot;&gt;&lt;/script&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Remove the Leaflet tags from entete.ejs, and delete the map initialization (carte.js lines 2-3) and the <code>#carte-fond</code> div (entete.ejs line 20) unless the map is actually displayed. If a map is wanted later, load Leaflet only on the page that shows it, with a visible container.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 10 loads Leaflet JS on every page, and its only consumer is carte.js (included by pied.ejs), which initialises L.map on <code>#carte-fond</code>. That element has <code>display: none</code> in style.css and no JS ever shows it, so the library runs unused. The claim that OpenStreetMap tiles are fetched is doubtful for a zero-size container, but the core waste holds.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-07" data-axis="green-it" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-07</span> <span class="badge major">Major</span> <code>views/trajet.ejs:4</code></p>
+<h3>Large avatar image shown at its native 700×700 px on the trajet page (no size rule for .avatar-grand)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN 4.6 (images adapted to display size); CNUMR BP 034 (images)</dd>
+<dt>Finding</dt><dd><p>The class <code>avatar-grand</code> has no rule in public/css/style.css, so the 700×700 px avatar (membre-1.png 1.05 MB, membre-2.png 1.22 MB or membre-3.png 840.4 kB depending on the driver) is displayed at its intrinsic size and downloaded in full at each trajet view. The img also has no width/height and no loading attribute.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;img src=&quot;/public/img/avatars/&lt;%= trajet.avatar %&gt;&quot; alt=&quot;&quot; class=&quot;avatar-grand&quot;&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Define the display size in CSS and provide a suitable-size file, for example in style.css:<br>.avatar-grand { width: 160px; height: 160px; border-radius: 50%; }<br>and use a 320×320 WebP variant with width=&quot;160&quot; height=&quot;160&quot; in the img tag.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>style.css has no avatar-grand rule (only .avatar at line 38 and .accroche img), and the avatar files are 700×700 px at 1.05 MB, 1.22 MB and 840.4 kB, so the full-size image is downloaded on each trajet view. This is a real but bounded waste, so major rather than critical.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-08" data-axis="green-it" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-08</span> <span class="badge major">Major</span> <code>views/trajet.ejs:16</code></p>
+<h3>Embedded OpenStreetMap iframe on every trajet page, for a fixed campus area and not lazy-loaded</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>CNUMR BP (heavy third-party widgets: load on demand, avoid for simple needs); RGESN (functional sobriety)</dd>
+<dt>Finding</dt><dd><p>Each trajet page embeds a full interactive OpenStreetMap iframe (300 px high, 100% wide) with a fixed bounding box. It loads an entire third-party map application with its own scripts and tiles on every view, even though the map does not show the trajet&#39;s departure or arrival and the need is simply to locate the campus. The iframe sits below the fold and has no loading=&quot;lazy&quot;, so it is fetched immediately.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;iframe src=&quot;https://www.openstreetmap.org/export/embed.html?bbox=-1.66,48.10,-1.62,48.13&quot; width=&quot;100%&quot; height=&quot;300&quot;&gt;&lt;/iframe&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Either remove the widget and show a static image or a plain link to the campus location, or at least defer it:<br>&lt;a href=&quot;https://www.openstreetmap.org/?mlat=48.1173&amp;amp;mlon=-1.6383#map=15/48.1173/-1.6383&quot;&gt;Voir le campus sur OpenStreetMap&lt;/a&gt;<br>or keep the iframe with loading=&quot;lazy&quot; and a title attribute.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The OpenStreetMap iframe on line 16 has no loading=&quot;lazy&quot; and is loaded on every trajet view for a fixed bounding box, as described. It is distinct from A11Y-12, which is an accessibility title issue on the same line. Major is kept since it loads a full third-party map application on each view.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-09" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-09</span> <span class="badge minor">Minor</span> <code>public/js/carte.js:18</code></p>
+<h3>Full page reload after each reservation, to a non-existent endpoint</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>CNUMR BP (client: update the DOM instead of reloading the whole page); RGESN (avoid useless resource reloads)</dd>
+<dt>Finding</dt><dd><p>After a reservation the whole page is reloaded, which re-downloads the 700×700 avatar, the OpenStreetMap iframe and all scripts just to update four place markers. The request goes to <code>/api/reserver/:id</code>, which is not defined in routes/trajets.js or routes/compte.js, so the reservation is never stored and the reload also ignores the response status.</p></dd>
+<dt>Extract</dt><dd><pre><code>fetch(&quot;/api/reserver/&quot; + id, { method: &quot;POST&quot; }).then(function () { location.reload(); });</code></pre></dd>
+<dt>Fix</dt><dd><p>Update the places from the response instead of reloading, and check the status once the endpoint exists:<br>fetch(&quot;/api/reserver/&quot; + id, { method: &quot;POST&quot; })<br>  .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })<br>  .then(function (d) { majPlaces(d.places); });</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 18 does call location.reload() unconditionally after a POST to /api/reserver/, and no route for /api/reserver exists in server.js, routes/trajets.js, or routes/compte.js (only the client call matches). The full reload is a real but rare-action waste, so minor severity fits; the missing endpoint is a functional bug that is only context for the green IT point.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-10" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-10</span> <span class="badge minor">Minor</span> <code>routes/trajets.js:2</code></p>
+<h3>axios used for a single GET request, where native fetch is available</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>CNUMR BP (dependencies: avoid heavy libraries for a single use)</dd>
+<dt>Finding</dt><dd><p>axios (declared in package.json, 0.27.2, and flagged by npm audit) is imported only to perform one <code>axios.get</code> call in <code>coordonnees()</code> (line 9). It adds a dependency and its install footprint for one request, while Node&#39;s native fetch covers the same need.</p></dd>
+<dt>Extract</dt><dd><pre><code>const axios = require(&quot;axios&quot;);</code></pre></dd>
+<dt>Fix</dt><dd><p>Remove axios from package.json and replace line 9 with the native fetch (Node 18+):<br>const url = new URL(process.env.GEOCODAGE_URL);<br>url.search = new URLSearchParams({ q: adresse, key: process.env.GEOCODAGE_CLE });<br>const data = await (await fetch(url)).json();</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>axios is imported at line 2 and used only for the single axios.get call in coordonnees() at line 9, and it is declared in package.json. Native fetch could replace it, but the footprint is small and the npm audit claim is not verifiable from the repository, so this is a minor deviation.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-11" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-11</span> <span class="badge minor">Minor</span> <code>routes/trajets.js:3</code></p>
+<h3>moment imported for a single date format</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>CNUMR BP (dependencies: avoid heavy libraries for one or two functions)</dd>
+<dt>Finding</dt><dd><p>moment (2.29.3, a large legacy library, also flagged by npm audit) is used only once, at line 27, to format the trip date as &quot;dddd D MMMM [à] HH[h]mm&quot;. The same result can be produced with the built-in Intl API and a few lines of code, which removes a dependency from every install and Docker image.</p></dd>
+<dt>Extract</dt><dd><pre><code>const moment = require(&quot;moment&quot;);</code></pre></dd>
+<dt>Fix</dt><dd><p>Replace line 27 with the native API and remove moment from package.json:<br>const d = new Date(trajet.date);<br>const jour = d.toLocaleDateString(&quot;fr-FR&quot;, { weekday: &quot;long&quot;, day: &quot;numeric&quot;, month: &quot;long&quot; });<br>const heure = String(d.getHours()).padStart(2, &quot;0&quot;) + &quot;h&quot; + String(d.getMinutes()).padStart(2, &quot;0&quot;);<br>trajet.dateLisible = jour + &quot; à &quot; + heure;</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>moment is imported at line 3 and used only once, at line 27, to format the date; the rest of the code does not use it. This is a minor dependency-footprint issue.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-12" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-12</span> <span class="badge minor">Minor</span> <code>routes/trajets.js:38</code></p>
+<h3>Commentaires queried with SELECT * on a column with no index</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>CNUMR BP (database: indexes on filtered columns; select only needed columns)</dd>
+<dt>Finding</dt><dd><p>Each trajet page runs <code>SELECT *</code> on commentaires filtered by trajet_id. The table is created in db.js (line 11) without any index on trajet_id, so every page view scans the whole table, and there is no limit on the number of comments returned. The cost grows with the total number of comments across all trips.</p></dd>
+<dt>Extract</dt><dd><pre><code>db.all(&quot;SELECT * FROM commentaires WHERE trajet_id = ?&quot;, [trajet.id], function (err2, commentaires) {</code></pre></dd>
+<dt>Fix</dt><dd><p>Add an index in db.js after the table creation, and select only the columns displayed:<br>db.run(&quot;CREATE INDEX IF NOT EXISTS idx_commentaires_trajet ON commentaires(trajet_id)&quot;);<br>db.all(&quot;SELECT auteur, texte FROM commentaires WHERE trajet_id = ? LIMIT 100&quot;, [trajet.id], cb);</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The query at line 38 is SELECT * filtered by trajet_id, and db.js creates the commentaires table (line 11) with no index; a grep for CREATE INDEX finds none. The impact is minor at campus scale, and there is no LIMIT on the results.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-13" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-13</span> <span class="badge minor">Minor</span> <code>server.js:11</code></p>
+<h3>No response compression on the Express server</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (compression of text resources); CNUMR BP (gzip/brotli on text responses)</dd>
+<dt>Finding</dt><dd><p>No compression middleware is registered, so the HTML pages rendered by EJS, style.css and carte.js are sent uncompressed. The text payloads are small here, so the gain is modest, but the rendered home page grows with the number of trajets and the saving is free.</p></dd>
+<dt>Extract</dt><dd><pre><code>app.use(express.urlencoded({ extended: true }));</code></pre></dd>
+<dt>Fix</dt><dd><p>Add the compression middleware before the routes (or enable gzip/brotli in the reverse proxy):<br>const compression = require(&quot;compression&quot;);<br>app.use(compression());<br>and declare &quot;compression&quot; in package.json.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The middleware stack (lines 10-18) contains no compression middleware, and package.json lists no compression dependency; text responses are sent uncompressed. The saving is modest on small pages, consistent with minor.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-14" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-14</span> <span class="badge minor">Minor</span> <code>server.js:12</code></p>
+<h3>Campus photo and avatars are not served with any HTTP cache (max-age 0 on static files)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (HTTP cache of static resources); CNUMR BP (cache headers on static assets)</dd>
+<dt>Finding</dt><dd><p><code>express.static</code> is used without maxAge or Cache-Control options, so static files get <code>max-age=0</code>: the browser must revalidate every image and stylesheet on every navigation. For the heavy assets (campus.png 3.25 MB, membre-1/2/3.png for 1.05 MB, 1.22 MB and 840.4 kB), the server answers 304 or re-sends the full body whenever the ETag changes. The whole project root is also served statically, which means no versioning either.</p></dd>
+<dt>Extract</dt><dd><pre><code>app.use(express.static(__dirname));</code></pre></dd>
+<dt>Fix</dt><dd><p>Serve only the public folder and give static assets a long cache lifetime, with versioned file names when they change:<br>app.use(&quot;/public&quot;, express.static(path.join(__dirname, &quot;public&quot;), { maxAge: &quot;7d&quot;, etag: true }));<br>(the root static mount is a separate security concern and should be removed, out of this axis).</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span> Severity revised from major to minor.</p><p>express.static is used with no maxAge or Cache-Control options, so the default max-age=0 applies and the browser revalidates. However, serve-static still sends ETags, so unchanged assets return 304 with no body; the cost is a conditional round-trip per asset rather than megabytes re-downloaded per visit, so the impact is minor, not major.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-15" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-15</span> <span class="badge minor">Minor</span> <code>server.js:16</code></p>
+<h3>Sessions created and saved for every visitor in the default in-memory store</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (limit data kept); CNUMR BP (no unnecessary server storage/writes)</dd>
+<dt>Finding</dt><dd><p><code>saveUninitialized: true</code> and <code>resave: true</code> make express-session create and write a session in the default MemoryStore for every anonymous visitor (including bots) and on every request. The session cookie has no maxAge, so these entries are never expired, and the express-session documentation itself warns that MemoryStore leaks memory in production. Data is kept without any limit.</p></dd>
+<dt>Extract</dt><dd><pre><code>saveUninitialized: true,</code></pre></dd>
+<dt>Fix</dt><dd><p>Only create sessions when needed and bound their lifetime, with a persistent store:<br>app.use(session({<br>  secret: process.env.SESSION_SECRET,<br>  resave: false,<br>  saveUninitialized: false,<br>  cookie: { maxAge: 2 * 60 * 60 * 1000, secure: true, httpOnly: true },<br>}));<br>(store: a database-backed store such as connect-sqlite3 rather than MemoryStore.)</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 16 sets saveUninitialized: true and line 15 resave: true, with no store configured, so express-session uses the default MemoryStore and cookie has no maxAge. Every anonymous visitor creates an entry that is not expired, which is a real but low-impact resource concern at this project&#39;s scale.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-16" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-16</span> <span class="badge minor">Minor</span> <code>views/partials/entete.ejs:8</code></p>
+<h3>Full Font Awesome CSS loaded on every page to display two icons</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>CNUMR BP (icons: use only what is needed, avoid full icon libraries); RGESN (third-party resources)</dd>
+<dt>Finding</dt><dd><p>The whole Font Awesome 6.5.1 stylesheet (all styles and brands, render-blocking, from a third-party CDN) is loaded on every page, but only two icons are used in the header: fa-car and fa-user (entete.ejs lines 16-17). It is a third CDN host in the page, alongside unpkg and tile.openstreetmap.org.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;link rel=&quot;stylesheet&quot; href=&quot;https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.css&quot;&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Replace the two icons with inline SVG (no request, no font), for example:<br>&lt;a href=&quot;/&quot; aria-label=&quot;Trajets&quot;&gt;&lt;svg width=&quot;20&quot; height=&quot;20&quot; aria-hidden=&quot;true&quot;&gt;&lt;!-- path of the car icon --&gt;&lt;/svg&gt;&lt;/a&gt;<br>and remove the cdnjs stylesheet.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 8 loads the full Font Awesome 6.5.1 all.css on every page, and a search for <code>fa-</code> finds only fa-car and fa-user in entete.ejs, so the whole library serves two icons. The cost is a render-blocking third-party stylesheet, which justifies minor.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article></section>
+
+<h2>Method and limits</h2>
+<ol>
+<li><strong>Inventory</strong> (code, no model): file tree, weight and dimensions of the files, detection of generated code, npm manifests, <code>gitleaks</code> and <code>npm audit</code>.</li>
+<li><strong>One agent per axis</strong>: each one explores the repository on its own with read tools and a checklist taken from the standards (RGAA/WCAG, OWASP, RGESN/CNUMR).</li>
+<li><strong>Verification</strong>: an automatic check finds each quoted extract in its file and realigns the line number; then a contradicting agent reads the code again and confirms, corrects or rejects each finding.</li>
+<li><strong>Report</strong>: sorted by axis and severity, with a summary written from the retained findings only.</li>
+</ol>
+<p>The audit is static: the code is neither run nor rendered in a browser. Contrasts are computed from the colors declared in the CSS, and weights are those of the repository files, not those of a loaded page. The values of the quoted secrets are masked.</p>
+
+<details class="card"><summary>Accessibility agent summary</summary><p>I recorded 18 findings on the accessibility axis. Each was checked against the line I read, and the contrast ratios come from the pre-scan with my own luminance check.</p><p>## Summary</p><p>**Examined in full:** <code>views/index.ejs</code>, <code>views/trajet.ejs</code>, <code>views/partials/entete.ejs</code>, <code>views/partials/pied.ejs</code>, <code>public/css/style.css</code>, <code>public/js/carte.js</code>, and the routes (<code>routes/trajets.js</code>, <code>routes/compte.js</code>) and <code>server.js</code>, to see what the templates render. The pre-scan items were confirmed or rejected in the markup. A grep confirmed there is no skip link, no <code>aria-live</code> or <code>role=&quot;alert&quot;</code> anywhere, and no other background colours.</p><p>**Findings reported (18):**<br>- **Critical (1):** the home and account icon links in the header have no accessible name, so the account area is unreachable for screen reader users.<br>- **Major (10):** missing <code>lang</code> on <code>&lt;html&gt;</code> (shared partial); unlabelled search field and filter select; avatar images without <code>alt</code>; the &quot;Voir&quot; links; the empty login error message (red bar only); seat availability conveyed by colour only; focus outline removed on all links and buttons; contrast failures on <code>.bouton</code> (2.10:1) and <code>.details</code> (2.38:1); iframe without title.<br>- **Minor (7):** non-specific shared page title; no skip link; h1 → h3 heading skip; the reservation action as an <code>href=&quot;#&quot;</code> link with no feedback; live seat updates not announced; comment author field without <code>autocomplete</code>.</p><p>Shared-partial problems are reported once on the partial, as the instructions require, and the affected pages are named in the descriptions.</p><p>**Checked and not reported:**<br>- The header text contrast (<code>#fff</code> on <code>#2e7d32</code>) computes to about 5.1:1, which passes.<br>- The viewport meta does not block zoom.<br>- <code>alt=&quot;&quot;</code> on the trajet avatar is appropriate, because the driver&#39;s name is in the text.<br>- The hero image alt is descriptive.<br>- The login form labels and <code>autocomplete</code> values are correct.<br>- No tables, no autoplay, no animations, no <code>tabindex</code> misuse, and no duplicate ids on a single page.</p><p>**Could not verify without a browser or assistive technology:**<br>- Actual focus appearance and tab order, including the Font Awesome icons loaded from the CDN.<br>- How screen readers announce the header icon links and the seat indicators.<br>- Whether the Leaflet map and the OpenStreetMap iframe are reachable by keyboard.<br>- Whether the 2-second polling produces any visible or audible change for users.<br>- The rendered font sizes of <code>.bouton</code>. I assumed the browser default of 16px, which is not large text, so the 4.5:1 threshold applies.</p></details><details class="card"><summary>Security agent summary</summary><p>## Security audit summary</p><p>**Examined:** every source and config file on my axis: <code>.env</code>, <code>.gitignore</code>, <code>package.json</code>, <code>db.js</code>, <code>server.js</code>, both route files, all templates and partials, <code>public/js/carte.js</code>, the SVG logo, and <code>README.md</code>. The CSS and the PNG images were not read line by line: the CSS is accessibility territory and the images carry no executable content. I reviewed the gitleaks and npm audit results against the code.</p><p>**Findings reported (27):**<br>- **Critical (5):** SQL injection in the search (<code>routes/trajets.js:18</code>); <code>eval()</code> of a user-supplied filter giving remote code execution (<code>routes/trajets.js:23</code>); stored XSS via <code>&lt;%- c.texte %&gt;</code> (<code>views/trajet.ejs:22</code>); the whole project directory served statically, exposing <code>covoit.db</code> and the source (<code>server.js:12</code>); a live geocoding API key committed in <code>.env</code> (line 3, which <code>.gitignore</code> does not exclude). I also flagged <code>ejs@3.1.6</code> as critical.<br>- **Major (13):** the committed <code>SESSION_SECRET</code> (gitleaks line) and its hardcoded fallback in <code>server.js:14</code>; session cookie without HttpOnly or Secure (<code>server.js:17</code>); session fixation at login; unsalted SHA-1 password hashing; no login rate limit; predictable reset token from <code>Math.random()</code>; IDOR on profile update (any member can edit any other); no CSRF tokens; driver phone numbers shown publicly on the home page; CDN scripts without SRI; four vulnerable direct dependencies (axios, express, moment, sqlite3); an unhandled promise rejection in the listing loop that can crash the process when geocoding fails.<br>- **Minor (6):** express-session dependency; missing lockfile (repository-level); default error handler exposing stack traces; no helmet or CSP; unbounded, unauthenticated comment input; and the scanning of the gitleaks result, which the tool missed in the fallback secret (covered above).</p><p>**Not verified (needs running the app):**<br>- Whether <code>express.static</code> serves <code>covoit.db</code> and <code>.env</code> in practice. I relied on serve-static&#39;s default <code>dotfiles: &#39;ignore&#39;</code> for <code>.env</code>; <code>covoit.db</code> is created at runtime and is not in the repository, so its exposure is inferred from the code.<br>- Whether the default error handler returns stacks: depends on <code>NODE_ENV</code> in the actual deployment environment.<br>- The reachability of the login flow: there is no registration route, so how passwords are created is unknown. The SHA-1 finding rests on the code that verifies them.<br>- Exploitability of the stored XSS and the session-fixation chain in a real browser.</p><p>**Out of scope or not reported:**<br>- Transitive vulnerable packages (<code>request</code>, <code>tar</code>, <code>form-data</code>, <code>node-gyp</code>, and others) are only listed in the audit results. They are reachable through the direct dependencies, so they are not reported separately.<br>- No Dockerfile, CI configuration, nginx config or TLS setup exists in the repository, so those checks could not be done.<br>- Accessibility items, including the contrast and focus issues, were left to the accessibility agent.<br>- <code>public/js/carte.js</code> calls <code>POST /api/reserver/:id</code>, which has no server route. This is a functional gap, not a security one, so I did not report it.<br>- The session store is the default in-memory store, which is not production-ready but is not a vulnerability in itself.</p></details><details class="card"><summary>Green IT agent summary</summary><p>## Green IT audit summary</p><p>I read every relevant source file: <code>server.js</code>, <code>db.js</code>, both route files, the three views and the header partial, <code>carte.js</code>, <code>style.css</code>, <code>package.json</code>, and the README and git attributes. I checked each inventory lead against the code. I recorded 16 findings: 3 critical, 6 major and 7 minor.</p><p>**Critical**<br>- <code>campus.png</code> is a 3.25 MB PNG photo at 1700×900 px, shown above the fold on the home page with no modern format and no dimensions.<br>- The geocoding API is called once per trip on every home page request, with no cache. The result (<code>trajet.position</code>) is never read by any view, so these external calls are pure waste.<br>- The places status is polled every 2 s by <code>setInterval</code>, never cleared and not paused when the tab is hidden. The reservation endpoint it relates to does not exist, so the polled value practically never changes.</p><p>**Major**<br>- No HTTP cache: <code>express.static</code> is served with <code>max-age=0</code>, so the heavy images are revalidated on every navigation.<br>- The three 700×700 avatar PNGs (1.05, 1.22 and 0.84 MB) are displayed at 48 px on the home page, with no lazy loading.<br>- The trajet page shows the same avatars at native 700×700 px, because the <code>.avatar-grand</code> class has no CSS rule.<br>- The Leaflet library is loaded on every page, and its map container is <code>display: none</code>, so it is never shown.<br>- The trajet page embeds a full OpenStreetMap iframe for a fixed campus area, below the fold and without <code>loading=&quot;lazy&quot;</code>.<br>- The home page list has no LIMIT or pagination and filters in memory after loading every row.</p><p>**Minor**<br>- Full Font Awesome CSS is loaded on every page for two icons.<br>- <code>axios</code> is used for a single GET, and <code>moment</code> for a single date format. Native <code>fetch</code> and <code>Intl</code> cover both.<br>- No compression middleware.<br>- Sessions are created and saved for every visitor in the default MemoryStore, with no expiry.<br>- Reservation triggers a full page reload.<br>- The <code>commentaires</code> query has no index on <code>trajet_id</code> and uses <code>SELECT *</code>.</p><p>I did not report the <code>express.static(__dirname)</code> root mount as a Green IT finding, but I mention it under the cache finding. I also left the security issues out of my axis.</p><p>**Good practices already in place:** the logo is a light SVG with explicit dimensions, the database queries on <code>membres</code> and <code>trajets</code> use primary-key or parameterized lookups, and the rendered page queries use parameters rather than string concatenation for the trip id.</p><p>**Out of my axis, for the other agents:**<br>- <code>express.static(__dirname)</code> serves the project root publicly, which exposes <code>.env</code>, <code>server.js</code> and the database file.<br>- <code>eval(req.query.filtre)</code> runs user input.<br>- The session secret falls back to a hard-coded value.<br>- The geocoding key is sent in the query string.<br>- <code>.env</code> contains a generic API key.<br>- The axios, express, ejs, express-session and moment versions have known vulnerabilities.</p><p>**What I could not verify without running the app or a browser:**<br>- The actual rendered size of <code>campus.png</code> on common viewports, and the exact weight of the Font Awesome and Leaflet assets.<br>- Whether the hidden Leaflet map still requests OpenStreetMap tiles.<br>- The real geocoding latency and quota, and how much memory the MemoryStore accumulates under traffic.<br>- Whether a reverse proxy already compresses responses or sets cache headers, since none is visible in the repository.<br>- Dependency install size, since there is no lockfile, no Dockerfile and no CI configuration to assess.</p><p>The RGESN and CNUMR references are descriptive, and I did not verify their numbers against the reference documents. Please check them before the report is published.</p></details>
+<p class="muted">Cost of the audit: 71 model requests in 224 s, 703,919 input tokens (including 448,001 read from the cache) and 132,392 output tokens.</p>
+<details class="card"><summary>Inventory given to the agents</summary><pre><code>Repository: audit-finale (commit b2d17d7)
+20 files, 6.36 MB in total (excluding .git and node_modules).
+
+## Files
+- .env — 155 B, 5 lines
+- .gitattributes — 32 B, 3 lines
+- .gitignore — 14 B, 2 lines
+- db.js — 732 B, 15 lines
+- package.json — 407 B, 19 lines
+- public/css/style.css — 1.1 kB, 89 lines
+- public/img/avatars/membre-1.png — 1.05 MB, binary, image 700×700 px
+- public/img/avatars/membre-2.png — 1.22 MB, binary, image 700×700 px
+- public/img/avatars/membre-3.png — 840.4 kB, binary, image 700×700 px
+- public/img/campus.png — 3.25 MB, binary, image 1700×900 px
+- public/img/logo.svg — 276 B, 2 lines
+- public/js/carte.js — 748 B, 20 lines
+- README.md — 293 B, 16 lines
+- routes/compte.js — 1.2 kB, 37 lines
+- routes/trajets.js — 2.1 kB, 58 lines
+- server.js — 765 B, 31 lines
+- views/index.ejs — 1.6 kB, 45 lines
+- views/partials/entete.ejs — 830 B, 21 lines
+- views/partials/pied.ejs — 177 B, 7 lines
+- views/trajet.ejs — 1.2 kB, 35 lines
+
+## npm manifests
+- package.json (covoit-campus) — lockfile MISSING
+  - dependencies: axios@0.27.2, dotenv@16.0.0, ejs@3.1.6, express@4.17.1, express-session@1.17.0, moment@2.29.3, sqlite3@5.0.2
+  - devDependencies: none
+
+## gitleaks (secret detection)
+- .env:2 — generic-api-key — Detected a Generic API Key, potentially exposing access to various services and sensitive operations.
+
+## npm audit (known vulnerabilities of the dependencies)
+Direct dependencies (declared in the package.json):
+- axios &lt;=0.33.0 — high — Axios Cross-Site Request Forgery Vulnerability; axios Requests Vulnerable To Possible SSRF and Credential Leakage via Absolute URL; Axios has a NO_PROXY Hostname Normalization Bypass that Leads to SSRF; Axios: Authentication Bypass via Prototype Pollution Gadget in `validateStatus` Merge Strategy — fix: axios@1.22.0 (major version bump) [package.json]
+- ejs &lt;=3.1.9 — critical — ejs template injection vulnerability; ejs lacks certain pollution protection — fix: ejs@3.1.10 [package.json]
+- express &lt;=4.21.2 || 5.0.0-alpha.1 - 5.0.0 — high — express vulnerable to XSS via response.redirect(); Express.js Open Redirect in malformed URLs; via body-parser; via cookie — fix: express@4.22.3 [package.json]
+- express-session 1.0.1 - 1.18.1 — low — via cookie; via on-headers — fix: express-session@1.19.0 [package.json]
+- moment 2.18.0 - 2.30.1 — high — Moment.js vulnerable to Inefficient Regular Expression Complexity; moment vulnerable to Path Traversal via crafted non-string locale name — fix: moment@2.31.0 [package.json]
+- sqlite3 2.2.0 - 5.1.7 — high — Denial-of-Service when binding invalid parameters in sqlite3; sqlite vulnerable to code execution due to Object coercion; via node-gyp; via node-pre-gyp — fix: sqlite3@5.1.7 [package.json]
+Vulnerable transitive dependencies (pulled by the previous ones): body-parser (high), cookie (low), form-data (critical), node-gyp (high), node-pre-gyp (high), on-headers (low), path-to-regexp (high), qs (high), request (critical), semver (high), send (low), serve-static (low), tar (critical), tough-cookie (moderate), uuid (moderate).
+
+## Accessibility pre-scan
+Static pre-scan computed by code, for the accessibility agent. These are starting points: check each one in the file before reporting it, and look for what a static scan cannot see. Headings inside a template loop are counted once.
+
+### Pages (templates assembled with their includes)
+- views/index.ejs (assembled with views/partials/entete.ejs, views/partials/pied.ejs)
+  - &lt;html lang&gt;: MISSING (views/partials/entete.ejs:2)
+  - &lt;title&gt;: &quot;Covoit&#39;Campus&quot;
+  - landmarks: header, nav, main, footer
+  - headings: h1 → h3 → h2; 1 h1; skipped levels: h1 → h3 at views/index.ejs:27
+  - skip link as first link: no
+- views/trajet.ejs (assembled with views/partials/entete.ejs, views/partials/pied.ejs)
+  - &lt;html lang&gt;: MISSING (views/partials/entete.ejs:2)
+  - &lt;title&gt;: &quot;Covoit&#39;Campus&quot;
+  - landmarks: header, nav, main, footer
+  - headings: h1 → h2; 1 h1
+  - skip link as first link: no
+
+### Elements and focus
+- public/css/style.css:76 — focus indicator removed — &quot;button:focus, .bouton:focus, a:focus&quot; sets outline: 0 with no replacement style in the same rule
+- views/index.ejs:9 — form field without label — &lt;input type=&quot;text&quot; name=&quot;ville&quot;&gt; has no &lt;label for&gt;, wrapping label, aria-label or aria-labelledby (only a placeholder: &quot;Ville de départ&quot;)
+- views/index.ejs:10 — form field without label — &lt;select name=&quot;filtre&quot;&gt; has no &lt;label for&gt;, wrapping label, aria-label or aria-labelledby
+- views/index.ejs:25 — img without alt — &lt;img src=&quot;/public/img/avatars/&lt;%= t.avatar %&gt;&quot;&gt; has no alt attribute
+- views/index.ejs:29 — unclear link text — &lt;a&gt; text &quot;Voir&quot; does not make sense out of context
+- views/partials/entete.ejs:16 — a without accessible name — &lt;a&gt; has no text, no image alt and no aria-label (icon only: fa-solid fa-car)
+- views/partials/entete.ejs:17 — a without accessible name — &lt;a&gt; has no text, no image alt and no aria-label (icon only: fa-solid fa-user)
+- views/trajet.ejs:14 — link used as a button — &lt;a href=&quot;#&quot; onclick&gt;: an action exposed as a link
+- views/trajet.ejs:16 — iframe without title — &lt;iframe src=&quot;https://www.openstreetmap.org/export/embed.html?…&quot;&gt; has no title
+
+### Contrast (WCAG 1.4.3, computed from the declared CSS colors: 4 text/background pair(s) checked)
+Failing, background declared in the CSS (reliable):
+- public/css/style.css:69 — &quot;.bouton&quot; — text #ffffff on #8bc34a (background of the same rule) — 2.10:1, required 4.5:1
+Failing if the background is the assumed one: the element has no background of its own, so find in the markup the element it sits on (parent with a background color or an image) before reporting:
+- public/css/style.css:45 — &quot;.details&quot; — text #a8a8a8 on #ffffff (no background declared, browser white) — 2.38:1, required 4.5:1
+
+## Green IT facts (computed by code and given to the Green IT agent only: leads to check in the code, not findings)
+
+### Heavy assets (≥ 100.0 kB)
+- public/img/campus.png — 3.25 MB, 1700×900 px
+- public/img/avatars/membre-2.png — 1.22 MB, 700×700 px
+- public/img/avatars/membre-1.png — 1.05 MB, 700×700 px
+- public/img/avatars/membre-3.png — 840.4 kB, 700×700 px
+
+### Dependency usage (import sites, and uses of the imported name in that file; &quot;uses not counted&quot;: named or side-effect import, count them in the file)
+- axios: imported at routes/trajets.js:2 (1 use)
+- dotenv: imported at server.js:1 (uses not counted)
+- ejs: never imported in the code (may still be used indirectly: view engine, CLI, config, plugin — check before reporting)
+- express: imported at routes/compte.js:1 (1 use), routes/trajets.js:1 (1 use), server.js:3 (4 uses)
+- express-session: imported at server.js:4 (2 uses)
+- moment: imported at routes/trajets.js:3 (1 use)
+- sqlite3: imported at db.js:1 (1 use)
+
+### Third-party resources loaded by pages and style sheets
+- views/partials/entete.ejs:7 — https://unpkg.com/leaflet@1.9.4/dist/leaflet.css [shared template: loaded on every page]
+- views/partials/entete.ejs:8 — https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.css [shared template: loaded on every page]
+- views/partials/entete.ejs:10 — https://unpkg.com/leaflet@1.9.4/dist/leaflet.js [shared template: loaded on every page]
+- views/trajet.ejs:16 — https://www.openstreetmap.org/export/embed.html?bbox=-1.66,48.10,-1.62,48.13
+
+### Server delivery
+- Express: no compression middleware found (compression(), or compression done by a reverse proxy?).
+- Express static files at server.js:12: no maxAge/Cache-Control option — app.use(express.static(__dirname));
+
+### Periodic timers (setInterval)
+- public/js/carte.js:7 — setInterval every 2000 ms, no clearInterval in the file: setInterval(function () {
+
+### Await, network, database or DOM calls inside a loop
+- routes/trajets.js:25 — loop at line 25, call at line 26: trajet.position = await coordonnees(trajet.depart);
+
+### SQL SELECT without LIMIT (and not a lookup by id/email)
+- routes/trajets.js:17 — const sql = &quot;SELECT t.*, m.prenom, m.telephone, m.email, m.avatar FROM trajets t JOIN membres m ON m.id = t.conducteur_id &quot; +
+- routes/trajets.js:38 — db.all(&quot;SELECT * FROM commentaires WHERE trajet_id = ?&quot;, [trajet.id], function (err2, commentaires) {
+
+### Full page reloads
+- public/js/carte.js:18 — fetch(&quot;/api/reserver/&quot; + id, { method: &quot;POST&quot; }).then(function () { location.reload(); });
+
+### Iframes without loading=&quot;lazy&quot;
+- views/trajet.ejs:16 — &lt;iframe src=&quot;https://www.openstreetmap.org/export/embed.html?bbox=-1.66,48.10,-1.62,48.13&quot; width=&quot;100%&quot; height=&quot;300&quot;&gt;&lt;/iframe&gt;
+
+### Images without dimensions, or list images without lazy loading
+- views/index.ejs:4 — no width/height: &lt;img src=&quot;/public/img/campus.png&quot; alt=&quot;Parking du campus de Beaulieu au petit matin&quot;&gt;
+- views/index.ejs:25 — no width/height, templated src without loading=&quot;lazy&quot;: &lt;img src=&quot;/public/img/avatars/&lt;%= t.avatar %&gt;&quot; class=&quot;avatar&quot;&gt;
+- views/trajet.ejs:4 — no width/height, templated src without loading=&quot;lazy&quot;: &lt;img src=&quot;/public/img/avatars/&lt;%= trajet.avatar %&gt;&quot; alt=&quot;&quot; class=&quot;avatar-grand&quot;&gt;</code></pre></details>
+</main>
+</body>
+</html>
