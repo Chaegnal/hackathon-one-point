@@ -60,7 +60,8 @@ A few design choices:
   secret detected by gitleaks or a known CVE come from deterministic tools. Agents start from these facts
   and check them in the code.
 - **Short, verifiable checklists** per axis, taken from the standards, rather than a vague instruction.
-  They are in [src/prompts.ts](src/prompts.ts).
+  There is one file per axis in [src/checklists/](src/checklists/); the method and the severity scale shared
+  by the three agents are in [src/prompts.ts](src/prompts.ts).
 - **A finding must quote its proof.** Each finding carries the exact copy of a line of the file. The code
   looks for it in the file: a missing file causes an automatic rejection, and an extract that cannot be
   found is flagged to the verifier.
