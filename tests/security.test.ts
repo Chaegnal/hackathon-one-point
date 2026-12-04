@@ -523,3 +523,98 @@ test('routers required in place, destructured or imported by name are mounted', 
         cleanup();
     }
 });
+
+const usersRouter = [
+    'const express = require("express");',
+    'const router = express.Router();',
+    'router.get("/:id", function (req, res) {});',
+    'module.exports = router;'
+].join('\n');
+
+test('a middleware applied on a path protects the routers mounted under it afterwards', () => {
+    const {inventory: repo, cleanup} = inventoryOf({
+        'server.js': [
+            'const express = require("express");',
+            'const users = require("./routes/users");',
+            'const app = express();',
+            'app.use("/admin", requireAdmin);',
+            'app.use("/api", requireAuth);',
+            'app.use("/api/users", users);'
+        ].join('\n'),
+        'routes/users.js': usersRouter
+    });
+    try {
+        const route = routeOf(findRoutes(repo), 'GET', '/api/users/:id');
+        assert.deepEqual(route.middleware, ['requireAuth']);
+        assert.ok(!describeRouteRisks(route).some((risk) => risk.startsWith('no authentication')));
+    } finally {
+        cleanup();
+    }
+});
+
+test('nested routers get the full path and the middleware of every level', () => {
+    const {inventory: repo, cleanup} = inventoryOf({
+        'server.js': [
+            'const express = require("express");',
+            'const api = require("./routes/api");',
+            'const app = express();',
+            'app.use(helmet());',
+            'app.use("/api", requireAuth, api);'
+        ].join('\n'),
+        'routes/api.js': [
+            'const express = require("express");',
+            'const users = require("./users");',
+            'const api = express.Router();',
+            'api.use(auditLog);',
+            'api.use("/users", users);',
+            'module.exports = api;'
+        ].join('\n'),
+        'routes/users.js': usersRouter,
+        // Mounted by a router that is mounted nowhere: the prefix is incomplete.
+        'orphan/parent.js': [
+            'const express = require("express");',
+            'const child = require("./child");',
+            'const router = express.Router();',
+            'router.use("/child", child);'
+        ].join('\n'),
+        'orphan/child.js': usersRouter.replace('"/:id"', '"/leaf"')
+    });
+    try {
+        const routes = findRoutes(repo);
+        assert.deepEqual(routeOf(routes, 'GET', '/api/users/:id').middleware, [
+            'helmet()',
+            'requireAuth',
+            'auditLog'
+        ]);
+        assert.ok(!routes.some((route) => route.path === '/users/:id'));
+        assert.ok(routeOf(routes, 'GET', '/child/leaf (mount not found)'));
+    } finally {
+        cleanup();
+    }
+});
+
+test('routers that mount each other do not loop', () => {
+    const {inventory: repo, cleanup} = inventoryOf({
+        'a.js': [
+            'const express = require("express");',
+            'const b = require("./b");',
+            'const router = express.Router();',
+            'router.use("/b", b);',
+            'router.get("/x", function (req, res) {});'
+        ].join('\n'),
+        'b.js': [
+            'const express = require("express");',
+            'const a = require("./a");',
+            'const router = express.Router();',
+            'router.use("/a", a);',
+            'router.get("/y", function (req, res) {});'
+        ].join('\n')
+    });
+    try {
+        const paths = findRoutes(repo).map((route) => route.path);
+        assert.ok(paths.includes('/b/y (mount not found)'));
+        assert.ok(paths.includes('/a/x (mount not found)'));
+    } finally {
+        cleanup();
+    }
+});

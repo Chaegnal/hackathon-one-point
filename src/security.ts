@@ -451,11 +451,21 @@ export interface Route {
     handlerReference?: string;
 }
 
+/** Where a router file is mounted by another file, as written there. */
+interface DirectMount {
+    parent: string;
+    prefix: string;
+    /** Middleware in front of the mount in the parent: `use` before it (global or covering its path), then its own. */
+    middleware: string[];
+}
+
+/** Where a router file ends up once the mounts of its parents are followed up to the app. */
 interface Mount {
     prefix: string;
+    /** Middleware from the app down to this router, in Express order. */
     middleware: string[];
-    /** Global middleware declared with `app.use(mw)` before this mount. */
-    globalMiddleware: string[];
+    /** False when a parent router is mounted nowhere: the prefix is then incomplete. */
+    isComplete: boolean;
 }
 
 /**
@@ -748,10 +758,17 @@ export function findRoutes(inventory: Inventory): Route[] {
     const middlewareOf = (expressFile: ExpressFile, use: {arguments: string[]; names: string[]}): string[] =>
         use.names.filter((_name, index) => !routerOf(expressFile, use.arguments[index]));
 
-    // First pass: where each router file is mounted, with which middleware.
-    const mounts = new Map<string, Mount[]>();
+    // Middleware applied by `use` up to a line, with the path it is limited to (null: everything after it).
+    type Applied = Array<{prefix: string | null; names: string[]}>;
+    const appliedUnder = (applied: Applied, localPath: string): string[] =>
+        applied
+            .filter(({prefix}) => prefix === null || isUnder(localPath, prefix))
+            .flatMap(({names}) => names);
+
+    // First pass: where each router file is mounted, and by which file, with which middleware.
+    const directMounts = new Map<string, DirectMount[]>();
     for (const expressFile of expressFiles) {
-        const globalMiddleware: string[] = [];
+        const applied: Applied = [];
         expressFile.lines.forEach((_text, index) => {
             const use = parseUse(expressFile, index);
             if (!use) {
@@ -759,25 +776,52 @@ export function findRoutes(inventory: Inventory): Route[] {
             }
             const targetFile = routerOf(expressFile, use.arguments.at(-1));
             if (targetFile) {
+                const prefix = use.prefix ?? '/';
                 const mount = {
-                    prefix: use.prefix ?? '/',
-                    middleware: middlewareOf(expressFile, use),
-                    globalMiddleware: [...globalMiddleware]
+                    parent: expressFile.file.path,
+                    prefix,
+                    // `app.use("/api", auth)` then `app.use("/api/users", users)`: auth runs in front of users.
+                    middleware: [...appliedUnder(applied, prefix), ...middlewareOf(expressFile, use)]
                 };
-                mounts.set(targetFile, [...(mounts.get(targetFile) ?? []), mount]);
-            } else if (use.prefix === null) {
-                globalMiddleware.push(...use.names);
+                directMounts.set(targetFile, [...(directMounts.get(targetFile) ?? []), mount]);
             }
+            applied.push({prefix: use.prefix, names: middlewareOf(expressFile, use)});
         });
     }
+    // A router mounted by another router (app → api → users) gets the prefixes and middleware of every level.
+    const appFiles = new Set(
+        expressFiles
+            .filter(({lines}) => lines.some((text) => /\bexpress\s*\(\s*\)/.test(text)))
+            .map(({file}) => file.path)
+    );
+    const resolveMounts = (filePath: string, visiting: Set<string>): Mount[] =>
+        (directMounts.get(filePath) ?? [])
+            .filter(({parent}) => !visiting.has(parent))
+            .flatMap((direct) => {
+                const parentMounts = resolveMounts(direct.parent, new Set([...visiting, filePath]));
+                if (parentMounts.length === 0) {
+                    return [
+                        {
+                            prefix: joinPaths('', direct.prefix),
+                            middleware: direct.middleware,
+                            isComplete: appFiles.has(direct.parent)
+                        }
+                    ];
+                }
+
+                return parentMounts.map((parent) => ({
+                    prefix: joinPaths(parent.prefix, direct.prefix),
+                    middleware: [...parent.middleware, ...direct.middleware],
+                    isComplete: parent.isComplete
+                }));
+            });
 
     // Second pass: the routes of each file, under each of its mounts.
     const routes: Route[] = [];
     for (const expressFile of expressFiles) {
         const {file, lines, objects} = expressFile;
-        const fileMounts = mounts.get(file.path) ?? [];
-        // Middleware applied by `use` in this file, with the path it is limited to (null: every later route).
-        const applied: Array<{prefix: string | null; names: string[]}> = [];
+        const fileMounts = resolveMounts(file.path, new Set());
+        const applied: Applied = [];
         lines.forEach((text, index) => {
             const use = parseUse(expressFile, index);
             if (use) {
@@ -797,9 +841,7 @@ export function findRoutes(inventory: Inventory): Route[] {
                 readCallArguments(lines, index, firstLineRest),
                 true
             );
-            const fromUse = applied
-                .filter(({prefix}) => prefix === null || isUnder(localPath, prefix))
-                .flatMap(({names}) => names);
+            const fromUse = appliedUnder(applied, localPath);
             const base = {
                 method: method.toUpperCase(),
                 file: file.path,
@@ -816,10 +858,11 @@ export function findRoutes(inventory: Inventory): Route[] {
                 });
             }
             for (const mount of fileMounts) {
+                const fullPath = joinPaths(mount.prefix, localPath);
                 routes.push({
                     ...base,
-                    path: joinPaths(mount.prefix, localPath),
-                    middleware: [...mount.globalMiddleware, ...mount.middleware, ...fromUse, ...own]
+                    path: mount.isComplete ? fullPath : `${fullPath} (mount not found)`,
+                    middleware: [...mount.middleware, ...fromUse, ...own]
                 });
             }
         });
