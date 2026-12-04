@@ -194,10 +194,14 @@ test('writes through a variable and information carried by color only are listed
                 '  zone.querySelectorAll(".seat").forEach(function (seat) { seat.className = "seat taken"; });',
                 '}, 2000);'
             ].join('\n'),
+            'mail.html':
+                '<table><tr>\n<td style="color:#bbbbbb;font-size:10px">Unsubscribe</td>\n</tr></table>',
             'style.css': [
                 '.seat.free { background: #4caf50; }',
                 '.seat.taken { background-color: #e53935; }',
-                '.error { height: 4px; background: #e53935; }'
+                '.error { height: 4px; background: #e53935; }',
+                '.legal { font-size: 0.75rem; }',
+                '.note { font-size: 0.875rem; }'
             ].join('\n')
         };
         for (const [filePath, content] of Object.entries(files)) {
@@ -211,9 +215,12 @@ test('writes through a variable and information carried by color only are listed
             isGenerated: false,
             isGitTracked: true
         }));
-        const found = scanAccessibility(directory, repoFiles).facts.map(
-            (fact) => `${fact.file}:${fact.line} ${fact.check}`
-        );
+        const scan = scanAccessibility(directory, repoFiles);
+        const found = scan.facts.map((fact) => `${fact.file}:${fact.line} ${fact.check}`);
+        assert.ok(found.includes('mail.html:2 small text'), 'inline style attribute');
+        const inline = scan.contrasts.find((contrast) => contrast.selector === 'td[style]');
+        assert.equal(inline?.file, 'mail.html');
+        assert.equal(inline?.ratio, 1.92);
         assert.ok(found.includes('seats.ejs:1 dynamic content not announced'), 'write through a variable');
         assert.ok(found.includes('seats.ejs:2 information conveyed by color only'), 'classes in a template');
         assert.ok(found.includes('seats.ejs:4 information conveyed by color only'), 'empty colored bar');
@@ -222,6 +229,8 @@ test('writes through a variable and information carried by color only are listed
             'aria-label gives a text alternative'
         );
         assert.ok(!found.some((fact) => fact.startsWith('seats.ejs:6 ')), 'the element has text');
+        assert.ok(found.includes('style.css:4 small text'), '0.75rem is 12px');
+        assert.ok(!found.some((fact) => fact.startsWith('style.css:5 ')), '0.875rem is readable');
     } finally {
         fs.rmSync(directory, {recursive: true, force: true});
     }

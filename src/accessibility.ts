@@ -566,13 +566,26 @@ function backgroundColor(value: string): Rgb | null {
     return tokens.map(parseColor).find((color): color is Rgb => color !== null) ?? null;
 }
 
+/** Text at or below this size (0.75rem) is reported as hard to read. */
+const SMALL_TEXT_PX = 12;
+
+/** Size in pixels of a font-size or font value, with a 16px base for rem, em and %. */
+function fontSizeInPixels(value: string): number | null {
+    const match = /(?:^|\s)([\d.]+)(px|rem|em|pt|%)(?=$|\s|\/)/.exec(value.replace(/!important/, '').trim());
+    if (!match) {
+        return null;
+    }
+    const units: Record<string, number> = {px: 1, pt: 4 / 3, rem: 16, em: 16, '%': 0.16};
+
+    return parseFloat(match[1]) * units[match[2]];
+}
+
 function isLargeText(declarations: CssRule['declarations']): boolean {
     const size = declarations.get('font-size')?.value ?? '';
-    const match = /^([\d.]+)(px|rem|em|pt)$/.exec(size);
-    if (!match) {
+    const pixels = /^[\d.]+(px|rem|em|pt)$/.test(size) ? fontSizeInPixels(size) : null;
+    if (pixels === null) {
         return false;
     }
-    const pixels = parseFloat(match[1]) * (match[2] === 'px' ? 1 : match[2] === 'pt' ? 4 / 3 : 16);
     const weight = declarations.get('font-weight')?.value ?? '';
     const isBold = weight === 'bold' || weight === 'bolder' || Number(weight) >= 700;
 
@@ -691,6 +704,16 @@ function scanCss(files: Array<{file: string; source: string}>): {
                         });
                     }
                 }
+            }
+            const size = rule.declarations.get('font-size') ?? rule.declarations.get('font');
+            const pixels = size ? fontSizeInPixels(size.value) : null;
+            if (size && pixels !== null && pixels <= SMALL_TEXT_PX) {
+                facts.push({
+                    file,
+                    line: lineAt(text, size.offset),
+                    check: 'small text',
+                    detail: `"${rule.selector}" sets a font size of ${size.value}${/^[\d.]+px/.test(size.value) ? '' : ` (${Math.round(pixels * 10) / 10}px with a 16px base)`}: text this small is hard to read for people with low vision, use at least 0.875rem (14px)`
+                });
             }
             for (const property of ['outline', 'outline-style', 'outline-width']) {
                 const declaration = rule.declarations.get(property);
@@ -936,11 +959,19 @@ export function scanAccessibility(root: string, files: RepoFile[]): Accessibilit
     for (const file of markup) {
         const source = read(file.path)!;
         const blocks = [...source.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)];
-        if (blocks.length > 0) {
+        // Inline style="…" attributes become a rule "tag[style] { … }" written over the tag, at the same offsets.
+        const inline = [...source.matchAll(/<([a-z][\w-]*)\b[^<>]*?\sstyle\s*=\s*(["'])([^"'<>]*)\2/gi)];
+        if (blocks.length > 0 || inline.length > 0) {
             let masked = blankOut(source);
+            const write = (offset: number, value: string) =>
+                (masked = masked.slice(0, offset) + value + masked.slice(offset + value.length));
             for (const block of blocks) {
-                const start = block.index + block[0].indexOf('>') + 1;
-                masked = masked.slice(0, start) + block[1] + masked.slice(start + block[1].length);
+                write(block.index + block[0].indexOf('>') + 1, block[1]);
+            }
+            for (const attribute of inline) {
+                const valueStart = attribute.index + attribute[0].length - attribute[3].length - 1;
+                write(attribute.index, `${attribute[1].toLowerCase()}[style]`);
+                write(valueStart - 1, `{${attribute[3].replace(/[{}]/g, ' ')}}`);
             }
             styles.push({file: file.path, source: masked});
         }
