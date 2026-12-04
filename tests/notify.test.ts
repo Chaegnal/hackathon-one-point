@@ -151,7 +151,9 @@ test('the Slack message respects the Block Kit limits, even with long priorities
         attachments: Array<{color: string; blocks: Array<Record<string, any>>}>;
     };
     const [attachment] = payload.attachments;
-    assert.equal(attachment.color, '#146c43', 'the pass color of the Studio: no finding');
+    assert.equal(attachment.color, '#b42318', 'a failed axis fails the gate, even with no finding');
+    assert.match(JSON.stringify(payload), /quality gate failed/);
+    assert.match(JSON.stringify(payload), /\*Security\* · :x: Failed/);
     assert.ok(attachment.blocks.length <= 50);
     for (const block of attachment.blocks) {
         if (block.type === 'header') {

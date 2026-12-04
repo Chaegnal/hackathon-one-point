@@ -80,11 +80,22 @@ export function buildNotification(input: NotificationInput): Notification {
         }
         axes[axis] = {counts, grade: grade(counts).grade};
     }
-    const gate = qualityGate(
+    const graded = qualityGate(
         Object.fromEntries(AXES.map((axis) => [axis, {...axes[axis], penalty: 0}])) as Parameters<
             typeof qualityGate
         >[0]
     );
+    // A failed axis has no finding, hence grade A: the gate must not pass on a report that is incomplete.
+    const gate: Gate =
+        input.failedAxes.length > 0
+            ? {
+                  passed: false,
+                  reasons: [
+                      `${input.failedAxes.map((axis) => AXIS_LABELS[axis]).join(', ')} failed: the report is incomplete`,
+                      ...graded.reasons
+                  ]
+              }
+            : graded;
 
     return {
         repository: input.repository,
@@ -133,8 +144,19 @@ function countsText(counts: Counts): string {
     return SEVERITIES.map((severity) => `${counts[severity]} ${severity}`).join(' · ');
 }
 
-function gradeText(grade: string, flavor: Flavor): string {
+function gradeText(notification: Notification, axis: Axis, flavor: Flavor): string {
+    if (notification.failedAxes.includes(axis)) {
+        return `${GATE_EMOJI[flavor].failed} Failed`;
+    }
+    const {grade} = notification.axes[axis];
+
     return `${GRADE_EMOJI[grade]?.[flavor] ?? ''} Grade ${grade}`.trim();
+}
+
+function axisCounts(notification: Notification, axis: Axis): string {
+    return notification.failedAxes.includes(axis)
+        ? 'The agent failed: no result for this axis'
+        : countsText(notification.axes[axis].counts);
 }
 
 function truncate(text: string, length: number): string {
@@ -160,14 +182,7 @@ function footer(notification: Notification): string {
 }
 
 function warnings(notification: Notification): string[] {
-    return [
-        ...notification.gate.reasons,
-        ...(notification.failedAxes.length > 0
-            ? [
-                  `${notification.failedAxes.map((axis) => AXIS_LABELS[axis]).join(', ')} failed: the report is incomplete`
-              ]
-            : [])
-    ];
+    return notification.gate.reasons;
 }
 
 /**
@@ -211,8 +226,8 @@ export function discordPayload(notification: Notification, withLogo = false): Re
                     {name: 'Run', value: `\`${notification.runId}\``, inline: true},
                     {name: '\u200b', value: '\u200b', inline: true},
                     ...AXES.map((axis) => ({
-                        name: `${AXIS_LABELS[axis]} · ${gradeText(notification.axes[axis].grade, 'discord')}`,
-                        value: countsText(notification.axes[axis].counts),
+                        name: `${AXIS_LABELS[axis]} · ${gradeText(notification, axis, 'discord')}`,
+                        value: axisCounts(notification, axis),
                         inline: false
                     })),
                     ...(priorities
@@ -283,7 +298,7 @@ export function slackPayload(notification: Notification): Record<string, unknown
                         type: 'section',
                         text: {
                             type: 'mrkdwn',
-                            text: `*${AXIS_LABELS[axis]}* · ${gradeText(notification.axes[axis].grade, 'slack')}\n${countsText(notification.axes[axis].counts)}`
+                            text: `*${AXIS_LABELS[axis]}* · ${gradeText(notification, axis, 'slack')}\n${axisCounts(notification, axis)}`
                         }
                     })),
                     ...(reasons.length > 0
