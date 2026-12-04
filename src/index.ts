@@ -21,6 +21,7 @@ import {
     writeSummary,
     type ReportData
 } from './report.ts';
+import {buildNotification, configuredChannels, sendNotifications} from './notify.ts';
 import {maskSecrets, maskSecretsDeep} from './secrets.ts';
 import {AXES, AXIS_LABELS, type Axis, type Config, type Finding, type Trace} from './types.ts';
 import {checkExtracts, checkNewDependencies, verifyFindings} from './verification.ts';
@@ -45,6 +46,7 @@ Options:
   --no-verification      Do not run the verifier agent
   --no-npm-audit         Do not run npm audit nor query the npm registry, deps.dev and OSV (useful offline)
   --no-semgrep           Do not run semgrep, which downloads its rules (useful offline)
+  --no-notify            Do not post the summary to Discord / Slack (DISCORD_WEBHOOK_URL, SLACK_WEBHOOK_URL)
   --axes <list>          Only run these axes, comma-separated (default: ${AXES.join(',')}); for evaluation runs
   --baseline <path>      Past report directory (or its findings.json) to iterate on: only the files changed since
                          are audited and verified again, the other findings are carried over (saves tokens)
@@ -79,6 +81,7 @@ async function main(): Promise<void> {
             'no-verification': {type: 'boolean', default: false},
             'no-npm-audit': {type: 'boolean', default: false},
             'no-semgrep': {type: 'boolean', default: false},
+            'no-notify': {type: 'boolean', default: false},
             axes: {type: 'string', default: AXES.join(',')},
             baseline: {type: 'string'},
             help: {type: 'boolean', default: false}
@@ -112,6 +115,13 @@ async function main(): Promise<void> {
         isSemgrepEnabled: !values['no-semgrep'],
         maxIterations: MAX_AGENT_ITERATIONS
     };
+    // Read first: the webhook URLs are registered as secrets before anything is written.
+    const notifications = values['no-notify']
+        ? {channels: [], warnings: []}
+        : configuredChannels(process.env);
+    for (const warning of notifications.warnings) {
+        console.warn(`⚠ ${warning}`);
+    }
     const startedAt = new Date();
     const client = new Anthropic();
     // Fails before the inventory when nobody is logged in or when the model name is wrong.
@@ -244,6 +254,23 @@ async function main(): Promise<void> {
     });
     console.log(`✔ Report written: ${path.relative(process.cwd(), path.join(outputDirectory, 'REPORT.md'))}`);
     const failedAxes = axisTraces.filter((trace) => trace.stopReason === 'error');
+    if (notifications.channels.length > 0) {
+        const notification = buildNotification({
+            repository: inventory.name,
+            commit: inventory.commit,
+            model: config.model,
+            durationMs: reportData.durationMs,
+            retained,
+            rejected,
+            summary,
+            failedAxes: failedAxes.map((trace) => trace.agent.replace(/^axis-/, '') as Axis),
+            reportPath: path.join(outputDirectory, 'REPORT.html'),
+            studioUrl: process.env.STUDIO_URL
+        });
+        for (const {ok, message} of await sendNotifications(notification, notifications.channels)) {
+            console.log(`${ok ? '✔' : '⚠'} ${message}`);
+        }
+    }
     if (failedAxes.length > 0) {
         console.error(
             `✖ ${failedAxes.map((trace) => trace.agent).join(', ')} failed: the report is incomplete, run the audit again.`

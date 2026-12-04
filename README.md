@@ -407,11 +407,12 @@ A report is a list of problems that were found and checked, not the proof that t
 
 ## What leaves the machine
 
-| Destination                                      | What is sent                                                          | Turn it off            |
-| ------------------------------------------------ | --------------------------------------------------------------------- | ---------------------- |
-| The Claude API                                   | The inventory and the code the agents and the verifier read           | No: the audit needs it |
-| registry.npmjs.org, api.deps.dev and api.osv.dev | The names and versions of the public packages                         | `--no-npm-audit`       |
-| semgrep                                          | Nothing about the code (`--metrics=off`); it only downloads its rules | `--no-semgrep`         |
+| Destination                                      | What is sent                                                                                                  | Turn it off                         |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| The Claude API                                   | The inventory and the code the agents and the verifier read                                                   | No: the audit needs it              |
+| registry.npmjs.org, api.deps.dev and api.osv.dev | The names and versions of the public packages                                                                 | `--no-npm-audit`                    |
+| semgrep                                          | Nothing about the code (`--metrics=off`); it only downloads its rules                                         | `--no-semgrep`                      |
+| Discord, Slack (only when a webhook is set)      | The grades, counts, quality gate, priorities (secrets masked), project, run and report path; never an extract | Unset the webhook, or `--no-notify` |
 
 The Audit Studio adds nothing to this list: it has no dependency and only listens on `127.0.0.1`.
 
@@ -445,6 +446,40 @@ prices of December 2026:
 
 The inventory and the checklist are the same at every request of an agent, so they are read from the prompt
 cache: most input tokens are billed at the cache price.
+
+## Notifications (Discord, Slack)
+
+At the end of an audit, a summary can be posted to a Discord and/or a Slack channel. The summary holds:
+
+- the quality gate, with the reasons when it fails;
+- the A–E grade and the counts of each axis;
+- the priorities of the summary;
+- the path of the report.
+
+A channel is enabled by its incoming webhook URL, in the environment or in `.env`:
+
+```bash
+DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/…   # channel settings > Integrations > Webhooks
+SLACK_WEBHOOK_URL=https://hooks.slack.com/services/…      # a Slack app with Incoming Webhooks
+```
+
+The message links to the page of the run in the Audit Studio: `STUDIO_URL` sets its address (default
+`http://127.0.0.1:4173`, the address of `npm run studio`).
+
+`npm run notify -- reports/<repository>/<run>` posts the notification of a run that is already written, without
+calling the model; with `--dry-run` (or `--dry-run slack`), it prints the messages instead of sending them,
+which needs no webhook. `--no-notify` turns notifications off for one audit.
+
+Safety:
+
+- The code sends the summary; the model is given no tool to send anything, since it reads untrusted repositories.
+- Extracts and descriptions of findings are never sent: security findings can quote a secret.
+- The priorities, written by the model, are masked like the report, and they cannot ping a channel: Discord gets
+  `allowed_mentions` with no mention allowed, and Slack text escapes `<`, `>` and `&`.
+- An axis whose agent failed fails the quality gate of the notification: the report is incomplete.
+- Webhook URLs are secrets: they are masked in everything written to disk, and only Discord and Slack webhook hosts
+  are accepted.
+- A failed notification is a warning: it never fails the audit.
 
 ## Development
 
