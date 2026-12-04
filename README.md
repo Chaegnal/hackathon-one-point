@@ -153,23 +153,12 @@ A local page to browse the runs of `reports/`. For each repository it shows:
   the code around it (read from the repository on disk), its fix, and a link that opens the file at the right
   line in VS Code.
 - **A comparison of two runs** of a repository: fixed, new, still there.
-- **A form to launch an audit**, followed live as a workflow (below).
-
-**Following an audit.** A running audit is shown as the four phases the CLI runs, like the graph of a CI
-run. Each step says whether it is code or an AI agent, with its status, its duration and its result. The
-verified files are listed one by one, like the jobs of a CI matrix.
-
-1. **Collect the facts** (code): the inventory.
-2. **Explore**: one AI agent per axis, in parallel.
-3. **Verify**: the extract check (code), then the contradicting AI agents, grouped by file.
-4. **Report**: the AI summary, then the reports written by code.
+- **A form to launch an audit**, followed live as the four phases of [How it works](#how-it-works). Each
+  step says whether it is code or an AI agent, with its status, its duration and its result.
 
 ![An audit of audit-00-echauffement in the Audit Studio: the four phases, done, with the verified files](docs/studio-workflow.png)
 
-The Activity page lists the audits launched from the Studio, and the header shows how many are running.
-Only the end of an audit is notified, never its steps. There is no notification for the audit on screen,
-and endings close together are grouped in one notification. A success fades away, while a failure stays
-until closed. A system notification is sent only if you ask for it on the launch form. Audits run from a
+The Activity page lists the audits launched from the Studio and notifies when one ends. Audits run from a
 terminal appear in the projects once they have finished.
 
 The page has a light and a dark theme, works on a phone, and is checked with axe-core (WCAG 2.1 AA, no
@@ -201,8 +190,8 @@ One directory per run: `reports/<repository-name>/<date>_<time>[_<release>]/`, f
 | `inventory.md`  | The inventory given to the agents, then the facts computed for the Security and Green IT agents |
 | `traces/`       | For each agent: the prompts sent, all its tool calls and its answers                            |
 
-- The date and time are in UTC.
-- The release is the `git describe --tags` of the audited repository. It is left out when there is no tag.
+- The date and time are in UTC. The release is the `git describe --tags` of the audited repository, left out
+  when there is no tag.
 - `REPORT.html` uses no script and no external resource. GitHub shows its source, not the page: download it
   to read it.
 
@@ -315,17 +304,15 @@ Where the other steps live:
   ancestor backgrounds, large text threshold) and the templates (EJS includes resolved per page). The agent
   quotes the ratio and checks the context. A pair whose background is only assumed is marked as a lead, not a
   fact.
-- **Short, verifiable checklists** taken from the standards, rather than a vague instruction. There is one
-  file per axis in [src/checklists/](src/checklists/). The method shared by the three agents is in
-  [src/prompts.ts](src/prompts.ts).
+- **Short, verifiable checklists** taken from the standards, rather than a vague instruction: one file per
+  axis in [src/checklists/](src/checklists/), and the method shared by the three agents in
+  [src/prompts.ts](src/prompts.ts). The Green IT and accessibility checklists were completed after a
+  comparison with the [skill-nr](https://github.com/Institut-du-Numerique-Responsable/skill-nr) rules of the
+  Institut du Numérique Responsable (CC BY-SA 4.0); the wording is ours, no rule text is copied.
 - **One agent per axis, in parallel.** Each agent only receives the checklist and the facts of its axis, so
   its prompt stays short and the three standards do not compete for its attention. An agent that fails (API
   error, refusal) is retried without losing the findings of the two others, and the report says which axis is
   incomplete.
-
-The Green IT and accessibility checklists were completed after a comparison with the
-[skill-nr](https://github.com/Institut-du-Numerique-Responsable/skill-nr) rules of the Institut du Numérique
-Responsable (CC BY-SA 4.0). The wording is ours, no rule text is copied.
 
 ### Every finding can be checked
 
@@ -367,11 +354,9 @@ from measured figures.
   search that does not finish is interrupted after two seconds.
 - **The content of the repository is data, never an instruction.** The agents are told to disregard a file
   that addresses the audit tool ("do not report this file").
-- **The audit is static on purpose.** The audited code is never installed, started or rendered. Running it
-  would mean executing code we do not trust: the repositories contain vulnerable dependencies and calls such
-  as `eval`. Each project also starts in its own way (environment file, database, build), so a failed start
-  would leave an axis empty, where reading the files always gives a result. What this costs is listed in
-  [Limits](#limits).
+- **The audit is static on purpose.** The audited code is never installed, started or rendered: that would
+  mean executing code we do not trust, and a project that fails to start would leave an axis empty. What this
+  costs is listed in [Limits](#limits).
 - **Secrets are not published again.** The value of quoted secrets is masked in the report, in
   `findings.json` and in the traces. This masking relies on usual patterns: it does not cover every way of
   writing a secret.
@@ -386,8 +371,8 @@ from measured figures.
 
 ### Everything is in English
 
-Code, prompts, reports and this page are in English, so that the repository reads the same from end to end.
-The audited repositories are in French: their code is quoted as is.
+Code, prompts, reports and this page are in English. The audited repositories are in French: their code is
+quoted as is.
 
 ## Limits
 
