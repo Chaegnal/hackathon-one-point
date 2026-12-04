@@ -241,12 +241,24 @@ function pageReferences(lines: string[]): PageReference[] {
     return references;
 }
 
-/** Files referenced by url() in a style sheet (background images, fonts). */
+/**
+ * Files referenced by url() in a style sheet (background images, fonts). Of the formats listed by one
+ * @font-face `src:` (woff2, woff, ttf), the browser downloads one: only the first is counted.
+ */
 function styleSheetFiles(inventory: Inventory, sheet: RepoFile): RepoFile[] {
-    const text = (readLines(inventory, sheet.path) ?? []).join('\n');
-    return [...text.matchAll(CSS_URL)].flatMap((match) =>
-        resolveLocalFiles(inventory, match[1] ?? '', sheet.path)
-    );
+    const urls: string[] = [];
+    const text = (readLines(inventory, sheet.path) ?? [])
+        .join('\n')
+        .replace(/\bsrc\s*:([^;}]*)/g, (_declaration, value: string) => {
+            const first = [...value.matchAll(CSS_URL)][0]?.[1];
+            if (first) {
+                urls.push(first);
+            }
+            return '';
+        });
+    urls.push(...[...text.matchAll(CSS_URL)].map((match) => match[1] ?? ''));
+
+    return urls.flatMap((url) => resolveLocalFiles(inventory, url, sheet.path));
 }
 
 /** Templates included by a page (EJS, Handlebars, Nunjucks/Twig, PHP). */
@@ -463,80 +475,79 @@ export function findOversizedImages(inventory: Inventory): OversizedImage[] {
     const sources = textFiles(inventory, new RegExp(`${MARKUP_PAGE.source}|\\.(jsx|tsx|vue|svelte)$`));
     for (const source of sources) {
         const lines = readLines(inventory, source.path) ?? [];
-        lines.forEach((line, index) => {
-            for (const match of line.matchAll(/<img\b(?:<%[\s\S]*?%>|[^>])*>/gi)) {
-                const tag = match[0];
-                const url = /\bsrc\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1];
-                if (!url) {
+        // The whole text, so that an <img> written on several lines is checked too.
+        const text = lines.join('\n');
+        const lineAt = lineCounter(text);
+        for (const match of text.matchAll(/<img\b(?:<%[\s\S]*?%>|[^>])*>/gi)) {
+            const tag = match[0];
+            const url = /\bsrc\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1];
+            if (!url) {
+                continue;
+            }
+            const files = resolveLocalFiles(inventory, url, source.path).filter(
+                (file) => IMAGE_FILE.test(file.path) && !/\.svg$/i.test(file.path)
+            );
+            const measured = files
+                .map((file) => ({file, size: imageSize(inventory, file)}))
+                .filter((entry) => entry.size)
+                .sort((a, b) => b.file.bytes - a.file.bytes)[0];
+            if (!measured?.size) {
+                continue;
+            }
+            // Templated class names (`{{#if a}}active{{/if}}`) are not class names: keep plain ones only.
+            const classes = (/\bclass(?:Name)?\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1] ?? '')
+                .split(/\s+/)
+                .filter((name) => /^[\w-]+$/.test(name));
+            // A percentage or a templated value is not a pixel size.
+            const attribute = (name: string) =>
+                Number(
+                    new RegExp(`\\b${name}\\s*=\\s*(["']?)(\\d+)(?:px)?\\1(?=[\\s/>])`, 'i').exec(tag)?.[2]
+                ) || undefined;
+            let width = attribute('width');
+            let height = attribute('height');
+            let ruleText = width || height ? 'width/height attributes' : '';
+            for (const rule of rules) {
+                const targets = targetClasses(rule.selector);
+                if (!classes.some((name) => targets.has(name))) {
                     continue;
                 }
-                const files = resolveLocalFiles(inventory, url, source.path).filter(
-                    (file) => IMAGE_FILE.test(file.path) && !/\.svg$/i.test(file.path)
-                );
-                const measured = files
-                    .map((file) => ({file, size: imageSize(inventory, file)}))
-                    .filter((entry) => entry.size)
-                    .sort((a, b) => b.file.bytes - a.file.bytes)[0];
-                if (!measured?.size) {
-                    continue;
-                }
-                // Templated class names (`{{#if a}}active{{/if}}`) are not class names: keep plain ones only.
-                const classes = (/\bclass(?:Name)?\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1] ?? '')
-                    .split(/\s+/)
-                    .filter((name) => /^[\w-]+$/.test(name));
-                // A percentage or a templated value is not a pixel size.
-                const attribute = (name: string) =>
-                    Number(
-                        new RegExp(`\\b${name}\\s*=\\s*(["']?)(\\d+)(?:px)?\\1(?=[\\s/>])`, 'i').exec(
-                            tag
-                        )?.[2]
-                    ) || undefined;
-                let width = attribute('width');
-                let height = attribute('height');
-                let ruleText = width || height ? 'width/height attributes' : '';
-                for (const rule of rules) {
-                    const targets = targetClasses(rule.selector);
-                    if (!classes.some((name) => targets.has(name))) {
-                        continue;
-                    }
-                    const ruleWidth = pixels(rule.body, 'width');
-                    const ruleHeight = pixels(rule.body, 'height');
-                    if (ruleWidth || ruleHeight) {
-                        width = ruleWidth ?? width;
-                        height = ruleHeight ?? height;
-                        ruleText = `${rule.selector} in ${rule.file}:${rule.line}`;
-                    }
-                }
-                const ratio = Math.max(
-                    width ? measured.size.width / width : 0,
-                    height ? measured.size.height / height : 0
-                );
-                // One entry per image: the same logo in every page is one problem.
-                const key = measured.file.path;
-                const previous = results.find((result) => result.key === key);
-                if (ratio >= OVERSIZE_RATIO && previous) {
-                    previous.otherPages++;
-                } else if (ratio >= OVERSIZE_RATIO) {
-                    results.push({
-                        file: source.path,
-                        line: index + 1,
-                        image:
-                            files.length > 1
-                                ? `${measured.file.path} (and ${files.length - 1} other files of its folder)`
-                                : measured.file.path,
-                        bytes: measured.file.bytes,
-                        intrinsic: measured.size,
-                        displayed: [width ? `${width}px wide` : '', height ? `${height}px high` : '']
-                            .filter(Boolean)
-                            .join(', '),
-                        ratio: Math.round(ratio * 10) / 10,
-                        rule: ruleText,
-                        key,
-                        otherPages: 0
-                    });
+                const ruleWidth = pixels(rule.body, 'width');
+                const ruleHeight = pixels(rule.body, 'height');
+                if (ruleWidth || ruleHeight) {
+                    width = ruleWidth ?? width;
+                    height = ruleHeight ?? height;
+                    ruleText = `${rule.selector} in ${rule.file}:${rule.line}`;
                 }
             }
-        });
+            const ratio = Math.max(
+                width ? measured.size.width / width : 0,
+                height ? measured.size.height / height : 0
+            );
+            // One entry per image: the same logo in every page is one problem.
+            const key = measured.file.path;
+            const previous = results.find((result) => result.key === key);
+            if (ratio >= OVERSIZE_RATIO && previous) {
+                previous.otherPages++;
+            } else if (ratio >= OVERSIZE_RATIO) {
+                results.push({
+                    file: source.path,
+                    line: lineAt(match.index ?? 0),
+                    image:
+                        files.length > 1
+                            ? `${measured.file.path} (and ${files.length - 1} other files of its folder)`
+                            : measured.file.path,
+                    bytes: measured.file.bytes,
+                    intrinsic: measured.size,
+                    displayed: [width ? `${width}px wide` : '', height ? `${height}px high` : '']
+                        .filter(Boolean)
+                        .join(', '),
+                    ratio: Math.round(ratio * 10) / 10,
+                    rule: ruleText,
+                    key,
+                    otherPages: 0
+                });
+            }
+        }
     }
 
     return results.sort((a, b) => b.bytes - a.bytes);
@@ -873,13 +884,22 @@ export function findDeliveryFacts(inventory: Inventory): string[] {
     return notes;
 }
 
+/** A templated or badly encoded URL (`family=<%= font %>`, `%ZZ`) is kept as written instead of throwing. */
+function safeDecode(text: string): string {
+    try {
+        return decodeURIComponent(text);
+    } catch {
+        return text;
+    }
+}
+
 /** Families and weights of Google Fonts URLs, and annotations of third-party URLs. */
 export function describeThirdPartyUrl(url: string): string {
     const notes: string[] = [];
     if (/fonts\.googleapis\.com/.test(url)) {
         // css2: family=Roboto:ital,wght@0,400;0,700 (one family per parameter); v1: family=Roboto:400,700|Open+Sans.
         const specs = [...url.matchAll(/family=([^&]+)/g)].flatMap((match) =>
-            decodeURIComponent(match[1] ?? '').split('|')
+            safeDecode(match[1] ?? '').split('|')
         );
         const families = specs.map((spec) => {
             const [rawName = '', axis = ''] = spec.split(':');
@@ -945,7 +965,7 @@ export function findMediaInCode(inventory: Inventory): {file: string; bytes: num
 export function formatPageFacts(inventory: Inventory): string[] {
     const lines: string[] = [
         '',
-        '### Weight of each page (local files loaded by one visit, includes followed)'
+        '### Weight of each page (at most: local files loaded by one visit, includes followed, every background of the style sheets it loads counted)'
     ];
     const pages = measurePages(inventory);
     if (pages.length === 0) {

@@ -173,9 +173,9 @@ test('review cases: templated classes, percentages, selectors, multi-line tags, 
     const reviewRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'green-pages-review-')));
     const files: Record<string, string> = {
         'pages/baseball.html':
-            '<link rel="stylesheet" href="/css/site.css">\n<img\n  src="/img/photo.png"\n  class="pic {{#if (eq a b)}}active{{/if}}" width="100%">\n<img src="/img/card.png" class="card">',
+            '<link rel="stylesheet" href="/css/site.css">\n<img src="/img/photo.png" class="pic {{#if (eq a b)}}active{{/if}}" width="100%">\n<img\n  src="/img/card.png"\n  class="card">\n<img\n  src="/img/avatar.png"\n  class="avatar">',
         'css/site.css':
-            '.hero { background: url("../img/bg.png"); }\n.card h2 { height: 24px; }\n.pic { width: 100%; }',
+            '.hero { background: url("../img/bg.png"); }\n.card h2 { height: 24px; }\n.pic { width: 100%; }\n.avatar { width: 48px; }\n@font-face { font-family: F; src: url("../fonts/f.woff2") format("woff2"), url("../fonts/f.ttf") format("truetype"); }',
         Dockerfile:
             'FROM --platform=linux/amd64 node:20-alpine AS base\nFROM base AS deps\nRUN npm ci --omit=dev\nFROM base AS runner\nCMD ["node", "server.js"]',
         '.dockerignore': 'node_modules\n',
@@ -191,14 +191,26 @@ test('review cases: templated classes, percentages, selectors, multi-line tags, 
         fs.writeFileSync(path.join(reviewRoot, 'img/photo.png'), png(1600, 900, 300 * 1024));
         fs.writeFileSync(path.join(reviewRoot, 'img/card.png'), png(400, 300, 60 * 1024));
         fs.writeFileSync(path.join(reviewRoot, 'img/bg.png'), png(1920, 1080, 3 * 1024 * 1024));
+        fs.writeFileSync(path.join(reviewRoot, 'img/avatar.png'), png(700, 700, 200 * 1024));
+        fs.mkdirSync(path.join(reviewRoot, 'fonts'), {recursive: true});
+        fs.writeFileSync(path.join(reviewRoot, 'fonts/f.woff2'), Buffer.alloc(40 * 1024));
+        fs.writeFileSync(path.join(reviewRoot, 'fonts/f.ttf'), Buffer.alloc(400 * 1024));
         const review = buildInventory(reviewRoot, {isNpmAuditEnabled: false});
 
-        // A templated class and width="100%" neither crash nor count as pixels; `.card h2` does not size the img.
-        assert.deepEqual(findOversizedImages(review), []);
+        // A templated class and width="100%" neither crash nor count as pixels; `.card h2` does not size the img;
+        // the avatar written on several lines is found.
+        const oversized = findOversizedImages(review);
+        assert.deepEqual(
+            oversized.map((item) => [item.image, item.line]),
+            [['img/avatar.png', 6]]
+        );
         // baseball.html is a page (not a "base" template); the multi-line <img> and the CSS background count.
         const page = measurePages(review).find((weight) => weight.page === 'pages/baseball.html');
         assert.ok(page);
         assert.ok(page.localBytes > 3.3 * 1024 * 1024, `measured ${page.localBytes}`);
+        // One format of the @font-face is counted (woff2), not the ttf as well.
+        assert.ok(page.heaviest.every((asset) => asset.path !== 'fonts/f.ttf'));
+        assert.ok(page.localBytes < 3.7 * 1024 * 1024, `measured ${page.localBytes}`);
         // Stage references and --platform are not unpinned images; no-cache on HTML is not a disabled cache.
         const delivery = findDeliveryFacts(review).join('\n');
         assert.doesNotMatch(delivery, /unpinned/);
@@ -226,6 +238,9 @@ test('a hidden element toggled through a variable is not reported', () => {
 });
 
 test('Google Fonts: italic and weight tuples, and the v1 syntax with several families', () => {
+    // A templated or badly encoded URL must not throw.
+    assert.doesNotThrow(() => describeThirdPartyUrl('https://fonts.googleapis.com/css?family=<%= font %>'));
+    assert.doesNotThrow(() => describeThirdPartyUrl('https://fonts.googleapis.com/css?family=Foo%ZZ'));
     assert.match(
         describeThirdPartyUrl('https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,400;0,700;1,400'),
         /Roboto: 3 styles/
