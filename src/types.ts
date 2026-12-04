@@ -1,6 +1,7 @@
 import type {BetaRunnableTool} from '@anthropic-ai/sdk/lib/tools/BetaRunnableTool';
 import {z} from 'zod';
 import type {AccessibilityScan} from './accessibility.ts';
+import type {DependencyHealth} from './dependencies.ts';
 
 export const AXES = ['accessibility', 'security', 'green-it'] as const;
 export type Axis = (typeof AXES)[number];
@@ -194,6 +195,8 @@ export interface Inventory {
     manifests: PackageManifest[];
     gitleaks: ToolResult<SecretLeak>;
     npmAudit: ToolResult<Vulnerability>;
+    /** Deprecated, abandoned and out-of-package.json libraries; filled after the inventory (network lookups). */
+    dependencyHealth: ToolResult<DependencyHealth>;
     accessibility: AccessibilityScan;
 }
 

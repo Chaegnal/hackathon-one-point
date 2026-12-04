@@ -126,7 +126,7 @@ variable already set in the environment wins over the file.
 | `--model <id>`         | Claude model (default: `claude-haiku-5-5`, or `AUDIT_MODEL` variable)                       |
 | `--effort <level>`     | `low`, `medium`, `high` (default), `xhigh` or `max`                                         |
 | `--no-verification`    | Do not run the verifier agent                                                               |
-| `--no-npm-audit`       | Do not run `npm audit` (useful offline)                                                     |
+| `--no-npm-audit`       | Do not run `npm audit` nor query the npm registry, deps.dev and OSV (useful offline)        |
 | `--axes <list>`        | Only run these axes, comma-separated (default: all three); for evaluation runs, see `eval/` |
 
 The default model, `claude-haiku-5-5`, is the cheapest one and is meant for testing. On
@@ -170,4 +170,9 @@ npm run format        # Prettier
 
 The audit is static: the code is neither run nor rendered in a browser. Contrasts are computed from the
 colors declared in the CSS, and weights are those of the repository files, not those of a loaded page.
-`npm audit` queries the npm registry and therefore needs the network.
+`npm audit` and the dependency health need the network: they send the names and versions of the public
+packages to registry.npmjs.org, api.deps.dev and api.osv.dev. Local, git and privately scoped dependencies,
+the packages of the repository itself (monorepo), and every package.json dependency of a repository that
+installs from a private registry (.npmrc, .yarnrc or .yarnrc.yml) are never sent. In such a repository, copied
+library files are only looked up when their license banner names a known public library (jQuery, Bootstrap…),
+and libraries loaded from a public CDN are still checked.
