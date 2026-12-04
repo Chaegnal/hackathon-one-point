@@ -43,6 +43,11 @@ test('.gitignore lines: names, globs, directories and re-inclusion', () => {
     assert.equal(isGitIgnored('data/app.db', ['data/']), true);
     assert.equal(isGitIgnored('.env', ['.env*', '!.env']), false);
     assert.equal(isGitIgnored('src/a.js', ['# .env', '']), false);
+    assert.equal(isGitIgnored('.env', ['**/.env']), true);
+    assert.equal(isGitIgnored('api/x/.env', ['**/.env']), true);
+    assert.equal(isGitIgnored('api/x/.env', ['api/**/.env']), true);
+    assert.equal(isGitIgnored('api/.env', ['/.env']), false);
+    assert.equal(isGitIgnored('.env', ['/.env']), true);
 });
 
 test('secrets: .env not ignored, fallbacks and literals on credential names, values masked', () => {
@@ -118,7 +123,13 @@ test('JWT: literal and fallback secrets, ignored expiration, decode as authentic
             assert.match(byLine('src/middleware/authentification.js', 3).join(), /fills the logged-in user/);
             assert.match(byLine('src/routes/auth.js', 2).join(), /literal fallback/);
             assert.match(byLine('src/routes/auth.js', 3).join(), /literal secret/);
-            assert.match(byLine('src/routes/auth.js', 3).join(), /ignoreExpiration/);
+            assert.match(byLine('src/routes/auth.js', 5).join(), /ignoreExpiration/);
+            assert.deepEqual(
+                jwt
+                    .filter((fact) => /ignoreExpiration: true, an expired/.test(fact.text))
+                    .map((fact) => fact.line),
+                [5]
+            );
             assert.equal(byLine('src/routes/auth.js', 7).length, 0);
         }
     );
@@ -256,4 +267,151 @@ test('the formatted section lists the credentials written in the files', () => {
         assert.match(section, /### Credentials written in the files/);
         assert.doesNotMatch(section, /Mairie2024!x/);
     });
+});
+
+test('secrets: every reported value is masked, whatever its name, its quoting or the length of the line', () => {
+    withRepo(
+        {
+            '.env': 'SMTP_PASS=Mairie2024!x\nDB_PASSWORD=mon mot 2024!\n',
+            'src/key.js': 'const signer = "vB9kQ2mX7pL4nR8sT1uWz3Yc";',
+            'src/mail.js': 'const t = { auth: { user: "a", pass: "Courrier2024!x" } };',
+            'src/long.js':
+                'const options = { host: "smtp.mairie.example", port: 587, secure: false, requireTLS: true, name: "mairie-reservation", apiKey: "Zx81kQ2mX7pL4nR8sT1uWz3YcAbCdEf99887766" };'
+        },
+        (root) => {
+            const facts = findSecretLeads(inventoryOf(root));
+            assert.deepEqual(at(facts), [
+                'hardcoded-secret@.env:1',
+                'hardcoded-secret@.env:2',
+                'hardcoded-secret@src/key.js:1',
+                'hardcoded-secret@src/long.js:1',
+                'hardcoded-secret@src/mail.js:1'
+            ]);
+            assert.doesNotMatch(
+                facts.map((fact) => fact.text).join('\n'),
+                /Mairie2024|mon mot|vB9kQ|Courrier2024|Zx81k/
+            );
+        }
+    );
+});
+
+test('secrets: one lead per line, and labels, selectors or sentences are not credentials', () => {
+    withRepo(
+        {
+            'locales/en.json':
+                '{\n  "password_hint": "At least 8 characters",\n  "token_expired": "Your session has expired, log in again."\n}',
+            'src/form.js':
+                'const labels = { passwordLabel: "Motdepasse-8", passwordSelector: "#password-input", passwordHelp: "8 characters at least" };',
+            'src/a.js': 'const apiToken = "vB9kQ2mX7pL4nR8sT1uWz3Yc";',
+            'docker-compose.yml': [
+                'services:',
+                '  db:',
+                '    environment:',
+                '      POSTGRES_PASSWORD: s3cr3t-Pass99',
+                '      - MYSQL_PASSWORD=Autre-Pass42',
+                '      POSTGRES_USER: reservations1',
+                '      PASSWORD_FILE: /run/secrets/db',
+                '      API_TOKEN: ${API_TOKEN}'
+            ].join('\n')
+        },
+        (root) => {
+            const facts = findSecretLeads(inventoryOf(root));
+            assert.deepEqual(at(facts), [
+                'hardcoded-secret@docker-compose.yml:4',
+                'hardcoded-secret@docker-compose.yml:5',
+                'hardcoded-secret@src/a.js:1'
+            ]);
+            assert.doesNotMatch(
+                facts.map((fact) => fact.text).join('\n'),
+                /s3cr3t-Pass99|Autre-Pass42|vB9kQ/
+            );
+        }
+    );
+});
+
+test('JWT: a decode in an authentication file is a bypass only when it fills the request', () => {
+    withRepo(
+        {
+            'src/auth/expiry.js': [
+                'const claims = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });',
+                'const exp = jwt.decode(token).exp;'
+            ].join('\n')
+        },
+        (root) => {
+            const decode = findRiskyPatterns(inventoryOf(root)).find((fact) => fact.line === 2);
+            assert.doesNotMatch(decode?.text ?? '', /fills the logged-in user|authentication bypass/);
+            assert.match(decode?.text ?? '', /in an authentication file: check its result/);
+        }
+    );
+});
+
+test('mass assignment: res.status(…) is not a privileged field', () => {
+    withRepo(
+        {
+            'src/notes.js': [
+                'router.post("/", function (req, res) {',
+                '  const note = Note.create({ ...req.body });',
+                '  res.status(201).json(note);',
+                '});'
+            ].join('\n')
+        },
+        (root) => {
+            const [fact] = findRiskyPatterns(inventoryOf(root)).filter(
+                (candidate) => candidate.kind === 'mass-assignment'
+            );
+            assert.doesNotMatch(fact?.text ?? '', /privilege escalation/);
+        }
+    );
+});
+
+test('IDOR: logging the user, inserting with it or checking it is defined is not an ownership check', () => {
+    withRepo(
+        {
+            'server.js': [
+                'const express = require("express");',
+                'const app = express();',
+                'app.use("/api/reservations", require("./routes/reservations"));'
+            ].join('\n'),
+            'routes/reservations.js': [
+                'const express = require("express");',
+                'const router = express.Router();',
+                'router.use(authentifier);',
+                'router.put("/:id", function (req, res) {',
+                '  db.run("INSERT INTO journal (utilisateur_id) VALUES (?)", [req.utilisateur.id]);',
+                '  db.run("UPDATE reservations SET motif = ? WHERE id = ?", [req.body.motif, req.params.id]);',
+                '});',
+                'router.delete("/:id", function (req, res) {',
+                '  console.log("user and reservation", req.utilisateur.id);',
+                '  db.run("DELETE FROM reservations WHERE id = ?", [req.params.id]);',
+                '});',
+                'router.patch("/:id", function (req, res) {',
+                '  if (req.utilisateur.id === undefined) return res.sendStatus(401);',
+                '  db.run("UPDATE reservations SET motif = ? WHERE id = ?", [req.body.motif, req.params.id]);',
+                '});',
+                'router.post("/:id/annuler", function (req, res) {',
+                '  db.run("UPDATE reservations SET statut = ? WHERE id = ? AND utilisateur_id = ?",',
+                '    [req.body.statut, req.params.id, req.utilisateur.id]);',
+                '});',
+                'router.post("/:id/valider", function (req, res) {',
+                '  if (req.utilisateur.id == req.body.proprietaire) { next(); }',
+                '});',
+                'module.exports = router;'
+            ].join('\n'),
+            'middleware/authentification.js':
+                'module.exports = function (req, res, next) { req.utilisateur = jwt.verify(req.headers.authorization, process.env.JWT_SECRET); next(); };'
+        },
+        (root) => {
+            const routes = findRoutes(inventoryOf(root));
+            const risk = (method: string, routePath: string) =>
+                describeRouteRisks(
+                    routes.find((route) => route.method === method && route.path === routePath)!
+                );
+            const idor = /no ownership or role comparison was found: possible IDOR/;
+            assert.match(risk('PUT', '/api/reservations/:id').join(), idor);
+            assert.match(risk('DELETE', '/api/reservations/:id').join(), idor);
+            assert.match(risk('PATCH', '/api/reservations/:id').join(), idor);
+            assert.deepEqual(risk('POST', '/api/reservations/:id/annuler'), []);
+            assert.deepEqual(risk('POST', '/api/reservations/:id/valider'), []);
+        }
+    );
 });
