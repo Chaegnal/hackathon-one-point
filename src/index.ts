@@ -17,7 +17,11 @@ import {checkExtracts, verifyFindings} from './verification.ts';
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max'];
-const DEFAULT_MODEL = 'claude-opus-5-5';
+/**
+ * Cheapest Claude model: good enough to test and iterate. Pass `--model claude-opus-5-5` for the reports that
+ * are delivered, its severities are better calibrated.
+ */
+const DEFAULT_MODEL = 'claude-haiku-5-5';
 const DEFAULT_EFFORT = 'high';
 /** Maximum number of model requests for one agent. */
 const MAX_AGENT_ITERATIONS = 80;
