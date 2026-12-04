@@ -9,9 +9,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {after, test} from 'node:test';
-import {createHistoryTools, historyLeakFindings} from '../src/history.ts';
+import {createHistoryTools, historyLeakFindings, shellQuote} from '../src/history.ts';
 import {renderHtmlReport} from '../src/html.ts';
-import {buildInventory, formatInventory, selectHistoryLeaks} from '../src/inventory.ts';
+import {
+    buildInventory,
+    createCommittedSecretTest,
+    formatInventory,
+    selectHistoryLeaks
+} from '../src/inventory.ts';
 import {numberFindings, renderReport, type ReportData} from '../src/report.ts';
 import {maskSecrets} from '../src/secrets.ts';
 import {grade, qualityGate} from '../src/studio/runs.ts';
@@ -132,7 +137,7 @@ test('a secret still in the files is not reported again from the history', () =>
             line: 3,
             rule: 'r',
             description: 'd',
-            commit: 'bbbbbbb',
+            commit: 'b'.repeat(40),
             date: '2026-01-02',
             gitPath: 'old.js'
         }
@@ -152,8 +157,8 @@ test('a secret added in several commits is reported once, at its oldest commit',
     assert.deepEqual(
         leaks.map((leak) => [leak.rule, leak.commit, leak.date]),
         [
-            ['r', 'aaaaaaa', '2026-01-01'],
-            ['other-rule', 'bbbbbbb', '2026-02-01']
+            ['r', 'a'.repeat(40), '2026-01-01'],
+            ['other-rule', 'b'.repeat(40), '2026-02-01']
         ]
     );
 });
@@ -235,7 +240,7 @@ test(
                 commit,
                 date
             })),
-            [{file: 'old-config.js', line: 1, commit: addingCommit.slice(0, 7), date: '2026-01-15'}]
+            [{file: 'old-config.js', line: 1, commit: addingCommit, date: '2026-01-15'}]
         );
 
         // The removed value is masked like the others: the report must not publish it again.
@@ -260,7 +265,7 @@ test(
         assert.equal(finding?.file, 'old-config.js');
         assert.equal(finding?.line, 1);
         assert.deepEqual(finding?.history, {
-            commit: addingCommit.slice(0, 7),
+            commit: addingCommit,
             date: '2026-01-15',
             gitPath: 'old-config.js'
         });
@@ -333,7 +338,7 @@ test('two commits of the same day are ordered by their full timestamp', () => {
     );
     assert.deepEqual(
         leaks.map((leak) => leak.commit),
-        ['aaaaaaa']
+        ['a'.repeat(40)]
     );
 });
 
@@ -358,7 +363,7 @@ test(
         // ...and the committed one as a leak of the history.
         assert.deepEqual(
             inventory.gitleaksHistory.results.map(({file, commit}) => ({file, commit})),
-            [{file: '.env', commit: addingCommit.slice(0, 7)}]
+            [{file: '.env', commit: addingCommit}]
         );
     }
 );
@@ -404,3 +409,35 @@ test(
         assert.deepEqual(inventory.gitleaksHistory.results, []);
     }
 );
+
+test('a multi-line secret is not matched by another key sharing its first line', () => {
+    const root = makeDirectory();
+    git(root, 'init', '-q');
+    const key = (body: string): string =>
+        `-----BEGIN RSA PRIVATE KEY-----\n${body}\n-----END RSA PRIVATE KEY-----\n`;
+    fs.writeFileSync(path.join(root, 'deploy.pem'), key('deployBodyLine1234567890'));
+    fs.writeFileSync(path.join(root, 'fixture.pem'), key('fixtureBodyLine1234567890'));
+    commitAll(root, 'keys', '2026-01-01T00:00:00Z');
+    fs.rmSync(path.join(root, 'deploy.pem'));
+    commitAll(root, 'remove deploy key', '2026-01-02T00:00:00Z');
+
+    const {isCommitted} = createCommittedSecretTest(root);
+    assert.equal(
+        isCommitted(key('deployBodyLine1234567890').trim()),
+        false,
+        'the deleted key is not committed'
+    );
+    assert.equal(isCommitted(key('fixtureBodyLine1234567890').trim()), true, 'the other key still is');
+});
+
+test('a removed secret too short to be checked is counted, not dropped silently', () => {
+    const test = createCommittedSecretTest(makeDirectory());
+    assert.equal(test.isCommitted('short'), true);
+    assert.deepEqual([...test.skipped], ['short']);
+});
+
+test('a path is quoted in the git filter-repo command', () => {
+    assert.equal(shellQuote('src/key.js'), 'src/key.js');
+    assert.equal(shellQuote('my key; rm -rf ~.pem'), "'my key; rm -rf ~.pem'");
+    assert.equal(shellQuote("it's.pem"), `'it'\\''s.pem'`);
+});

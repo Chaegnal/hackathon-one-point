@@ -174,7 +174,7 @@ export interface SecretLeak {
 
 /** Secret found by `gitleaks git` in a past commit and no longer in the committed files. */
 export interface HistoryLeak extends SecretLeak {
-    /** Short hash of the oldest commit that added the secret. */
+    /** Full hash of the oldest commit that added the secret. */
     commit: string;
     /** Date of that commit, `YYYY-MM-DD`. */
     date: string;

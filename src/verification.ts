@@ -11,7 +11,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import {betaZodTool} from '@anthropic-ai/sdk/helpers/beta/zod';
 import {cleanToolInput, runAgent} from './agents.ts';
 import {createHistoryTools} from './history.ts';
-import {findFile, readLines} from './inventory.ts';
+import {findFile, readLines, shortCommit} from './inventory.ts';
 import {VERIFIER_SYSTEM_PROMPT} from './prompts.ts';
 import {createReadTools} from './tools.ts';
 import {
@@ -165,7 +165,7 @@ async function verifyGroup(
         extract_check: describeExtractCheck(finding),
         ...(finding.history
             ? {
-                  git_history: `file deleted since, added in commit ${finding.history.commit}: use read_history_file`
+                  git_history: `file deleted since, added in commit ${shortCommit(finding.history.commit)}: use read_history_file`
               }
             : {}),
         rule: finding.rule,

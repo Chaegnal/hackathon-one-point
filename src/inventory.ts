@@ -49,6 +49,11 @@ const HISTORY_TOOL_TIMEOUT_MS = 600_000;
 const GENERATED_DIRECTORY_SUMMARY_THRESHOLD = 25;
 const MAX_ADVISORY_TITLES = 4;
 const SHORT_COMMIT_LENGTH = 7;
+
+/** Hash shortened for display only: the full hash is kept for `git show`, a short one can be ambiguous. */
+export function shortCommit(commit: string): string {
+    return commit.slice(0, SHORT_COMMIT_LENGTH);
+}
 /** `YYYY-MM-DD`, the date part of an ISO 8601 timestamp. */
 const ISO_DATE_LENGTH = 10;
 
@@ -217,12 +222,13 @@ function runGitleaksReport(
 }
 
 function describeGitleaksFailure(error: unknown, timeoutMs: number): string {
-    const failure = error as NodeJS.ErrnoException & {killed?: boolean};
+    const failure = error as NodeJS.ErrnoException;
     if (failure.code === 'ENOENT') {
         return 'gitleaks is not installed on this machine';
     }
-    // execFileSync kills the process on timeout: without this, the message would only say "Command failed".
-    if (failure.killed) {
+    // execFileSync reports a timeout with the code ETIMEDOUT (it does not set `killed`): without this, the
+    // message would only say "spawnSync gitleaks ETIMEDOUT".
+    if (failure.code === 'ETIMEDOUT') {
         return `gitleaks was stopped after ${Math.round(timeoutMs / 1000)} s (timeout): the scan is incomplete`;
     }
 
@@ -280,26 +286,55 @@ const MIN_SEARCHABLE_SECRET_LENGTH = 8;
  * whole repository, so a secret moved to a folder outside the audited directory is not announced as
  * removed; and it only sees what is committed, so a local copy in an untracked or ignored file (a `.env`
  * taken out of git) does not hide a secret that the history still holds.
+ *
+ * `skipped` counts the values too short to be searched: they are treated as still committed (dropped
+ * rather than reported wrongly), and the caller says so in its note.
  */
-function createCommittedSecretTest(gitTopLevel: string): (secret: string) => boolean {
+export function createCommittedSecretTest(gitTopLevel: string): {
+    isCommitted: (secret: string) => boolean;
+    skipped: Set<string>;
+} {
     const cache = new Map<string, boolean>();
+    const skipped = new Set<string>();
 
-    return (secret) => {
-        // A value too short to search is treated as still committed: it is dropped rather than reported wrongly.
-        if (secret.length < MIN_SEARCHABLE_SECRET_LENGTH) {
+    const search = (secret: string): boolean => {
+        // `git grep` takes each line of a multi-line value as its own pattern: the first line of a private
+        // key alone matches every other key. `--all-match` asks for a file holding every line, and the
+        // exact value is then checked in that file.
+        const lines = secret
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .filter(Boolean);
+        // `-F -e`: the value is data, never a pattern nor an option. `-I` skips binary files.
+        const patterns = lines.flatMap((line) => ['-e', line]);
+        const output = runGit(gitTopLevel, ['grep', '-l', '-I', '-F', '--all-match', ...patterns, 'HEAD']);
+        const candidates = (output ?? '').split('\n').filter(Boolean);
+        if (lines.length <= 1) {
+            return candidates.length > 0;
+        }
+
+        return candidates.some((candidate) =>
+            runGit(gitTopLevel, ['show', candidate])?.includes(secret.trim())
+        );
+    };
+
+    const isCommitted = (secret: string): boolean => {
+        if (secret.trim().length < MIN_SEARCHABLE_SECRET_LENGTH) {
+            skipped.add(secret);
+
             return true;
         }
         const known = cache.get(secret);
         if (known !== undefined) {
             return known;
         }
-        // `-F -e`: the value is data, never a pattern nor an option. `-I` skips binary files.
-        const output = runGit(gitTopLevel, ['grep', '-l', '-I', '-F', '-e', secret, 'HEAD']);
-        const isCommitted = output !== null && output.trim().length > 0;
-        cache.set(secret, isCommitted);
+        const result = search(secret);
+        cache.set(secret, result);
 
-        return isCommitted;
+        return result;
     };
+
+    return {isCommitted, skipped};
 }
 
 /**
@@ -327,7 +362,7 @@ export function selectHistoryLeaks(
             line: Number(leak.StartLine),
             rule: String(leak.RuleID),
             description: String(leak.Description),
-            commit: String(leak.Commit ?? '').slice(0, SHORT_COMMIT_LENGTH),
+            commit: String(leak.Commit ?? ''),
             date: timestamp.slice(0, ISO_DATE_LENGTH),
             gitPath
         };
@@ -365,16 +400,22 @@ function runGitleaksHistory(root: string): ToolResult<HistoryLeak> {
         // The values of removed secrets must not be published again either.
         registerKnownSecrets(rawLeaks.map((leak) => String(leak.Secret ?? '')));
         const isShallow = runGit(root, ['rev-parse', '--is-shallow-repository'])?.trim() === 'true';
+        const committedTest = createCommittedSecretTest(gitTopLevel);
+        const results = selectHistoryLeaks(rawLeaks, {
+            root,
+            gitTopLevel: fs.realpathSync(gitTopLevel),
+            isStillCommitted: committedTest.isCommitted
+        });
+        const notes = [
+            ...(isShallow ? ['shallow clone: only the fetched part of the history was scanned'] : []),
+            ...(committedTest.skipped.size > 0
+                ? [
+                      `${committedTest.skipped.size} removed secret(s) shorter than ${MIN_SEARCHABLE_SECRET_LENGTH} characters could not be checked and are not listed`
+                  ]
+                : [])
+        ];
 
-        return {
-            isAvailable: true,
-            note: isShallow ? 'shallow clone: only the fetched part of the history was scanned' : null,
-            results: selectHistoryLeaks(rawLeaks, {
-                root,
-                gitTopLevel: fs.realpathSync(gitTopLevel),
-                isStillCommitted: createCommittedSecretTest(gitTopLevel)
-            })
-        };
+        return {isAvailable: true, note: notes.length > 0 ? notes.join('; ') : null, results};
     } catch (error) {
         return {
             isAvailable: false,
@@ -736,7 +777,7 @@ function formatHistoryLeaks(history: ToolResult<HistoryLeak>): string[] {
     lines.push('Already findings of the report, do not report them again: no current file holds them.');
     for (const leak of history.results) {
         lines.push(
-            `- ${leak.file}:${leak.line} — ${leak.rule} — added in commit ${leak.commit} (${leak.date}), no longer in the committed files`
+            `- ${leak.file}:${leak.line} — ${leak.rule} — added in commit ${shortCommit(leak.commit)} (${leak.date}), no longer in the committed files`
         );
     }
 
