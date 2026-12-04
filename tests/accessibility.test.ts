@@ -235,3 +235,55 @@ test('writes through a variable and information carried by color only are listed
         fs.rmSync(directory, {recursive: true, force: true});
     }
 });
+
+test('timers that update the page, charts without text alternative, and React components', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-react-'));
+    try {
+        const files: Record<string, string> = {
+            'Banner.jsx': [
+                'import {useEffect, useState} from "react";',
+                'export default function Banner() {',
+                '  useEffect(() => { const t = setInterval(() => setIndex((i) => i + 1), 3000); }, []);',
+                '  useEffect(() => { setInterval(refresh, REFRESH_MS); }, []);',
+                '  useEffect(() => { setInterval(poll, 60 * 1000); }, []);',
+                '  return <IconButton onClick={next} />;',
+                '}'
+            ].join('\n'),
+            'config.js': 'export const REFRESH_MS = 5000;',
+            'Stats.jsx': [
+                'import {Bar} from "react-chartjs-2";',
+                'const data = {datasets: [{backgroundColor: ["#e8f1fb", "#0b4f7c"]}]};',
+                'export default function Stats() {',
+                '  return <div><Bar data={data} /><Bar data={data} aria-label="Visits per month" /></div>;',
+                '}'
+            ].join('\n'),
+            'job.js': 'setInterval(sendReminders, 1000);'
+        };
+        for (const [filePath, content] of Object.entries(files)) {
+            fs.writeFileSync(path.join(directory, filePath), content);
+        }
+        const repoFiles = Object.entries(files).map(([filePath, content]) => ({
+            path: filePath,
+            bytes: Buffer.byteLength(content),
+            isBinary: false,
+            lineCount: content.split('\n').length,
+            isGenerated: false,
+            isGitTracked: true
+        }));
+        const facts = scanAccessibility(directory, repoFiles).facts;
+        const found = facts.map((fact) => `${fact.file}:${fact.line} ${fact.check}`);
+        assert.ok(found.includes('Banner.jsx:3 content updated automatically'), 'literal delay');
+        assert.ok(found.includes('Banner.jsx:4 content updated automatically'), 'constant from another file');
+        assert.ok(
+            !found.some((fact) => fact.startsWith('Banner.jsx:5 ')),
+            'a one-minute refresh is not reported'
+        );
+        assert.ok(!found.some((fact) => fact.startsWith('Banner.jsx:6 ')), 'a component is not an element');
+        assert.ok(!found.some((fact) => fact.startsWith('job.js')), 'a server job does not touch the page');
+        const charts = facts.filter((fact) => fact.check === 'chart without text alternative');
+        assert.equal(charts.length, 1, 'the labelled chart is not reported');
+        assert.ok(charts[0].detail.includes('#e8f1fb') && !charts[0].detail.includes('#0b4f7c'));
+    } finally {
+        fs.rmSync(directory, {recursive: true, force: true});
+    }
+});

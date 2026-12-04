@@ -63,6 +63,11 @@ const MARKUP_FILES = /\.(html?|ejs|hbs|handlebars|njk|twig|php|vue|jsx|tsx|svelt
 const PAGE_FILES = /\.(html?|ejs|hbs|handlebars|njk|twig|php|erb|liquid)$/i;
 const STYLE_FILES = /\.css$/i;
 const SCRIPT_FILES = /\.(js|mjs|cjs|ts|jsx|tsx|vue|svelte)$/i;
+const COMPONENT_FILES = /\.(jsx|tsx|vue|svelte)$/i;
+/** Below this period, a timer that changes the page is reported as auto-updating content (WCAG 2.2.2). */
+const AUTO_UPDATE_MAX_MS = 10_000;
+const CHART_COMPONENTS =
+    /<(Bar|Line|Pie|Doughnut|Radar|PolarArea|Bubble|Scatter|BarChart|LineChart|PieChart|AreaChart|RadarChart|ScatterChart)\b((?:\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}|[^<>{}])*)\/?>/g;
 const LIVE_ROLES = /^(status|alert|log|timer|marquee|progressbar)$/;
 // A script that writes into an element found by its id: getElementById / querySelector('#id') / jQuery('#id').
 const ELEMENT_ALIAS =
@@ -163,8 +168,13 @@ function scanMarkupFile(file: string, source: string): AccessibilityFact[] {
     );
     const ids = new Map<string, number[]>();
 
+    const isComponentFile = COMPONENT_FILES.test(file);
     for (const tag of tags) {
         const {name, attributes, offset} = tag;
+        // <BoutonIcone onClick> is a component, not an element: what it renders is checked in its own file.
+        if (isComponentFile && /[A-Z]/.test(text[offset + 1])) {
+            continue;
+        }
         const role = getAttribute(attributes, 'role');
         const id = getAttribute(attributes, 'id');
         if (id && !TEMPLATE_EXPRESSION.test(id)) {
@@ -874,6 +884,153 @@ function scanColorOnly(
     return facts;
 }
 
+/** Value in milliseconds of a timer delay: a number expression, or a constant / config key defined in the scripts. */
+function resolveDelay(expression: string, scripts: Array<{source: string}>): number | null {
+    const evaluate = (value: string): number | null =>
+        /^[\d\s_*.]+$/.test(value) && /\d/.test(value)
+            ? value
+                  .replace(/_/g, '')
+                  .split('*')
+                  .reduce((product, factor) => product * parseFloat(factor), 1)
+            : null;
+    const direct = evaluate(expression.trim());
+    if (direct !== null) {
+        return direct;
+    }
+    const name = /([A-Za-z_$][\w$]*)\s*$/.exec(expression.trim())?.[1];
+    if (!name) {
+        return null;
+    }
+    const definition = new RegExp(`\\b${name}\\s*[:=]\\s*([\\d\\s_*.]+)[,;\\n}]`);
+    for (const {source} of scripts) {
+        const match = definition.exec(source);
+        const value = match ? evaluate(match[1]) : null;
+        if (value !== null) {
+            return value;
+        }
+    }
+
+    return null;
+}
+
+/** Arguments of the call whose opening parenthesis is at `open`, split at the top level. */
+function callArguments(source: string, open: number): string[] {
+    const parts: string[] = [];
+    let depth = 0;
+    let start = open + 1;
+    for (let index = open; index < source.length && index < open + 5000; index++) {
+        const char = source[index];
+        if ('([{'.includes(char)) {
+            depth++;
+        } else if (')]}'.includes(char)) {
+            depth--;
+            if (depth === 0) {
+                parts.push(source.slice(start, index));
+                return parts;
+            }
+        } else if (char === ',' && depth === 1) {
+            parts.push(source.slice(start, index));
+            start = index + 1;
+        }
+    }
+
+    return parts;
+}
+
+/**
+ * Timers that change the page on their own (carousels, live scores, refreshed lists): WCAG 2.2.2 asks for a way to
+ * pause, stop or hide content that moves or updates automatically for more than 5 seconds.
+ */
+function scanAutoUpdate(scripts: Array<{file: string; source: string}>): AccessibilityFact[] {
+    const facts: AccessibilityFact[] = [];
+    for (const {file, source} of scripts) {
+        // Only scripts that run in the page: server jobs also use setInterval.
+        if (!/\b(document|window)\s*\.|\$\(|\buse(State|Effect)\b|\bsetState\b/.test(source)) {
+            continue;
+        }
+        for (const match of source.matchAll(/\bsetInterval\s*\(/g)) {
+            const parts = callArguments(source, match.index + match[0].length - 1);
+            const expression = parts.length >= 2 ? parts[parts.length - 1].trim() : '';
+            const delay = resolveDelay(expression, scripts);
+            if (delay !== null && delay > AUTO_UPDATE_MAX_MS) {
+                continue;
+            }
+            const period =
+                delay !== null ? `every ${delay / 1000} s` : `with the delay "${expression.slice(0, 40)}"`;
+            facts.push({
+                file,
+                line: lineAt(source, match.index),
+                check: 'content updated automatically',
+                detail: `setInterval runs ${period}: if it moves or changes visible content (carousel, scores, list, status), users need a control to pause, stop or hide it (WCAG 2.2.2), and the changes must not steal focus; check such a control exists`
+            });
+        }
+    }
+
+    return facts;
+}
+
+/**
+ * Charts drawn in a <canvas> (Chart.js, react-chartjs-2, Recharts): a screen reader gets nothing from them unless
+ * they have a text alternative, and pale series colors fail the 3:1 non-text contrast (WCAG 1.4.11).
+ */
+function scanCharts(markup: Array<{file: string; source: string}>): AccessibilityFact[] {
+    const facts: AccessibilityFact[] = [];
+    for (const {file, source} of markup) {
+        const text = source.replace(COMMENT, blankOut);
+        const charts: Array<{offset: number; name: string; attributes: string}> = [];
+        for (const match of text.matchAll(/<canvas\b([^<>]*)>([\s\S]*?)<\/canvas\s*>/gi)) {
+            if (!match[2].trim()) {
+                charts.push({offset: match.index, name: 'canvas', attributes: match[1]});
+            }
+        }
+        if (/from\s+['"](react-chartjs-2|recharts)['"]/.test(text)) {
+            for (const match of text.matchAll(CHART_COMPONENTS)) {
+                charts.push({offset: match.index, name: match[1], attributes: match[2]});
+            }
+        }
+        if (charts.length === 0) {
+            continue;
+        }
+        const white: Rgb = [255, 255, 255];
+        const paleColors = [
+            ...new Set(
+                [
+                    ...text.matchAll(
+                        /(?:backgroundColor|borderColor|fill|stroke)\s*[:=]\s*(\[[^\]]*\]|['"][^'"]+['"])/g
+                    )
+                ]
+                    .flatMap((match) =>
+                        [...match[1].matchAll(/#[0-9a-f]{3,8}\b|rgb\([^)]*\)/gi)].map((color) => color[0])
+                    )
+                    .filter((color) => {
+                        const rgb = parseColor(color);
+                        return rgb !== null && contrastRatio(rgb, white) < 3;
+                    })
+            )
+        ];
+        for (const chart of charts) {
+            if (
+                hasAccessibleNameAttribute(chart.attributes) ||
+                /\brole\s*=\s*["']?img/.test(chart.attributes)
+            ) {
+                continue;
+            }
+            const colors =
+                paleColors.length > 0
+                    ? `; its series colors ${paleColors.join(', ')} are below 3:1 against white (WCAG 1.4.11)`
+                    : '';
+            facts.push({
+                file,
+                line: lineAt(text, chart.offset),
+                check: 'chart without text alternative',
+                detail: `<${chart.name}> draws a chart in a canvas with no aria-label, no role="img" and no fallback content: screen reader users get none of its data, add a summary or a data table${colors}`
+            });
+        }
+    }
+
+    return facts;
+}
+
 /** Motion (CSS transitions and animations, style changes on scroll) with no prefers-reduced-motion anywhere. */
 function scanMotion(
     styles: Array<{file: string; source: string}>,
@@ -995,7 +1152,9 @@ export function scanAccessibility(root: string, files: RepoFile[]): Accessibilit
             ...css.facts,
             ...scanDynamicContent(markupSources, scripts),
             ...scanColorOnly(markupSources, styles),
-            ...scanMotion(styles, scripts)
+            ...scanMotion(styles, scripts),
+            ...scanAutoUpdate(scripts),
+            ...scanCharts(markupSources)
         ].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
         contrasts: css.contrasts,
         checkedContrasts: css.checked
