@@ -20,7 +20,7 @@ import {
     type ReportData
 } from './report.ts';
 import {maskSecrets} from './secrets.ts';
-import {grade, qualityGate, type RunSummary} from './studio/runs.ts';
+import {GRADE_LIMITS, PENALTIES, grade, qualityGate, type RunSummary} from './studio/runs.ts';
 import {
     AXES,
     AXIS_LABELS,
@@ -47,7 +47,7 @@ const icon = (name: keyof typeof ICONS): string =>
 /** Function calls, file names and HTML that the agents write without backticks, shown as code. */
 const CODE_TOKEN = new RegExp(
     [
-        '&lt;/?[a-z][\\w-]*(?:\\s[^&]*?)?/?&gt;',
+        '&lt;/?[a-z][\\w-]*(?:\\s(?:[^&]|&quot;|&#39;)*?)?/?&gt;',
         '\\b[\\w-]+=&quot;[^&]*?&quot;',
         '(?<![\\w/.-])[\\w$][\\w$.]*\\(\\)',
         '(?<![\\w/.-])[\\w.-]*(?:/[\\w.-]+)*\\.(?:js|mjs|cjs|ts|tsx|jsx|css|scss|html|ejs|json|yml|yaml|conf|md|sql|sh|env|lock)\\b(?![\\w/-])'
@@ -380,12 +380,13 @@ ${AXES.map(axisCard).join('\n')}
 }
 
 function renderGradeHelp(): string {
+    // Read from the scale that grade() applies, so the help cannot drift from the grades.
     const rows = [
-        ['A', '0 to 2'],
-        ['B', '3 to 8'],
-        ['C', '9 to 20'],
-        ['D', '21 to 40'],
-        ['E', 'more than 40']
+        ...GRADE_LIMITS.map(([letter, limit], index) => [
+            letter,
+            `${index === 0 ? 0 : GRADE_LIMITS[index - 1][1] + 1} to ${limit}`
+        ]),
+        ['E', `more than ${GRADE_LIMITS[GRADE_LIMITS.length - 1][1]}`]
     ]
         .map(
             ([letter, points]) =>
@@ -394,7 +395,7 @@ function renderGradeHelp(): string {
         .join('');
 
     return `<details class="help card"><summary>How are grades calculated?</summary>
-<p>Each finding adds points to its axis: 10 for a critical one, 4 for a major one, 1 for a minor one.</p>
+<p>Each finding adds points to its axis: ${PENALTIES.critical} for a critical one, ${PENALTIES.major} for a major one, ${PENALTIES.minor} for a minor one.</p>
 <table><thead><tr><th scope="col">Grade</th><th scope="col">Points</th></tr></thead><tbody>${rows}</tbody></table>
 <p>The quality gate passes when there is no critical finding and every axis is graded C or better.</p></details>`;
 }
@@ -539,7 +540,7 @@ export function renderHtmlReport(data: ReportData): string {
 <header class="top"><div class="top-inner"><span class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>Audit Studio</span><label class="theme-switch"><input type="checkbox" id="theme-dark">${icon('moon')}Dark theme</label></div></header>
 <div class="page">
 <main>
-<div class="page-head">
+<div>
 <p class="eyebrow">Audit report</p>
 <h1>${escapeHtml(inventory.name)}</h1>
 <ul class="meta">${meta.map((item) => `<li>${item}</li>`).join('')}</ul>

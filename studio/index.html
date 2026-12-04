@@ -1338,7 +1338,7 @@ ${[
         <span class="s-main"><span class="s-title">${esc(finding.title)}</span>
         <span class="s-where"><code>${esc(where)}</code>${showAxis ? `<span>${esc(AXIS[finding.axis]?.label ?? finding.axis)}</span>` : ''}</span></span></summary>
     <div class="body">
-        <div><span class="label">Problem</span>${richText(finding.description)}</div>
+        <div><span class="label">Problem</span>${richText(finding.description, {rawCode: false})}</div>
         <div class="code-slot" data-file="${esc(finding.file ?? '')}" data-line="${finding.line ?? ''}">${finding.extract ? extractBlock(finding) : ''}</div>
         ${fixBlock(finding)}
         <div class="links">
@@ -1354,7 +1354,7 @@ ${[
             /** Escapes a text and turns `code` spans into <code>. */
             const CODE_TOKEN = new RegExp(
                 [
-                    '&lt;/?[a-z][\\w-]*(?:\\s[^&]*?)?/?&gt;', // <div class="x">
+                    '&lt;/?[a-z][\\w-]*(?:\\s(?:[^&]|&quot;|&#39;)*?)?/?&gt;', // <div class="x">
                     '\\b[\\w-]+=&quot;[^&]*?&quot;', // role="button"
                     '(?<![\\w/.-])[\\w$][\\w$.]*\\(\\)', // ouvrirCommande()
                     '(?<![\\w/.-])[\\w.-]*(?:/[\\w.-]+)*\\.(?:js|mjs|cjs|ts|tsx|jsx|css|scss|html|ejs|json|yml|yaml|conf|md|sql|sh|env|lock)\\b(?![\\w/-])' // src/app.js
@@ -1381,8 +1381,9 @@ ${[
                 );
                 return lines.map((l) => l.slice(indent || 0)).join('\n');
             }
+            /** `title` is HTML, already escaped; its text is the accessible name of the code. */
             function snippet(code, title) {
-                return `<div class="snippet"><div class="name"><span>${title}</span><button type="button" class="copy" data-copy>${icon('copy')}<span>Copy</span></button></div><pre tabindex="0" role="region" aria-label="${esc(title.replace(/<[^>]+>/g, ''))}"><code>${esc(code)}</code></pre></div>`;
+                return `<div class="snippet"><div class="name"><span>${title}</span><button type="button" class="copy" data-copy>${icon('copy')}<span>Copy</span></button></div><pre tabindex="0" role="region" aria-label="${title.replace(/<[^>]+>/g, '')}"><code>${esc(code)}</code></pre></div>`;
             }
             const CODE_START =
                 /^(<|\/\/|\/\*|#!|[{}\]@$]|(const|let|var|new|function|import|export|return|if|for|while|await|async|class|server|location|listen|add_header|RUN|FROM|COPY|CMD|ENV|npm|npx|pnpm|yarn|git|docker|curl|SELECT|INSERT|UPDATE|DELETE)\b)/;
@@ -1409,8 +1410,12 @@ ${[
                 if (/^[\w-]+(\s*,\s*[\w:.#-]+)*\s*\{/.test(text)) return true;
                 return false;
             }
-            /** Renders a fix or a note: fences, raw code lines, bullet lists, paragraphs and `code`. */
-            function richText(text, codeTitle = 'Example') {
+            /**
+             * Renders a fix or a note: fences, raw code lines, bullet lists, paragraphs and `code`.
+             * Raw code lines are only guessed when `rawCode` is set: that guess is for the fixes of
+             * older reports, and it takes prose such as "npm audit reports…" for code.
+             */
+            function richText(text, {codeTitle = 'Example', rawCode = true} = {}) {
                 if (!text?.trim()) return '';
                 const blocks = [];
                 const parts = String(text).split(/^```[^\n]*\n([\s\S]*?)^```\s*$/m);
@@ -1421,7 +1426,7 @@ ${[
                         if (!line.trim()) {
                             if (last?.type === 'code') last.lines.push('');
                             else blocks.push({type: 'gap'});
-                        } else if (isCodeLine(line)) {
+                        } else if (rawCode && isCodeLine(line)) {
                             line = line.replace(/^(\s*)`([^`]+)`[.;]?$/, '$1$2');
                             if (last?.type === 'code' && !last.fenced) last.lines.push(line);
                             else blocks.push({type: 'code', lines: [line]});
@@ -1448,7 +1453,10 @@ ${[
                 const code = finding.fix_code?.trim() ? dedent(finding.fix_code.split('\n')) : '';
                 const where = finding.file ? ` <code>${esc(finding.file)}</code>` : '';
                 const parts = [
-                    richText(finding.fix_note ?? finding.fix),
+                    // Recent runs keep the code in fix_code: their note is prose.
+                    finding.fix_note != null
+                        ? richText(finding.fix_note, {rawCode: false})
+                        : richText(finding.fix),
                     code ? snippet(code, `Suggested code${where ? ` for${where}` : ''}`) : '',
                     finding.new_dependency
                         ? `<p class="dependency">${icon('warning', '1.1rem')}<span>This fix adds a dependency: <code>${esc(finding.new_dependency)}</code>.</span></p>`
