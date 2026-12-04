@@ -12,6 +12,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import {isTransientError, retryAxisAgent, stripToolResidue} from '../src/agents.ts';
 import {renderHtmlReport, renderRichText} from '../src/html.ts';
 import {buildFileUrlBase, buildInventory, formatInventory} from '../src/inventory.ts';
+import {buildAxisSystemPrompt, VERIFIER_SYSTEM_PROMPT} from '../src/prompts.ts';
 import {
     buildFileUrl,
     buildRunDirectoryName,
@@ -461,4 +462,12 @@ test('when every attempt fails, the findings of the attempt that went furthest a
     assert.equal(result.trace.stopReason, 'error');
     assert.equal(result.trace.usage.inputTokens, 150);
     assert.equal(result.trace.usage.requests, 2);
+});
+
+test('the accessibility severity guide goes to the accessibility agent and the verifier only', () => {
+    const guide = 'Accessibility severity, by the impact on one user';
+    assert.ok(buildAxisSystemPrompt('accessibility').includes(guide));
+    assert.ok(!buildAxisSystemPrompt('security').includes(guide));
+    assert.ok(!buildAxisSystemPrompt('green-it').includes(guide));
+    assert.ok(VERIFIER_SYSTEM_PROMPT.includes(guide));
 });
