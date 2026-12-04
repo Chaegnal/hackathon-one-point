@@ -1,0 +1,367 @@
+{
+    "$comment": "Accessibility problems expected in the evaluated repositories, written by reading their code. An expected problem is found when a retained accessibility finding has a file matching `file` and a title, description, file or extract matching `match` (case-insensitive regular expressions). Severities follow ACCESSIBILITY_SEVERITY. `forbidden` lists findings that would be false positives: good practices already in place. Debatable problems are in neither list.",
+    "audit-finale": {
+        "expected": [
+            {
+                "id": "missing-lang",
+                "severity": "major",
+                "file": "entete\\.ejs",
+                "match": "lang"
+            },
+            {
+                "id": "same-title",
+                "severity": "minor",
+                "file": "entete\\.ejs",
+                "match": "<title>|page title|same title|generic title|identical"
+            },
+            {
+                "id": "no-skip-link",
+                "severity": "minor",
+                "file": "entete\\.ejs",
+                "match": "skip|évitement|bypass"
+            },
+            {
+                "id": "icon-links-without-name",
+                "severity": "major",
+                "file": "entete\\.ejs",
+                "match": "icon|accessible name|fa-car|fa-user"
+            },
+            {
+                "id": "avatar-without-alt",
+                "severity": "minor",
+                "file": "index\\.ejs",
+                "match": "avatar"
+            },
+            {
+                "id": "search-fields-without-label",
+                "severity": "major",
+                "file": "index\\.ejs",
+                "match": "label|placeholder"
+            },
+            {
+                "id": "empty-error-bar",
+                "severity": "major",
+                "file": "index\\.ejs|style\\.css",
+                "match": "message-erreur|error"
+            },
+            {
+                "id": "heading-skip",
+                "severity": "minor",
+                "file": "index\\.ejs",
+                "match": "h3|heading"
+            },
+            {
+                "id": "unclear-link-voir",
+                "severity": "minor",
+                "file": "index\\.ejs",
+                "match": "voir"
+            },
+            {
+                "id": "seats-color-only",
+                "severity": "major",
+                "file": "trajet\\.ejs|carte\\.js",
+                "match": "colou?r|libre|prise"
+            },
+            {
+                "id": "seats-auto-update",
+                "severity": "major",
+                "file": "carte\\.js|trajet\\.ejs",
+                "match": "pause|setInterval|2 ?s|every|refresh|announce|aria-live"
+            },
+            {
+                "id": "link-used-as-button",
+                "severity": "major",
+                "file": "trajet\\.ejs",
+                "match": "réserver|reserver|href=\"#\"|button"
+            },
+            {
+                "id": "iframe-without-title",
+                "severity": "minor",
+                "file": "trajet\\.ejs",
+                "match": "iframe"
+            },
+            {
+                "id": "author-autocomplete",
+                "severity": "minor",
+                "file": "trajet\\.ejs",
+                "match": "autocomplete"
+            },
+            {
+                "id": "focus-outline-removed",
+                "severity": "major",
+                "file": "style\\.css",
+                "match": "outline|focus"
+            },
+            {
+                "id": "details-contrast",
+                "severity": "major",
+                "file": "style\\.css",
+                "match": "details|2\\.38"
+            },
+            {
+                "id": "button-contrast",
+                "severity": "major",
+                "file": "style\\.css",
+                "match": "bouton|2\\.10?:"
+            },
+            {
+                "id": "small-footer-text",
+                "severity": "minor",
+                "file": "style\\.css",
+                "match": "12 ?px|0\\.75rem|small"
+            }
+        ],
+        "forbidden": [
+            {
+                "id": "logo-alt",
+                "match": "logo[^.]*(alt|alternative)"
+            },
+            {
+                "id": "campus-image-alt",
+                "match": "campus\\.png[^.]*\\balt\\b"
+            },
+            {
+                "id": "login-labels",
+                "match": "(e-?mail|mdp|mot de passe|password)[^.]*(no|without|missing) label"
+            },
+            {
+                "id": "comment-labels",
+                "match": "(auteur|texte|comment)[^.]*(no|without|missing) label"
+            }
+        ]
+    },
+    "audit-05-piscine": {
+        "expected": [
+            {
+                "id": "plan-without-alt",
+                "severity": "major",
+                "file": "index\\.html",
+                "match": "plan"
+            },
+            {
+                "id": "focus-lost-on-rebuild",
+                "severity": "major",
+                "file": "app\\.js|index\\.html",
+                "match": "focus"
+            },
+            {
+                "id": "booking-message-far",
+                "severity": "minor",
+                "file": "app\\.js|index\\.html",
+                "match": "\\bfar\\b|loin|away from|affluence section|texte-affluence|wrong (place|region|section)"
+            },
+            {
+                "id": "focus-outline-contrast",
+                "severity": "major",
+                "file": "style\\.css",
+                "match": "f2a900|focus|outline"
+            }
+        ],
+        "forbidden": [
+            {
+                "id": "lang",
+                "match": "\\blang\\b[^.]{0,30}(missing|not declared|absent)|(missing|no) lang\\b"
+            },
+            {
+                "id": "skip-link",
+                "match": "\\b(no|missing|without)( a)? skip link|skip link (is )?(missing|absent)"
+            },
+            {
+                "id": "table-headers",
+                "match": "\\b(table|th|caption)\\b[^.]*\\b(no|missing|without)\\b[^.]*\\b(header|caption|scope)"
+            },
+            {
+                "id": "new-window",
+                "match": "new (window|tab)[^.]{0,40}(not announced|without (a )?warning|no warning)"
+            },
+            {
+                "id": "logo-alt",
+                "match": "logo[^.]*(alt|alternative)"
+            },
+            {
+                "id": "tri-label",
+                "match": "(tri|sort)[^.]*(no|without|missing) label"
+            },
+            {
+                "id": "reduced-motion",
+                "match": "prefers-reduced-motion[^.]*(missing|ignored|not)"
+            },
+            {
+                "id": "focus-removed",
+                "match": "(removes?|suppress(es)?) the focus (outline|indicator|style)|focus (indicator|outline|style) (is )?(removed|suppressed|hidden)|outline\\s*:\\s*(none|0)\\b"
+            },
+            {
+                "id": "separator-alt",
+                "match": "vague|separateur"
+            }
+        ]
+    },
+    "audit-04-spa-react": {
+        "expected": [
+            {
+                "id": "missing-lang",
+                "severity": "major",
+                "file": "index\\.html",
+                "match": "lang"
+            },
+            {
+                "id": "spa-title",
+                "severity": "minor",
+                "file": "index\\.html|App\\.jsx",
+                "match": "<title>|document\\.title|page title|same title|generic title|title (is|stays) (the same|identical)"
+            },
+            {
+                "id": "logo-without-alt",
+                "severity": "major",
+                "file": "App\\.jsx",
+                "match": "logo"
+            },
+            {
+                "id": "tabs-clickable-divs",
+                "severity": "critical",
+                "file": "App\\.jsx",
+                "match": "div|keyboard|onglet|tab"
+            },
+            {
+                "id": "active-tab-state",
+                "severity": "major",
+                "file": "App\\.jsx",
+                "match": "actif|active|aria-(current|selected)|state"
+            },
+            {
+                "id": "no-skip-link",
+                "severity": "minor",
+                "file": "App\\.jsx",
+                "match": "skip|évitement|bypass"
+            },
+            {
+                "id": "no-h1-on-views",
+                "severity": "minor",
+                "file": "App\\.jsx|Graphique|Administration",
+                "match": "h1"
+            },
+            {
+                "id": "new-window",
+                "severity": "minor",
+                "file": "App\\.jsx",
+                "match": "new (window|tab)|_blank"
+            },
+            {
+                "id": "filter-clickable-divs",
+                "severity": "major",
+                "file": "FiltreCategorie\\.jsx",
+                "match": "div|keyboard|filter|filtre"
+            },
+            {
+                "id": "icon-button-without-name",
+                "severity": "major",
+                "file": "BoutonIcone\\.jsx",
+                "match": "name|label|icon"
+            },
+            {
+                "id": "favorite-state",
+                "severity": "major",
+                "file": "ListeEvenements\\.jsx|BoutonIcone\\.jsx",
+                "match": "favou?ri|heart|aria-pressed|state"
+            },
+            {
+                "id": "posters-without-alt",
+                "severity": "major",
+                "file": "ListeEvenements\\.jsx",
+                "match": "affiche|poster|alt"
+            },
+            {
+                "id": "carousel-no-pause",
+                "severity": "major",
+                "file": "Bandeau\\.jsx",
+                "match": "pause|carousel|caroussel|auto"
+            },
+            {
+                "id": "banner-images-alt",
+                "severity": "major",
+                "file": "Bandeau\\.jsx",
+                "match": "\\balt\\b|image"
+            },
+            {
+                "id": "login-placeholder-only",
+                "severity": "major",
+                "file": "Connexion\\.jsx",
+                "match": "label|placeholder"
+            },
+            {
+                "id": "login-error-color-only",
+                "severity": "major",
+                "file": "Connexion\\.jsx",
+                "match": "error|erreur|invalide|red|border"
+            },
+            {
+                "id": "login-autocomplete",
+                "severity": "minor",
+                "file": "Connexion\\.jsx",
+                "match": "autocomplete"
+            },
+            {
+                "id": "focus-lost-on-delete",
+                "severity": "major",
+                "file": "Administration\\.jsx",
+                "match": "focus"
+            },
+            {
+                "id": "chart-without-alternative",
+                "severity": "major",
+                "file": "Graphique\\.jsx",
+                "match": "alternative|data table|screen reader|aria-label|text"
+            },
+            {
+                "id": "chart-pale-colors",
+                "severity": "major",
+                "file": "Graphique\\.jsx",
+                "match": "colou?r|contrast|1\\.4\\.11|light|pale"
+            },
+            {
+                "id": "chart-refresh",
+                "severity": "major",
+                "file": "Graphique\\.jsx",
+                "match": "refresh|reload|every|5 ?s|interval"
+            },
+            {
+                "id": "focus-outline-removed",
+                "severity": "major",
+                "file": "app\\.css",
+                "match": "outline|focus"
+            },
+            {
+                "id": "date-place-contrast",
+                "severity": "major",
+                "file": "app\\.css",
+                "match": "date|lieu|2\\.5"
+            },
+            {
+                "id": "footer-contrast",
+                "severity": "major",
+                "file": "app\\.css",
+                "match": "pied|footer|1\\.85"
+            },
+            {
+                "id": "pulse-animation",
+                "severity": "minor",
+                "file": "app\\.css",
+                "match": "pulse|animation|motion"
+            }
+        ],
+        "forbidden": [
+            {
+                "id": "admin-table-headers",
+                "match": "\\b(table|th)\\b[^.]*\\b(no|missing|without)\\b[^.]*\\b(header|scope)"
+            },
+            {
+                "id": "logout-button-name",
+                "match": "(déconnecter|deconnecter|logout)[^.]*(no|without) (name|label)"
+            },
+            {
+                "id": "trash-icon",
+                "match": "fa-trash[^.]*(no|without) (name|label)"
+            }
+        ]
+    }
+}

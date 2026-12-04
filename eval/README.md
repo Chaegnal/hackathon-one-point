@@ -28,3 +28,36 @@ the measured gain is the severity agreement, from 74 % to 89 %, which the severi
 
 The list is not exhaustive: a finding that matches no expected problem is not necessarily wrong. A single Haiku run
 varies by one or two findings.
+
+# Accessibility evaluation
+
+`accessibility.expected.json` lists the accessibility problems we expect in `audit-finale`, `audit-05-piscine` and
+`audit-04-spa-react`, written by reading their code, with the severity of `ACCESSIBILITY_SEVERITY`. Its `forbidden`
+lists good practices already in place that a report must not give as problems: `audit-05-piscine` is accessible
+almost everywhere (skip link, `lang`, labelled fields, table headers, new window announced, visible focus). Debatable
+problems are in neither list. `score-accessibility.ts` scores runs the same way as the Green IT script (shared code in
+`score.ts`) and adds up the totals.
+
+```bash
+npm run audit -- ../repos/audit-finale --output /tmp/run-finale
+npx tsx eval/score-accessibility.ts /tmp/run-finale
+```
+
+Results with `claude-haiku-5-5`, on the runs of `reports/`, before and after the accessibility pre-scan and prompt
+work (#17 to #29: color only, small text, inline styles, timers, charts, titles, toggles, autocomplete, new window,
+severity guide, RGAA / WCAG table):
+
+| Repository           | Before                                           | After                                            |
+| -------------------- | ------------------------------------------------ | ------------------------------------------------ |
+| `audit-finale`       | 16/18 found, 12 with the severity (12:06)        | 18/18 found, 18 with the severity (13:35)        |
+| `audit-05-piscine`   | 4/4 found, 4 with the severity, 0 false positive | 4/4 found, 4 with the severity, 0 false positive |
+| `audit-04-spa-react` | 22/25 found, 18 with the severity (10:37)        | 22/25 found, 21 with the severity (12:34)        |
+| **Total**            | **42/47 (89 %), severity 34/42 (81 %)**          | **44/47 (94 %), severity 43/44 (98 %)**          |
+
+Over the 9 runs of `reports/`: recall 112/120 (93 %), severity 98/112 (88 %), no false positive.
+
+- The `audit-04-spa-react` run "after" predates #26: the three problems it misses are the SPA title, the active tab
+  state and the favorite state, which #26 added to the pre-scan.
+- On `audit-finale`, the small text is found thanks to #18. The link used as a button was already in the pre-scan,
+  so missing it at 12:06 is run variance. The severity agreement comes from the severity guide (#24).
+- A single Haiku run varies by one or two findings.
