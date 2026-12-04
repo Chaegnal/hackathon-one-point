@@ -1,597 +1,1531 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Audit Studio</title>
-<script>
-// Apply the saved theme before the first paint.
-try { const theme = localStorage.getItem("studio-theme"); if (theme) document.documentElement.dataset.theme = theme; } catch {}
-</script>
-<style>
-:root {
-    color-scheme: light;
-    --text: #111827; --muted: #4b5563; --background: #f6f7f9; --surface: #ffffff; --sunken: #f1f3f6;
-    --border: #e3e6eb; --strong-border: #c9ced6; --accent: #3341b8; --accent-hover: #27329a; --accent-soft: #eef0ff; --on-accent: #ffffff;
-    --critical: #b42318; --critical-soft: #fef0ee; --major: #9a4700; --major-soft: #fff4e6; --minor: #5f5300; --minor-soft: #f9f5d9;
-    --pass: #146c43; --pass-soft: #e8f6ee; --fail: #b42318; --fail-soft: #fef0ee;
-    --grade-A: #146c43; --grade-B: #437012; --grade-C: #786200; --grade-D: #9a4700; --grade-E: #b42318;
-    --header: #ffffff; --header-text: #111827;
-    --shadow: 0 1px 2px rgba(16, 24, 40, .05);
-    --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
-}
-:root[data-theme="dark"] {
-    color-scheme: dark;
-    --text: #eef0f4; --muted: #b3b9c6; --background: #0f1117; --surface: #171a22; --sunken: #1e222c;
-    --border: #2a2f3a; --strong-border: #3b4250; --accent: #a9b3ff; --accent-hover: #c4cbff; --accent-soft: #222842; --on-accent: #0f1117;
-    --critical: #ff9b91; --critical-soft: #35191a; --major: #ffbb7a; --major-soft: #33230f; --minor: #ebd673; --minor-soft: #2e2a12;
-    --pass: #82dcaa; --pass-soft: #12291d; --fail: #ff9b91; --fail-soft: #35191a;
-    --grade-A: #146c43; --grade-B: #437012; --grade-C: #786200; --grade-D: #9a4700; --grade-E: #b42318;
-    --header: #171a22; --header-text: #eef0f4;
-    --shadow: none;
-}
-* { box-sizing: border-box; }
-html { scroll-padding-top: 5rem; }
-body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text); background: var(--background); -webkit-font-smoothing: antialiased; }
-a { color: var(--accent); text-underline-offset: 3px; }
-a:hover { color: var(--accent-hover); }
-:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
-main:focus { outline: none; }
-code { font: .88em var(--mono); }
-button { font: inherit; color: inherit; }
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.muted { color: var(--muted); }
-.skip { position: absolute; left: -999px; top: .75rem; z-index: 20; background: var(--surface); color: var(--text); border: 2px solid var(--accent); border-radius: 8px; padding: .5rem 1rem; }
-.skip:focus { left: .75rem; }
-@media (prefers-reduced-motion: no-preference) { .card, .button, .tab { transition: border-color .15s, background-color .15s, color .15s; } }
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Audit Studio</title>
+        <script>
+            // Apply the saved theme before the first paint.
+            try {
+                const theme = localStorage.getItem('studio-theme');
+                if (theme) document.documentElement.dataset.theme = theme;
+            } catch {}
+        </script>
+        <style>
+            :root {
+                color-scheme: light;
+                --text: #111827;
+                --muted: #4b5563;
+                --background: #f6f7f9;
+                --surface: #ffffff;
+                --sunken: #f1f3f6;
+                --border: #e3e6eb;
+                --strong-border: #c9ced6;
+                --accent: #3341b8;
+                --accent-hover: #27329a;
+                --accent-soft: #eef0ff;
+                --on-accent: #ffffff;
+                --critical: #b42318;
+                --critical-soft: #fef0ee;
+                --major: #9a4700;
+                --major-soft: #fff4e6;
+                --minor: #5f5300;
+                --minor-soft: #f9f5d9;
+                --pass: #146c43;
+                --pass-soft: #e8f6ee;
+                --fail: #b42318;
+                --fail-soft: #fef0ee;
+                --grade-A: #146c43;
+                --grade-B: #437012;
+                --grade-C: #786200;
+                --grade-D: #9a4700;
+                --grade-E: #b42318;
+                --header: #ffffff;
+                --header-text: #111827;
+                --shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
+                --mono: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, monospace;
+            }
+            :root[data-theme='dark'] {
+                color-scheme: dark;
+                --text: #eef0f4;
+                --muted: #b3b9c6;
+                --background: #0f1117;
+                --surface: #171a22;
+                --sunken: #1e222c;
+                --border: #2a2f3a;
+                --strong-border: #3b4250;
+                --accent: #a9b3ff;
+                --accent-hover: #c4cbff;
+                --accent-soft: #222842;
+                --on-accent: #0f1117;
+                --critical: #ff9b91;
+                --critical-soft: #35191a;
+                --major: #ffbb7a;
+                --major-soft: #33230f;
+                --minor: #ebd673;
+                --minor-soft: #2e2a12;
+                --pass: #82dcaa;
+                --pass-soft: #12291d;
+                --fail: #ff9b91;
+                --fail-soft: #35191a;
+                --grade-A: #146c43;
+                --grade-B: #437012;
+                --grade-C: #786200;
+                --grade-D: #9a4700;
+                --grade-E: #b42318;
+                --header: #171a22;
+                --header-text: #eef0f4;
+                --shadow: none;
+            }
+            * {
+                box-sizing: border-box;
+            }
+            html {
+                scroll-padding-top: 5rem;
+            }
+            body {
+                margin: 0;
+                font:
+                    16px/1.6 system-ui,
+                    -apple-system,
+                    'Segoe UI',
+                    Roboto,
+                    sans-serif;
+                color: var(--text);
+                background: var(--background);
+                -webkit-font-smoothing: antialiased;
+            }
+            a {
+                color: var(--accent);
+                text-underline-offset: 3px;
+            }
+            a:hover {
+                color: var(--accent-hover);
+            }
+            :focus-visible {
+                outline: 3px solid var(--accent);
+                outline-offset: 2px;
+                border-radius: 6px;
+            }
+            main:focus {
+                outline: none;
+            }
+            code {
+                font: 0.88em var(--mono);
+            }
+            button {
+                font: inherit;
+                color: inherit;
+            }
+            .sr-only {
+                position: absolute;
+                width: 1px;
+                height: 1px;
+                overflow: hidden;
+                clip: rect(0 0 0 0);
+                white-space: nowrap;
+            }
+            .muted {
+                color: var(--muted);
+            }
+            .skip {
+                position: absolute;
+                left: -999px;
+                top: 0.75rem;
+                z-index: 20;
+                background: var(--surface);
+                color: var(--text);
+                border: 2px solid var(--accent);
+                border-radius: 8px;
+                padding: 0.5rem 1rem;
+            }
+            .skip:focus {
+                left: 0.75rem;
+            }
+            @media (prefers-reduced-motion: no-preference) {
+                .card,
+                .button,
+                .tab {
+                    transition:
+                        border-color 0.15s,
+                        background-color 0.15s,
+                        color 0.15s;
+                }
+            }
 
-/* Header */
-.top { position: sticky; top: 0; z-index: 10; background: var(--header); color: var(--header-text); border-bottom: 1px solid var(--border); }
-.top-inner { max-width: 72rem; margin: 0 auto; padding: 0 1.25rem; height: 4rem; display: flex; align-items: center; gap: 1rem; }
-.brand { display: flex; align-items: center; gap: .6rem; color: inherit; text-decoration: none; font-weight: 700; font-size: 1.05rem; margin-right: auto; }
-.brand:hover { color: inherit; }
-.logo { display: grid; grid-template-columns: repeat(3, 6px); gap: 3px; align-items: end; }
-.logo i { border-radius: 2px; }
-.logo i:nth-child(1) { background: #6b8cff; height: 12px; } .logo i:nth-child(2) { background: #e9b730; height: 20px; } .logo i:nth-child(3) { background: #3cb878; height: 16px; }
-.top nav { display: flex; gap: .25rem; }
-.top nav a { color: var(--muted); text-decoration: none; padding: .45rem .8rem; border-radius: 8px; font-weight: 500; }
-.top nav a:hover { color: var(--text); background: var(--sunken); }
-.top nav a[aria-current="page"] { color: var(--text); background: var(--sunken); }
-.icon-button { display: inline-grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; color: var(--text); }
-.icon-button:hover { border-color: var(--strong-border); }
+            /* Header */
+            .top {
+                position: sticky;
+                top: 0;
+                z-index: 10;
+                background: var(--header);
+                color: var(--header-text);
+                border-bottom: 1px solid var(--border);
+            }
+            .top-inner {
+                max-width: 72rem;
+                margin: 0 auto;
+                padding: 0 1.25rem;
+                height: 4rem;
+                display: flex;
+                align-items: center;
+                gap: 1rem;
+            }
+            .brand {
+                display: flex;
+                align-items: center;
+                gap: 0.6rem;
+                color: inherit;
+                text-decoration: none;
+                font-weight: 700;
+                font-size: 1.05rem;
+                margin-right: auto;
+            }
+            .brand:hover {
+                color: inherit;
+            }
+            .logo {
+                display: grid;
+                grid-template-columns: repeat(3, 6px);
+                gap: 3px;
+                align-items: end;
+            }
+            .logo i {
+                border-radius: 2px;
+            }
+            .logo i:nth-child(1) {
+                background: #6b8cff;
+                height: 12px;
+            }
+            .logo i:nth-child(2) {
+                background: #e9b730;
+                height: 20px;
+            }
+            .logo i:nth-child(3) {
+                background: #3cb878;
+                height: 16px;
+            }
+            .top nav {
+                display: flex;
+                gap: 0.25rem;
+            }
+            .top nav a {
+                color: var(--muted);
+                text-decoration: none;
+                padding: 0.45rem 0.8rem;
+                border-radius: 8px;
+                font-weight: 500;
+            }
+            .top nav a:hover {
+                color: var(--text);
+                background: var(--sunken);
+            }
+            .top nav a[aria-current='page'] {
+                color: var(--text);
+                background: var(--sunken);
+            }
+            .icon-button {
+                display: inline-grid;
+                place-items: center;
+                width: 2.5rem;
+                height: 2.5rem;
+                border-radius: 8px;
+                border: 1px solid var(--border);
+                background: var(--surface);
+                cursor: pointer;
+                color: var(--text);
+            }
+            .icon-button:hover {
+                border-color: var(--strong-border);
+            }
 
-main { max-width: 72rem; margin: 0 auto; padding: 2rem 1.25rem 5rem; }
-h1 { font-size: 1.75rem; line-height: 1.25; margin: 0; letter-spacing: -.01em; }
-h2 { font-size: 1.2rem; line-height: 1.3; margin: 0; }
-.page-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; }
-.page-head .sub { margin: .35rem 0 0; color: var(--muted); }
-.back { display: inline-block; margin-bottom: .75rem; font-size: .95rem; }
-.section { margin-top: 2.5rem; }
-.section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
+            main {
+                max-width: 72rem;
+                margin: 0 auto;
+                padding: 2rem 1.25rem 5rem;
+            }
+            h1 {
+                font-size: 1.75rem;
+                line-height: 1.25;
+                margin: 0;
+                letter-spacing: -0.01em;
+            }
+            h2 {
+                font-size: 1.2rem;
+                line-height: 1.3;
+                margin: 0;
+            }
+            .page-head {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: flex-start;
+                justify-content: space-between;
+                gap: 1rem;
+                margin-bottom: 1.5rem;
+            }
+            .page-head .sub {
+                margin: 0.35rem 0 0;
+                color: var(--muted);
+            }
+            .back {
+                display: inline-block;
+                margin-bottom: 0.75rem;
+                font-size: 0.95rem;
+            }
+            .section {
+                margin-top: 2.5rem;
+            }
+            .section-head {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                justify-content: space-between;
+                gap: 0.75rem;
+                margin-bottom: 1rem;
+            }
 
-.button { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; min-height: 2.5rem; padding: .5rem 1.1rem; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); text-decoration: none; font-weight: 600; font-size: .95rem; cursor: pointer; }
-.button:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--on-accent); }
-.button.secondary { background: var(--surface); color: var(--text); border-color: var(--strong-border); }
-.button.secondary:hover { border-color: var(--text); }
-.button:disabled { opacity: .6; cursor: default; }
-select, input[type="text"], input[type="search"] { min-height: 2.5rem; padding: .45rem .75rem; border: 1px solid var(--strong-border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: .95rem; }
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); }
+            .button {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                gap: 0.45rem;
+                min-height: 2.5rem;
+                padding: 0.5rem 1.1rem;
+                border-radius: 8px;
+                border: 1px solid var(--accent);
+                background: var(--accent);
+                color: var(--on-accent);
+                text-decoration: none;
+                font-weight: 600;
+                font-size: 0.95rem;
+                cursor: pointer;
+            }
+            .button:hover {
+                background: var(--accent-hover);
+                border-color: var(--accent-hover);
+                color: var(--on-accent);
+            }
+            .button.secondary {
+                background: var(--surface);
+                color: var(--text);
+                border-color: var(--strong-border);
+            }
+            .button.secondary:hover {
+                border-color: var(--text);
+            }
+            .button:disabled {
+                opacity: 0.6;
+                cursor: default;
+            }
+            select,
+            input[type='text'],
+            input[type='search'] {
+                min-height: 2.5rem;
+                padding: 0.45rem 0.75rem;
+                border: 1px solid var(--strong-border);
+                border-radius: 8px;
+                background: var(--surface);
+                color: var(--text);
+                font: inherit;
+                font-size: 0.95rem;
+            }
+            .card {
+                background: var(--surface);
+                border: 1px solid var(--border);
+                border-radius: 14px;
+                box-shadow: var(--shadow);
+            }
 
-/* Grades and severities */
-.grade { display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 9px; color: #fff; font-weight: 800; font-size: 1.1rem; flex: none; }
-.grade.lg { width: 3rem; height: 3rem; border-radius: 12px; font-size: 1.5rem; }
-.grade.sm { width: 1.6rem; height: 1.6rem; border-radius: 6px; font-size: .85rem; }
-.grade-A { background: var(--grade-A); } .grade-B { background: var(--grade-B); } .grade-C { background: var(--grade-C); } .grade-D { background: var(--grade-D); } .grade-E { background: var(--grade-E); }
-.sev { display: inline-flex; align-items: center; gap: .4rem; font-size: .85rem; font-weight: 600; white-space: nowrap; }
-.sev::before { content: ""; width: .6rem; height: .6rem; border-radius: 50%; background: currentColor; flex: none; }
-.sev-critical { color: var(--critical); } .sev-major { color: var(--major); } .sev-minor { color: var(--minor); }
-.status { display: inline-flex; align-items: center; gap: .4rem; padding: .25rem .7rem; border-radius: 999px; font-size: .85rem; font-weight: 600; white-space: nowrap; }
-.status.pass { background: var(--pass-soft); color: var(--pass); } .status.fail { background: var(--fail-soft); color: var(--fail); }
-.icon-svg { width: 1em; height: 1em; flex: none; }
-.counts { display: flex; flex-wrap: wrap; gap: .25rem 1rem; color: var(--muted); font-size: .92rem; }
-.counts b { color: var(--text); font-variant-numeric: tabular-nums; }
-.good { color: var(--pass); } .bad { color: var(--fail); }
+            /* Grades and severities */
+            .grade {
+                display: inline-grid;
+                place-items: center;
+                width: 2.25rem;
+                height: 2.25rem;
+                border-radius: 9px;
+                color: #fff;
+                font-weight: 800;
+                font-size: 1.1rem;
+                flex: none;
+            }
+            .grade.lg {
+                width: 3rem;
+                height: 3rem;
+                border-radius: 12px;
+                font-size: 1.5rem;
+            }
+            .grade.sm {
+                width: 1.6rem;
+                height: 1.6rem;
+                border-radius: 6px;
+                font-size: 0.85rem;
+            }
+            .grade-A {
+                background: var(--grade-A);
+            }
+            .grade-B {
+                background: var(--grade-B);
+            }
+            .grade-C {
+                background: var(--grade-C);
+            }
+            .grade-D {
+                background: var(--grade-D);
+            }
+            .grade-E {
+                background: var(--grade-E);
+            }
+            .sev {
+                display: inline-flex;
+                align-items: center;
+                gap: 0.4rem;
+                font-size: 0.85rem;
+                font-weight: 600;
+                white-space: nowrap;
+            }
+            .sev::before {
+                content: '';
+                width: 0.6rem;
+                height: 0.6rem;
+                border-radius: 50%;
+                background: currentColor;
+                flex: none;
+            }
+            .sev-critical {
+                color: var(--critical);
+            }
+            .sev-major {
+                color: var(--major);
+            }
+            .sev-minor {
+                color: var(--minor);
+            }
+            .status {
+                display: inline-flex;
+                align-items: center;
+                gap: 0.4rem;
+                padding: 0.25rem 0.7rem;
+                border-radius: 999px;
+                font-size: 0.85rem;
+                font-weight: 600;
+                white-space: nowrap;
+            }
+            .status.pass {
+                background: var(--pass-soft);
+                color: var(--pass);
+            }
+            .status.fail {
+                background: var(--fail-soft);
+                color: var(--fail);
+            }
+            .icon-svg {
+                width: 1em;
+                height: 1em;
+                flex: none;
+            }
+            .counts {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.25rem 1rem;
+                color: var(--muted);
+                font-size: 0.92rem;
+            }
+            .counts b {
+                color: var(--text);
+                font-variant-numeric: tabular-nums;
+            }
+            .good {
+                color: var(--pass);
+            }
+            .bad {
+                color: var(--fail);
+            }
 
-/* Projects */
-.overview { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin: 0 0 1.75rem; padding: 0; list-style: none; color: var(--muted); }
-.overview b { color: var(--text); font-size: 1.15rem; }
-.projects { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 1rem; }
-.project { position: relative; padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; }
-.project:hover { border-color: var(--accent); }
-.project:focus-within { border-color: var(--accent); }
-.project .row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
-.project h2 { font-size: 1.1rem; }
-.project h2 a { color: var(--text); text-decoration: none; }
-.project h2 a:focus-visible { outline: none; }
-.project h2 a::after { content: ""; position: absolute; inset: 0; border-radius: 14px; }
-.project h2 a:focus-visible::after { outline: 3px solid var(--accent); outline-offset: 2px; }
-.project .grades { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
-.project .grades > span { display: inline-flex; align-items: center; gap: .5rem; font-size: .92rem; }
-.project .foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; font-size: .88rem; color: var(--muted); }
+            /* Projects */
+            .overview {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.5rem 2rem;
+                margin: 0 0 1.75rem;
+                padding: 0;
+                list-style: none;
+                color: var(--muted);
+            }
+            .overview b {
+                color: var(--text);
+                font-size: 1.15rem;
+            }
+            .projects {
+                display: grid;
+                grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+                gap: 1rem;
+            }
+            .project {
+                position: relative;
+                padding: 1.25rem;
+                display: flex;
+                flex-direction: column;
+                gap: 1rem;
+            }
+            .project:hover {
+                border-color: var(--accent);
+            }
+            .project:focus-within {
+                border-color: var(--accent);
+            }
+            .project .row {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 0.75rem;
+            }
+            .project h2 {
+                font-size: 1.1rem;
+            }
+            .project h2 a {
+                color: var(--text);
+                text-decoration: none;
+            }
+            .project h2 a:focus-visible {
+                outline: none;
+            }
+            .project h2 a::after {
+                content: '';
+                position: absolute;
+                inset: 0;
+                border-radius: 14px;
+            }
+            .project h2 a:focus-visible::after {
+                outline: 3px solid var(--accent);
+                outline-offset: 2px;
+            }
+            .project .grades {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.5rem 1.25rem;
+            }
+            .project .grades > span {
+                display: inline-flex;
+                align-items: center;
+                gap: 0.5rem;
+                font-size: 0.92rem;
+            }
+            .project .foot {
+                display: flex;
+                flex-wrap: wrap;
+                justify-content: space-between;
+                gap: 0.5rem;
+                font-size: 0.88rem;
+                color: var(--muted);
+            }
 
-/* Project page */
-.meta { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; color: var(--muted); font-size: .95rem; margin-top: .4rem; }
-.meta a { white-space: nowrap; }
-.gate { display: flex; align-items: center; gap: .9rem; padding: 1rem 1.25rem; border-radius: 14px; margin-bottom: 1.25rem; }
-.gate.pass { background: var(--pass-soft); color: var(--pass); } .gate.fail { background: var(--fail-soft); color: var(--fail); }
-.gate p { margin: 0; color: var(--text); }
-.gate strong { color: inherit; }
-.axes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
-@media (max-width: 760px) { .axes { grid-template-columns: 1fr; } }
-.axis-card { display: flex; align-items: center; gap: 1rem; padding: 1rem 1.1rem; text-align: left; cursor: pointer; width: 100%; }
-.axis-card:hover { border-color: var(--strong-border); }
-.axis-card[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.axis-card .name { display: block; font-weight: 700; }
-.axis-card .detail { display: block; color: var(--muted); font-size: .9rem; }
-.axis-card .hint { margin-left: auto; color: var(--muted); font-size: .85rem; }
-.axis-card[aria-pressed="true"] .hint { color: var(--accent); font-weight: 600; }
+            /* Project page */
+            .meta {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 0.25rem 1rem;
+                color: var(--muted);
+                font-size: 0.95rem;
+                margin-top: 0.4rem;
+            }
+            .meta a {
+                white-space: nowrap;
+            }
+            .gate {
+                display: flex;
+                align-items: center;
+                gap: 0.9rem;
+                padding: 1rem 1.25rem;
+                border-radius: 14px;
+                margin-bottom: 1.25rem;
+            }
+            .gate.pass {
+                background: var(--pass-soft);
+                color: var(--pass);
+            }
+            .gate.fail {
+                background: var(--fail-soft);
+                color: var(--fail);
+            }
+            .gate p {
+                margin: 0;
+                color: var(--text);
+            }
+            .gate strong {
+                color: inherit;
+            }
+            .axes {
+                display: grid;
+                grid-template-columns: repeat(3, 1fr);
+                gap: 1rem;
+            }
+            @media (max-width: 760px) {
+                .axes {
+                    grid-template-columns: 1fr;
+                }
+            }
+            .axis-card {
+                display: flex;
+                align-items: center;
+                gap: 1rem;
+                padding: 1rem 1.1rem;
+                text-align: left;
+                cursor: pointer;
+                width: 100%;
+            }
+            .axis-card:hover {
+                border-color: var(--strong-border);
+            }
+            .axis-card[aria-pressed='true'] {
+                border-color: var(--accent);
+                box-shadow: inset 0 0 0 1px var(--accent);
+            }
+            .axis-card .name {
+                display: block;
+                font-weight: 700;
+            }
+            .axis-card .detail {
+                display: block;
+                color: var(--muted);
+                font-size: 0.9rem;
+            }
+            .axis-card .hint {
+                margin-left: auto;
+                color: var(--muted);
+                font-size: 0.85rem;
+            }
+            .axis-card[aria-pressed='true'] .hint {
+                color: var(--accent);
+                font-weight: 600;
+            }
 
-.tabs { display: flex; flex-wrap: wrap; gap: .4rem; }
-.tab { display: inline-flex; align-items: center; gap: .45rem; min-height: 2.5rem; padding: .4rem .9rem; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; font-size: .92rem; font-weight: 500; }
-.tab:hover { border-color: var(--strong-border); }
-.tab[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--surface); }
-.tab[aria-pressed="true"] .sev { color: inherit; }
-.tab .n { font-variant-numeric: tabular-nums; opacity: .8; }
-.filters { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-bottom: 1rem; }
-.filters input[type="search"] { flex: 1 1 14rem; }
-.check { display: inline-flex; align-items: center; gap: .45rem; font-size: .92rem; cursor: pointer; }
-.check input { width: 1.1rem; height: 1.1rem; accent-color: var(--accent); }
-.result-count { color: var(--muted); font-size: .92rem; margin: 0 0 .75rem; }
-.result-count button { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+            .tabs {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.4rem;
+            }
+            .tab {
+                display: inline-flex;
+                align-items: center;
+                gap: 0.45rem;
+                min-height: 2.5rem;
+                padding: 0.4rem 0.9rem;
+                border-radius: 999px;
+                border: 1px solid var(--border);
+                background: var(--surface);
+                cursor: pointer;
+                font-size: 0.92rem;
+                font-weight: 500;
+            }
+            .tab:hover {
+                border-color: var(--strong-border);
+            }
+            .tab[aria-pressed='true'] {
+                background: var(--text);
+                border-color: var(--text);
+                color: var(--surface);
+            }
+            .tab[aria-pressed='true'] .sev {
+                color: inherit;
+            }
+            .tab .n {
+                font-variant-numeric: tabular-nums;
+                opacity: 0.8;
+            }
+            .filters {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 0.75rem;
+                margin-bottom: 1rem;
+            }
+            .filters input[type='search'] {
+                flex: 1 1 14rem;
+            }
+            .check {
+                display: inline-flex;
+                align-items: center;
+                gap: 0.45rem;
+                font-size: 0.92rem;
+                cursor: pointer;
+            }
+            .check input {
+                width: 1.1rem;
+                height: 1.1rem;
+                accent-color: var(--accent);
+            }
+            .result-count {
+                color: var(--muted);
+                font-size: 0.92rem;
+                margin: 0 0 0.75rem;
+            }
+            .result-count button {
+                border: 0;
+                background: none;
+                padding: 0;
+                color: var(--accent);
+                text-decoration: underline;
+                text-underline-offset: 3px;
+                cursor: pointer;
+            }
 
-.file-group { margin: 1.5rem 0 .5rem; font: 600 .9rem var(--mono); color: var(--muted); overflow-wrap: anywhere; }
-.issues { display: flex; flex-direction: column; gap: .6rem; }
-details.issue { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
-details.issue > summary { list-style: none; display: flex; align-items: flex-start; gap: .9rem; padding: .9rem 1.1rem; cursor: pointer; }
-details.issue > summary::-webkit-details-marker { display: none; }
-details.issue > summary:hover { background: var(--sunken); }
-details.issue .chev { margin-top: .3rem; color: var(--muted); transition: transform .15s; }
-details.issue[open] .chev { transform: rotate(90deg); }
-details.issue .s-main { flex: 1; min-width: 0; }
-details.issue .s-title { display: block; font-weight: 600; line-height: 1.4; }
-details.issue .s-where { display: flex; flex-wrap: wrap; gap: .2rem .9rem; margin-top: .25rem; font-size: .88rem; color: var(--muted); }
-details.issue .s-where code { font-size: .85rem; overflow-wrap: anywhere; }
-details.issue .s-sev { width: 5.5rem; flex: none; margin-top: .05rem; }
-details.issue[open] > summary { border-bottom: 1px solid var(--border); }
-@media (max-width: 600px) {
-    details.issue > summary { flex-wrap: wrap; gap: .35rem .75rem; }
-    details.issue .s-sev { width: auto; order: -1; }
-    details.issue .s-main { flex-basis: 100%; }
-    details.issue .chev { display: none; }
-}
-.issue .body { padding: 1.1rem 1.25rem 1.25rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; max-width: 60rem; }
-.issue .body p { margin: 0; }
-.issue .label { display: block; font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: .3rem; }
-.fix { background: var(--pass-soft); border-radius: 10px; padding: .85rem 1rem; }
-.fix .label { color: var(--pass); }
-.code { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
-.code .name { padding: .4rem .8rem; background: var(--sunken); font: .82rem var(--mono); color: var(--muted); border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
-.code .scroll { overflow-x: auto; }
-.code table { border-collapse: collapse; width: 100%; font: .85rem/1.6 var(--mono); }
-.code td { padding: 0 .8rem; white-space: pre; }
-.code td.n { width: 1%; text-align: right; color: var(--muted); user-select: none; border-right: 1px solid var(--border); }
-.code tr.hit td { background: var(--major-soft); }
-.code tr.hit td.n { color: var(--major); font-weight: 700; }
-.issue .links { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; font-size: .92rem; color: var(--muted); }
-.issue .links details summary { cursor: pointer; color: var(--accent); }
-.issue .links details p { margin-top: .4rem; }
-.empty { padding: 2.5rem 1rem; text-align: center; color: var(--muted); }
+            .file-group {
+                margin: 1.5rem 0 0.5rem;
+                font: 600 0.9rem var(--mono);
+                color: var(--muted);
+                overflow-wrap: anywhere;
+            }
+            .issues {
+                display: flex;
+                flex-direction: column;
+                gap: 0.6rem;
+            }
+            details.issue {
+                background: var(--surface);
+                border: 1px solid var(--border);
+                border-radius: 12px;
+                overflow: hidden;
+            }
+            details.issue > summary {
+                list-style: none;
+                display: flex;
+                align-items: flex-start;
+                gap: 0.9rem;
+                padding: 0.9rem 1.1rem;
+                cursor: pointer;
+            }
+            details.issue > summary::-webkit-details-marker {
+                display: none;
+            }
+            details.issue > summary:hover {
+                background: var(--sunken);
+            }
+            details.issue .chev {
+                margin-top: 0.3rem;
+                color: var(--muted);
+                transition: transform 0.15s;
+            }
+            details.issue[open] .chev {
+                transform: rotate(90deg);
+            }
+            details.issue .s-main {
+                flex: 1;
+                min-width: 0;
+            }
+            details.issue .s-title {
+                display: block;
+                font-weight: 600;
+                line-height: 1.4;
+            }
+            details.issue .s-where {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.2rem 0.9rem;
+                margin-top: 0.25rem;
+                font-size: 0.88rem;
+                color: var(--muted);
+            }
+            details.issue .s-where code {
+                font-size: 0.85rem;
+                overflow-wrap: anywhere;
+            }
+            details.issue .s-sev {
+                width: 5.5rem;
+                flex: none;
+                margin-top: 0.05rem;
+            }
+            details.issue[open] > summary {
+                border-bottom: 1px solid var(--border);
+            }
+            @media (max-width: 600px) {
+                details.issue > summary {
+                    flex-wrap: wrap;
+                    gap: 0.35rem 0.75rem;
+                }
+                details.issue .s-sev {
+                    width: auto;
+                    order: -1;
+                }
+                details.issue .s-main {
+                    flex-basis: 100%;
+                }
+                details.issue .chev {
+                    display: none;
+                }
+            }
+            .issue .body {
+                padding: 1.1rem 1.25rem 1.25rem;
+                display: grid;
+                grid-template-columns: minmax(0, 1fr);
+                gap: 1rem;
+                max-width: 60rem;
+            }
+            .issue .body p {
+                margin: 0;
+            }
+            .issue .label {
+                display: block;
+                font-size: 0.8rem;
+                font-weight: 700;
+                text-transform: uppercase;
+                letter-spacing: 0.05em;
+                color: var(--muted);
+                margin-bottom: 0.3rem;
+            }
+            .fix {
+                background: var(--pass-soft);
+                border-radius: 10px;
+                padding: 0.85rem 1rem;
+            }
+            .fix .label {
+                color: var(--pass);
+            }
+            .code {
+                border: 1px solid var(--border);
+                border-radius: 10px;
+                overflow: hidden;
+            }
+            .code .name {
+                padding: 0.4rem 0.8rem;
+                background: var(--sunken);
+                font: 0.82rem var(--mono);
+                color: var(--muted);
+                border-bottom: 1px solid var(--border);
+                overflow-wrap: anywhere;
+            }
+            .code .scroll {
+                overflow-x: auto;
+            }
+            .code table {
+                border-collapse: collapse;
+                width: 100%;
+                font: 0.85rem/1.6 var(--mono);
+            }
+            .code td {
+                padding: 0 0.8rem;
+                white-space: pre;
+            }
+            .code td.n {
+                width: 1%;
+                text-align: right;
+                color: var(--muted);
+                user-select: none;
+                border-right: 1px solid var(--border);
+            }
+            .code tr.hit td {
+                background: var(--major-soft);
+            }
+            .code tr.hit td.n {
+                color: var(--major);
+                font-weight: 700;
+            }
+            .issue .links {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.4rem 1.25rem;
+                font-size: 0.92rem;
+                color: var(--muted);
+            }
+            .issue .links details summary {
+                cursor: pointer;
+                color: var(--accent);
+            }
+            .issue .links details p {
+                margin-top: 0.4rem;
+            }
+            .empty {
+                padding: 2.5rem 1rem;
+                text-align: center;
+                color: var(--muted);
+            }
 
-details.help { margin-top: 3rem; color: var(--muted); }
-details.help summary { cursor: pointer; color: var(--accent); width: fit-content; }
-details.help .card { margin-top: .75rem; padding: 1rem 1.25rem; }
-details.help table { border-collapse: collapse; margin: .5rem 0; }
-details.help td, details.help th { padding: .3rem 1rem .3rem 0; text-align: left; vertical-align: middle; }
+            details.help {
+                margin-top: 3rem;
+                color: var(--muted);
+            }
+            details.help summary {
+                cursor: pointer;
+                color: var(--accent);
+                width: fit-content;
+            }
+            details.help .card {
+                margin-top: 0.75rem;
+                padding: 1rem 1.25rem;
+            }
+            details.help table {
+                border-collapse: collapse;
+                margin: 0.5rem 0;
+            }
+            details.help td,
+            details.help th {
+                padding: 0.3rem 1rem 0.3rem 0;
+                text-align: left;
+                vertical-align: middle;
+            }
 
-/* Compare */
-.deltas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 1rem; margin-bottom: 1rem; }
-.deltas .card { padding: 1rem 1.25rem; }
-.deltas .value { font-size: 2rem; font-weight: 800; line-height: 1.1; }
-.grade-change { display: flex; flex-wrap: wrap; gap: .75rem 2rem; padding: 1rem 1.25rem; margin-bottom: 1rem; }
-.grade-change > span { display: inline-flex; align-items: center; gap: .5rem; }
+            /* Compare */
+            .deltas {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+                gap: 1rem;
+                margin-bottom: 1rem;
+            }
+            .deltas .card {
+                padding: 1rem 1.25rem;
+            }
+            .deltas .value {
+                font-size: 2rem;
+                font-weight: 800;
+                line-height: 1.1;
+            }
+            .grade-change {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.75rem 2rem;
+                padding: 1rem 1.25rem;
+                margin-bottom: 1rem;
+            }
+            .grade-change > span {
+                display: inline-flex;
+                align-items: center;
+                gap: 0.5rem;
+            }
 
-/* New audit */
-form.launch { display: grid; gap: 1.25rem; max-width: 40rem; padding: 1.5rem; }
-form.launch .field-label { display: block; font-weight: 600; margin-bottom: .35rem; }
-form.launch input[type="text"], form.launch select { width: 100%; }
-form.launch fieldset { border: 1px solid var(--border); border-radius: 10px; padding: .75rem 1rem 1rem; margin: 0; }
-form.launch legend { font-weight: 600; padding: 0 .3rem; }
-form.launch fieldset .check { margin-right: 1.25rem; }
-form.launch .hint { font-size: .88rem; color: var(--muted); margin: .35rem 0 0; }
-.log { background: #0d1017; color: #e1e4ea; font: .82rem/1.55 var(--mono); padding: 1rem; border-radius: 12px; max-height: 26rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-.notice { padding: .85rem 1rem; border-radius: 10px; background: var(--accent-soft); }
-.notice.error { background: var(--fail-soft); color: var(--fail); }
+            /* New audit */
+            form.launch {
+                display: grid;
+                gap: 1.25rem;
+                max-width: 40rem;
+                padding: 1.5rem;
+            }
+            form.launch .field-label {
+                display: block;
+                font-weight: 600;
+                margin-bottom: 0.35rem;
+            }
+            form.launch input[type='text'],
+            form.launch select {
+                width: 100%;
+            }
+            form.launch fieldset {
+                border: 1px solid var(--border);
+                border-radius: 10px;
+                padding: 0.75rem 1rem 1rem;
+                margin: 0;
+            }
+            form.launch legend {
+                font-weight: 600;
+                padding: 0 0.3rem;
+            }
+            form.launch fieldset .check {
+                margin-right: 1.25rem;
+            }
+            form.launch .hint {
+                font-size: 0.88rem;
+                color: var(--muted);
+                margin: 0.35rem 0 0;
+            }
+            .log {
+                background: #0d1017;
+                color: #e1e4ea;
+                font: 0.82rem/1.55 var(--mono);
+                padding: 1rem;
+                border-radius: 12px;
+                max-height: 26rem;
+                overflow: auto;
+                white-space: pre-wrap;
+                overflow-wrap: anywhere;
+            }
+            .notice {
+                padding: 0.85rem 1rem;
+                border-radius: 10px;
+                background: var(--accent-soft);
+            }
+            .notice.error {
+                background: var(--fail-soft);
+                color: var(--fail);
+            }
 
-@media (max-width: 600px) {
-    body { font-size: 15px; }
-    h1 { font-size: 1.45rem; }
-    main { padding-top: 1.25rem; }
-    .top-inner { gap: .5rem; }
-    .top nav a { padding: .45rem .55rem; }
-    .brand .brand-text { display: none; }
-    .page-head .button { width: 100%; }
-}
-</style>
-</head>
-<body>
-<a class="skip" href="#view" id="skip">Skip to content</a>
-<header class="top">
-    <div class="top-inner">
-        <a class="brand" href="#/"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span><span class="brand-text">Audit Studio</span><span class="sr-only"> home</span></a>
-        <nav aria-label="Main"><a href="#/" data-nav="home">Projects</a><a href="#/new" data-nav="new">New audit</a></nav>
-        <button type="button" class="icon-button" id="theme"></button>
-    </div>
-</header>
-<main id="view" tabindex="-1"><p class="muted">Loading…</p></main>
-<script>
-"use strict";
-const AXES = [
-    {key: "accessibility", label: "Accessibility", what: "Can everyone use the site, including with a screen reader or a keyboard (RGAA, WCAG)."},
-    {key: "security", label: "Security", what: "Can the application be attacked: injections, secrets, access control, vulnerable dependencies (OWASP)."},
-    {key: "green-it", label: "Green IT", what: "Does it waste resources: heavy files, useless requests, costly processing (RGESN)."}
-];
-const AXIS = Object.fromEntries(AXES.map((a) => [a.key, a]));
-const SEVERITIES = ["critical", "major", "minor"];
-const SEVERITY_LABEL = {critical: "Critical", major: "Major", minor: "Minor"};
-const RANK = {critical: 0, major: 1, minor: 2};
+            @media (max-width: 600px) {
+                body {
+                    font-size: 15px;
+                }
+                h1 {
+                    font-size: 1.45rem;
+                }
+                main {
+                    padding-top: 1.25rem;
+                }
+                .top-inner {
+                    gap: 0.5rem;
+                }
+                .top nav a {
+                    padding: 0.45rem 0.55rem;
+                }
+                .brand .brand-text {
+                    display: none;
+                }
+                .page-head .button {
+                    width: 100%;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <a class="skip" href="#view" id="skip">Skip to content</a>
+        <header class="top">
+            <div class="top-inner">
+                <a class="brand" href="#/"
+                    ><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span
+                    ><span class="brand-text">Audit Studio</span><span class="sr-only"> home</span></a
+                >
+                <nav aria-label="Main">
+                    <a href="#/" data-nav="home">Projects</a><a href="#/new" data-nav="new">New audit</a>
+                </nav>
+                <button type="button" class="icon-button" id="theme"></button>
+            </div>
+        </header>
+        <main id="view" tabindex="-1"><p class="muted">Loading…</p></main>
+        <script>
+            'use strict';
+            const AXES = [
+                {
+                    key: 'accessibility',
+                    label: 'Accessibility',
+                    what: 'Can everyone use the site, including with a screen reader or a keyboard (RGAA, WCAG).'
+                },
+                {
+                    key: 'security',
+                    label: 'Security',
+                    what: 'Can the application be attacked: injections, secrets, access control, vulnerable dependencies (OWASP).'
+                },
+                {
+                    key: 'green-it',
+                    label: 'Green IT',
+                    what: 'Does it waste resources: heavy files, useless requests, costly processing (RGESN).'
+                }
+            ];
+            const AXIS = Object.fromEntries(AXES.map((a) => [a.key, a]));
+            const SEVERITIES = ['critical', 'major', 'minor'];
+            const SEVERITY_LABEL = {critical: 'Critical', major: 'Major', minor: 'Minor'};
+            const RANK = {critical: 0, major: 1, minor: 2};
 
-let view = document.getElementById("view");
-let state = {runs: [], repositories: {}};
-let liveSource = null;
+            let view = document.getElementById('view');
+            let state = {runs: [], repositories: {}, isAxisChoiceAvailable: false};
+            let liveSource = null;
 
-const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
-const enc = encodeURIComponent;
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-const ICONS = {check: "M4 12.5l5 5L20 6.5", cross: "M6 6l12 12M18 6L6 18", chevron: "M9 5l7 7-7 7", sun: "M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", moon: "M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z", arrow: "M15 5l-7 7 7 7"};
-const icon = (name, size = "1em") => `<svg class="icon-svg" style="width:${size};height:${size}" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS[name]}"/></svg>`;
-const formatDate = (iso) => { const d = new Date(iso); return isNaN(d) ? esc(iso) : d.toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"}); };
-function ago(iso) {
-    const seconds = (new Date(iso) - Date.now()) / 1000;
-    if (isNaN(seconds)) return esc(iso);
-    const rtf = new Intl.RelativeTimeFormat("en", {numeric: "auto"});
-    for (const [unit, size] of [["day", 86400], ["hour", 3600], ["minute", 60]]) if (Math.abs(seconds) >= size) return rtf.format(Math.round(seconds / size), unit);
-    return "just now";
-}
-const modelName = (model) => { const m = /claude-(\w+)/.exec(model ?? ""); return m ? m[1][0].toUpperCase() + m[1].slice(1) : model; };
-const formatCost = (cost) => cost === null || cost === undefined ? "" : cost < 0.01 ? "< $0.01" : `≈ $${cost.toFixed(2)}`;
-const totals = (axes) => { const t = {critical: 0, major: 0, minor: 0}; for (const a of AXES) for (const s of SEVERITIES) t[s] += axes[a.key].counts[s]; return t; };
-const sum = (counts) => SEVERITIES.reduce((n, s) => n + counts[s], 0);
-const runsOf = (repository) => state.runs.filter((r) => r.repository === repository);
-const countsLine = (counts) => `<span class="counts">${SEVERITIES.map((s) => `<span class="sev sev-${s}"><span><b>${counts[s]}</b> ${s}</span></span>`).join("")}</span>`;
+            const esc = (value) =>
+                String(value ?? '').replace(
+                    /[&<>"']/g,
+                    (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]
+                );
+            const enc = encodeURIComponent;
+            const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+            const ICONS = {
+                check: 'M4 12.5l5 5L20 6.5',
+                cross: 'M6 6l12 12M18 6L6 18',
+                chevron: 'M9 5l7 7-7 7',
+                sun: 'M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',
+                moon: 'M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z',
+                arrow: 'M15 5l-7 7 7 7'
+            };
+            const icon = (name, size = '1em') =>
+                `<svg class="icon-svg" style="width:${size};height:${size}" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS[name]}"/></svg>`;
+            const formatDate = (iso) => {
+                const d = new Date(iso);
+                return isNaN(d)
+                    ? esc(iso)
+                    : d.toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'});
+            };
+            function ago(iso) {
+                const seconds = (new Date(iso) - Date.now()) / 1000;
+                if (isNaN(seconds)) return esc(iso);
+                const rtf = new Intl.RelativeTimeFormat('en', {numeric: 'auto'});
+                for (const [unit, size] of [
+                    ['day', 86400],
+                    ['hour', 3600],
+                    ['minute', 60]
+                ])
+                    if (Math.abs(seconds) >= size) return rtf.format(Math.round(seconds / size), unit);
+                return 'just now';
+            }
+            const modelName = (model) => {
+                const m = /claude-(\w+)/.exec(model ?? '');
+                return m ? m[1][0].toUpperCase() + m[1].slice(1) : model;
+            };
+            const formatCost = (cost) =>
+                cost === null || cost === undefined ? '' : cost < 0.01 ? '< $0.01' : `≈ $${cost.toFixed(2)}`;
+            const totals = (axes) => {
+                const t = {critical: 0, major: 0, minor: 0};
+                for (const a of AXES) for (const s of SEVERITIES) t[s] += axes[a.key].counts[s];
+                return t;
+            };
+            const sum = (counts) => SEVERITIES.reduce((n, s) => n + counts[s], 0);
+            const runsOf = (repository) => state.runs.filter((r) => r.repository === repository);
+            const countsLine = (counts) =>
+                `<span class="counts">${SEVERITIES.map((s) => `<span class="sev sev-${s}"><span><b>${counts[s]}</b> ${s}</span></span>`).join('')}</span>`;
 
-function gateSentence(run) {
-    if (run.gate.passed) return `<strong>Quality gate passed.</strong> No critical problem, and every axis is graded C or better.`;
-    const critical = totals(run.axes).critical;
-    const low = AXES.filter((a) => run.axes[a.key].grade > "C").map((a) => a.label);
-    const parts = [];
-    if (critical) parts.push(`${plural(critical, "critical problem")} to fix`);
-    if (low.length) parts.push(`${low.join(", ").replace(/, ([^,]*)$/, " and $1")} graded below C`);
-    return `<strong>Quality gate failed:</strong> ${parts.join("; ")}.`;
-}
+            function gateSentence(run) {
+                if (run.gate.passed)
+                    return `<strong>Quality gate passed.</strong> No critical problem, and every axis is graded C or better.`;
+                const critical = totals(run.axes).critical;
+                const low = AXES.filter((a) => run.axes[a.key].grade > 'C').map((a) => a.label);
+                const parts = [];
+                if (critical) parts.push(`${plural(critical, 'critical problem')} to fix`);
+                if (low.length)
+                    parts.push(`${low.join(', ').replace(/, ([^,]*)$/, ' and $1')} graded below C`);
+                return `<strong>Quality gate failed:</strong> ${parts.join('; ')}.`;
+            }
 
-// ------------------------------------------------------------------ Theme
+            // ------------------------------------------------------------------ Theme
 
-function currentTheme() {
-    return document.documentElement.dataset.theme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-}
-function drawThemeButton() {
-    const next = currentTheme() === "dark" ? "light" : "dark";
-    const button = document.getElementById("theme");
-    button.innerHTML = icon(next === "dark" ? "moon" : "sun", "1.2rem");
-    button.setAttribute("aria-label", `Switch to ${next} theme`);
-    button.title = `Switch to ${next} theme`;
-}
-document.getElementById("theme").addEventListener("click", () => {
-    const next = currentTheme() === "dark" ? "light" : "dark";
-    document.documentElement.dataset.theme = next;
-    try { localStorage.setItem("studio-theme", next); } catch {}
-    drawThemeButton();
-});
-if (!document.documentElement.dataset.theme) document.documentElement.dataset.theme = currentTheme();
-drawThemeButton();
+            function currentTheme() {
+                return (
+                    document.documentElement.dataset.theme ??
+                    (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+                );
+            }
+            function drawThemeButton() {
+                const next = currentTheme() === 'dark' ? 'light' : 'dark';
+                const button = document.getElementById('theme');
+                button.innerHTML = icon(next === 'dark' ? 'moon' : 'sun', '1.2rem');
+                button.setAttribute('aria-label', `Switch to ${next} theme`);
+                button.title = `Switch to ${next} theme`;
+            }
+            document.getElementById('theme').addEventListener('click', () => {
+                const next = currentTheme() === 'dark' ? 'light' : 'dark';
+                document.documentElement.dataset.theme = next;
+                try {
+                    localStorage.setItem('studio-theme', next);
+                } catch {}
+                drawThemeButton();
+            });
+            if (!document.documentElement.dataset.theme)
+                document.documentElement.dataset.theme = currentTheme();
+            drawThemeButton();
 
-// ------------------------------------------------------------------ Helpers
+            // ------------------------------------------------------------------ Helpers
 
-function editorHref(repository, finding) {
-    const root = state.repositories[repository];
-    if (!root || !finding.file) return null;
-    return `vscode://file/${encodeURI(`${root}/${finding.file}`)}${finding.line ? `:${finding.line}` : ""}`;
-}
-async function api(url) {
-    const response = await fetch(url);
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || response.statusText);
-    return data;
-}
-async function refresh() { state = await api("/api/runs"); }
-function setPage(nav, title) {
-    document.title = title ? `${title} · Audit Studio` : "Audit Studio";
-    for (const a of document.querySelectorAll("[data-nav]")) {
-        if (a.dataset.nav === nav) a.setAttribute("aria-current", "page");
-        else a.removeAttribute("aria-current");
-    }
-}
-function loadSourceOnOpen(repository) {
-    view.addEventListener("toggle", (event) => {
-        if (event.target.matches?.("details.issue") && event.target.open) loadSource(event.target.querySelector(".code-slot"), repository);
-    }, true);
-}
+            function editorHref(repository, finding) {
+                const root = state.repositories[repository];
+                if (!root || !finding.file) return null;
+                return `vscode://file/${encodeURI(`${root}/${finding.file}`)}${finding.line ? `:${finding.line}` : ''}`;
+            }
+            async function api(url) {
+                const response = await fetch(url);
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || response.statusText);
+                return data;
+            }
+            async function refresh() {
+                state = await api('/api/runs');
+            }
+            function setPage(nav, title) {
+                document.title = title ? `${title} · Audit Studio` : 'Audit Studio';
+                for (const a of document.querySelectorAll('[data-nav]')) {
+                    if (a.dataset.nav === nav) a.setAttribute('aria-current', 'page');
+                    else a.removeAttribute('aria-current');
+                }
+            }
+            function loadSourceOnOpen(repository) {
+                view.addEventListener(
+                    'toggle',
+                    (event) => {
+                        if (event.target.matches?.('details.issue') && event.target.open)
+                            loadSource(event.target.querySelector('.code-slot'), repository);
+                    },
+                    true
+                );
+            }
 
-// ------------------------------------------------------------------ Projects
+            // ------------------------------------------------------------------ Projects
 
-function renderHome() {
-    setPage("home", "Projects");
-    const latest = new Map();
-    for (const run of state.runs) if (!latest.has(run.repository)) latest.set(run.repository, run);
-    if (latest.size === 0) {
-        view.innerHTML = `<div class="card empty"><h1>No audit yet</h1><p>Audit reports are read from the <code>reports/</code> folder of this project.</p><p><a class="button" href="#/new">Run a first audit</a></p></div>`;
-        return;
-    }
-    const projects = [...latest.values()].sort((a, b) => sum(totals(b.axes)) - sum(totals(a.axes)));
-    const passing = projects.filter((r) => r.gate.passed).length;
-    const critical = projects.reduce((n, r) => n + totals(r.axes).critical, 0);
-    view.innerHTML = `<div class="page-head"><div><h1>Projects</h1><p class="sub">The latest audit of each repository.</p></div><a class="button" href="#/new">New audit</a></div>
+            function renderHome() {
+                setPage('home', 'Projects');
+                const latest = new Map();
+                for (const run of state.runs)
+                    if (!latest.has(run.repository)) latest.set(run.repository, run);
+                if (latest.size === 0) {
+                    view.innerHTML = `<div class="card empty"><h1>No audit yet</h1><p>Audit reports are read from the <code>reports/</code> folder of this project.</p><p><a class="button" href="#/new">Run a first audit</a></p></div>`;
+                    return;
+                }
+                const projects = [...latest.values()].sort(
+                    (a, b) => sum(totals(b.axes)) - sum(totals(a.axes))
+                );
+                const passing = projects.filter((r) => r.gate.passed).length;
+                const critical = projects.reduce((n, r) => n + totals(r.axes).critical, 0);
+                view.innerHTML = `<div class="page-head"><div><h1>Projects</h1><p class="sub">The latest audit of each repository.</p></div><a class="button" href="#/new">New audit</a></div>
 <ul class="overview">
     <li><b>${projects.length}</b> projects</li>
-    <li><b class="${passing ? "good" : ""}">${passing}</b> pass the quality gate</li>
-    <li><b class="${critical ? "bad" : "good"}">${critical}</b> critical problems in total</li>
+    <li><b class="${passing ? 'good' : ''}">${passing}</b> pass the quality gate</li>
+    <li><b class="${critical ? 'bad' : 'good'}">${critical}</b> critical problems in total</li>
 </ul>
-<div class="projects">${projects.map((run) => `<article class="card project">
+<div class="projects">${projects
+                    .map(
+                        (run) => `<article class="card project">
     <div class="row"><h2><a href="#/project/${enc(run.repository)}">${esc(run.repository)}</a></h2>${gateStatus(run)}</div>
-    <div class="grades">${AXES.map((a) => `<span><span class="grade sm grade-${run.axes[a.key].grade}" aria-hidden="true">${run.axes[a.key].grade}</span><span><span class="sr-only">${a.label}: grade ${run.axes[a.key].grade}</span><span aria-hidden="true">${a.label}</span></span></span>`).join("")}</div>
+    <div class="grades">${AXES.map((a) => `<span><span class="grade sm grade-${run.axes[a.key].grade}" aria-hidden="true">${run.axes[a.key].grade}</span><span><span class="sr-only">${a.label}: grade ${run.axes[a.key].grade}</span><span aria-hidden="true">${a.label}</span></span></span>`).join('')}</div>
     <div class="foot">${countsLine(totals(run.axes))}<span>${ago(run.date)}</span></div>
-</article>`).join("")}</div>
+</article>`
+                    )
+                    .join('')}</div>
 ${gradeHelp()}`;
-}
+            }
 
-function gateStatus(run) {
-    return run.gate.passed
-        ? `<span class="status pass">${icon("check")} Passed</span>`
-        : `<span class="status fail">${icon("cross")} Failed</span>`;
-}
+            function gateStatus(run) {
+                return run.gate.passed
+                    ? `<span class="status pass">${icon('check')} Passed</span>`
+                    : `<span class="status fail">${icon('cross')} Failed</span>`;
+            }
 
-function gradeHelp() {
-    return `<details class="help"><summary>How are grades calculated?</summary><div class="card">
+            function gradeHelp() {
+                return `<details class="help"><summary>How are grades calculated?</summary><div class="card">
 <p>Each problem adds points to its axis: 10 for a critical one, 4 for a major one, 1 for a minor one.</p>
 <table><caption class="sr-only">Grades</caption><thead><tr><th scope="col">Grade</th><th scope="col">Points</th></tr></thead><tbody>
-${[["A", "0 to 2"], ["B", "3 to 8"], ["C", "9 to 20"], ["D", "21 to 40"], ["E", "more than 40"]].map(([g, p]) => `<tr><td><span class="grade sm grade-${g}">${g}</span></td><td>${p}</td></tr>`).join("")}
+${[
+    ['A', '0 to 2'],
+    ['B', '3 to 8'],
+    ['C', '9 to 20'],
+    ['D', '21 to 40'],
+    ['E', 'more than 40']
+]
+    .map(([g, p]) => `<tr><td><span class="grade sm grade-${g}">${g}</span></td><td>${p}</td></tr>`)
+    .join('')}
 </tbody></table>
 <p>The quality gate passes when there is no critical problem and every axis is graded C or better. Problems are found by AI agents and checked by a second agent: they can still be wrong, and the full report gives the evidence.</p></div></details>`;
-}
+            }
 
-// ------------------------------------------------------------------ Project
+            // ------------------------------------------------------------------ Project
 
-const filters = {axis: null, severity: null, query: "", byFile: false};
+            const filters = {axis: null, severity: null, query: '', byFile: false};
 
-function issueItem(repository, finding, showAxis) {
-    const href = editorHref(repository, finding);
-    const where = finding.file ? `${finding.file}${finding.line ? `:${finding.line}` : ""}` : "Whole repository";
-    return `<details class="issue">
-    <summary><span class="chev">${icon("chevron")}</span><span class="s-sev"><span class="sev sev-${esc(finding.severity)}">${esc(SEVERITY_LABEL[finding.severity] ?? finding.severity)}</span></span>
+            function issueItem(repository, finding, showAxis) {
+                const href = editorHref(repository, finding);
+                const where = finding.file
+                    ? `${finding.file}${finding.line ? `:${finding.line}` : ''}`
+                    : 'Whole repository';
+                return `<details class="issue">
+    <summary><span class="chev">${icon('chevron')}</span><span class="s-sev"><span class="sev sev-${esc(finding.severity)}">${esc(SEVERITY_LABEL[finding.severity] ?? finding.severity)}</span></span>
         <span class="s-main"><span class="s-title">${esc(finding.title)}</span>
-        <span class="s-where"><code>${esc(where)}</code>${showAxis ? `<span>${esc(AXIS[finding.axis]?.label ?? finding.axis)}</span>` : ""}</span></span></summary>
+        <span class="s-where"><code>${esc(where)}</code>${showAxis ? `<span>${esc(AXIS[finding.axis]?.label ?? finding.axis)}</span>` : ''}</span></span></summary>
     <div class="body">
         <div><span class="label">Problem</span><p>${esc(finding.description)}</p></div>
-        <div class="code-slot" data-file="${esc(finding.file ?? "")}" data-line="${finding.line ?? ""}">${finding.extract ? extractBlock(finding) : ""}</div>
+        <div class="code-slot" data-file="${esc(finding.file ?? '')}" data-line="${finding.line ?? ''}">${finding.extract ? extractBlock(finding) : ''}</div>
         <div class="fix"><span class="label">How to fix</span><p>${esc(finding.fix)}</p></div>
         <div class="links">
-            ${href ? `<a href="${esc(href)}">Open in VS Code</a>` : ""}
-            ${finding.rule ? `<span>${esc(finding.rule)}</span>` : ""}
+            ${href ? `<a href="${esc(href)}">Open in VS Code</a>` : ''}
+            ${finding.rule ? `<span>${esc(finding.rule)}</span>` : ''}
             <span>${esc(finding.id)}</span>
-            ${finding.justification ? `<details><summary>Verifier's note</summary><p>${finding.initialSeverity ? `Severity changed from ${esc(finding.initialSeverity)}. ` : ""}${esc(finding.justification)}</p></details>` : ""}
+            ${finding.justification ? `<details><summary>Verifier's note</summary><p>${finding.initialSeverity ? `Severity changed from ${esc(finding.initialSeverity)}. ` : ''}${esc(finding.justification)}</p></details>` : ''}
         </div>
     </div></details>`;
-}
-function extractBlock(finding) {
-    return `<div class="code"><div class="name">Code quoted by the audit</div><div class="scroll" tabindex="0" role="region" aria-label="Code quoted by the audit"><table><tbody>${String(finding.extract).split("\n").map((line) => `<tr><td>${esc(line)}</td></tr>`).join("")}</tbody></table></div></div>`;
-}
-async function loadSource(slot, repository) {
-    if (!slot || slot.dataset.loaded || !slot.dataset.file) return;
-    slot.dataset.loaded = "1";
-    try {
-        const source = await api(`/api/source?repository=${enc(repository)}&file=${enc(slot.dataset.file)}&line=${enc(slot.dataset.line)}`);
-        const hit = Number(slot.dataset.line);
-        slot.innerHTML = `<div class="code"><div class="name">${esc(source.file)}</div><div class="scroll" tabindex="0" role="region" aria-label="Source of ${esc(source.file)}"><table><caption class="sr-only">Source of ${esc(source.file)}${hit ? `, line ${hit} highlighted` : ""}</caption><tbody>${source.lines.map((text, i) => {
-            const n = source.start + i;
-            return `<tr${n === hit ? ` class="hit"` : ""}><td class="n">${n}</td><td>${esc(text)}</td></tr>`;
-        }).join("")}</tbody></table></div></div>`;
-    } catch {
-        // Repository not on this machine: keep the code quoted by the audit.
-    }
-}
+            }
+            function extractBlock(finding) {
+                return `<div class="code"><div class="name">Code quoted by the audit</div><div class="scroll" tabindex="0" role="region" aria-label="Code quoted by the audit"><table><tbody>${String(
+                    finding.extract
+                )
+                    .split('\n')
+                    .map((line) => `<tr><td>${esc(line)}</td></tr>`)
+                    .join('')}</tbody></table></div></div>`;
+            }
+            async function loadSource(slot, repository) {
+                if (!slot || slot.dataset.loaded || !slot.dataset.file) return;
+                slot.dataset.loaded = '1';
+                try {
+                    const source = await api(
+                        `/api/source?repository=${enc(repository)}&file=${enc(slot.dataset.file)}&line=${enc(slot.dataset.line)}`
+                    );
+                    const hit = Number(slot.dataset.line);
+                    slot.innerHTML = `<div class="code"><div class="name">${esc(source.file)}</div><div class="scroll" tabindex="0" role="region" aria-label="Source of ${esc(source.file)}"><table><caption class="sr-only">Source of ${esc(source.file)}${hit ? `, line ${hit} highlighted` : ''}</caption><tbody>${source.lines
+                        .map((text, i) => {
+                            const n = source.start + i;
+                            return `<tr${n === hit ? ` class="hit"` : ''}><td class="n">${n}</td><td>${esc(text)}</td></tr>`;
+                        })
+                        .join('')}</tbody></table></div></div>`;
+                } catch {
+                    // Repository not on this machine: keep the code quoted by the audit.
+                }
+            }
 
-async function renderProject(repository, runName) {
-    const history = runsOf(repository);
-    if (!history.length) throw new Error(`No audit of ${repository}.`);
-    const summary = history.find((r) => r.run === runName) ?? history[0];
-    const detail = await api(`/api/runs/${enc(repository)}/${enc(summary.run)}`);
-    const previous = history[history.indexOf(summary) + 1];
-    setPage("", repository);
-    Object.assign(filters, {axis: null, severity: null, query: ""});
+            async function renderProject(repository, runName) {
+                const history = runsOf(repository);
+                if (!history.length) throw new Error(`No audit of ${repository}.`);
+                const summary = history.find((r) => r.run === runName) ?? history[0];
+                const detail = await api(`/api/runs/${enc(repository)}/${enc(summary.run)}`);
+                const previous = history[history.indexOf(summary) + 1];
+                setPage('', repository);
+                Object.assign(filters, {axis: null, severity: null, query: ''});
 
-    const cost = formatCost(detail.cost);
-    view.innerHTML = `<a class="back" href="#/">← All projects</a>
+                const cost = formatCost(detail.cost);
+                view.innerHTML = `<a class="back" href="#/">← All projects</a>
 <div class="page-head"><div>
     <h1>${esc(repository)}</h1>
     <div class="meta">
-        <span>Audited ${formatDate(detail.date)} with ${esc(modelName(detail.model))}${cost ? `, ${cost}` : ""}</span>
-        ${detail.hasHtml ? `<a href="/reports/${enc(repository)}/${enc(summary.run)}/REPORT.html" target="_blank" rel="noopener">Full report<span class="sr-only"> (opens in a new tab)</span></a>` : ""}
-        ${previous ? `<a href="#/compare/${enc(repository)}/${enc(previous.run)}/${enc(summary.run)}">Compare with previous audit</a>` : ""}
+        <span>Audited ${formatDate(detail.date)} with ${esc(modelName(detail.model))}${cost ? `, ${cost}` : ''}</span>
+        ${detail.hasHtml ? `<a href="/reports/${enc(repository)}/${enc(summary.run)}/REPORT.html" target="_blank" rel="noopener">Full report<span class="sr-only"> (opens in a new tab)</span></a>` : ''}
+        ${previous ? `<a href="#/compare/${enc(repository)}/${enc(previous.run)}/${enc(summary.run)}">Compare with previous audit</a>` : ''}
     </div>
-    ${history.length > 1 ? `<p class="meta"><label for="run-select">Audit shown</label><select id="run-select">${history.map((r, i) => `<option value="${esc(r.run)}"${r.run === summary.run ? " selected" : ""}>${formatDate(r.date)}${i === 0 ? " (latest)" : ""}</option>`).join("")}</select></p>` : ""}
+    ${history.length > 1 ? `<p class="meta"><label for="run-select">Audit shown</label><select id="run-select">${history.map((r, i) => `<option value="${esc(r.run)}"${r.run === summary.run ? ' selected' : ''}>${formatDate(r.date)}${i === 0 ? ' (latest)' : ''}</option>`).join('')}</select></p>` : ''}
 </div><a class="button" href="#/new/${enc(repository)}">Audit again</a></div>
 
-<div class="gate ${detail.gate.passed ? "pass" : "fail"}">${icon(detail.gate.passed ? "check" : "cross", "1.5rem")}<p>${gateSentence(detail)}</p></div>
+<div class="gate ${detail.gate.passed ? 'pass' : 'fail'}">${icon(detail.gate.passed ? 'check' : 'cross', '1.5rem')}<p>${gateSentence(detail)}</p></div>
 
 <div class="axes" role="group" aria-label="Show the problems of one axis">${AXES.map((a) => {
-        const axis = detail.axes[a.key];
-        return `<button type="button" class="card axis-card" data-axis="${a.key}" aria-pressed="false" title="${esc(a.what)}">
+                    const axis = detail.axes[a.key];
+                    return `<button type="button" class="card axis-card" data-axis="${a.key}" aria-pressed="false" title="${esc(a.what)}">
     <span class="grade lg grade-${axis.grade}" aria-hidden="true">${axis.grade}</span>
-    <span><span class="name">${a.label}<span class="sr-only">, grade ${axis.grade}</span></span><span class="detail">${plural(sum(axis.counts), "problem")}${axis.counts.critical ? `, <span class="sev-critical">${axis.counts.critical} critical</span>` : ""}</span></span>
+    <span><span class="name">${a.label}<span class="sr-only">, grade ${axis.grade}</span></span><span class="detail">${plural(sum(axis.counts), 'problem')}${axis.counts.critical ? `, <span class="sev-critical">${axis.counts.critical} critical</span>` : ''}</span></span>
     <span class="hint" aria-hidden="true"></span>
 </button>`;
-    }).join("")}</div>
+                }).join('')}</div>
 
 <section class="section" aria-labelledby="problems">
     <div class="section-head"><h2 id="problems">Problems</h2><div class="tabs" role="group" aria-label="Filter by severity" id="tabs"></div></div>
     <div class="filters">
         <label class="sr-only" for="search">Search the problems</label><input type="search" id="search" placeholder="Search by title, file or word">
-        <label class="check"><input type="checkbox" id="by-file"${filters.byFile ? " checked" : ""}> Group by file</label>
+        <label class="check"><input type="checkbox" id="by-file"${filters.byFile ? ' checked' : ''}> Group by file</label>
     </div>
     <p class="result-count" id="count" role="status"></p>
     <div class="issues" id="issues"></div>
 </section>
 ${gradeHelp()}`;
 
-    const axisOrder = (key) => AXES.findIndex((a) => a.key === key);
-    const findings = detail.findings.slice().sort((a, b) => RANK[a.severity] - RANK[b.severity] || axisOrder(a.axis) - axisOrder(b.axis) || String(a.file ?? "").localeCompare(String(b.file ?? "")) || (a.line ?? 0) - (b.line ?? 0));
-    const matches = (f, ignoreSeverity) =>
-        (!filters.axis || f.axis === filters.axis) &&
-        (ignoreSeverity || !filters.severity || f.severity === filters.severity) &&
-        (!filters.query || `${f.title} ${f.file} ${f.description} ${f.rule} ${f.id}`.toLowerCase().includes(filters.query));
+                const axisOrder = (key) => AXES.findIndex((a) => a.key === key);
+                const findings = detail.findings
+                    .slice()
+                    .sort(
+                        (a, b) =>
+                            RANK[a.severity] - RANK[b.severity] ||
+                            axisOrder(a.axis) - axisOrder(b.axis) ||
+                            String(a.file ?? '').localeCompare(String(b.file ?? '')) ||
+                            (a.line ?? 0) - (b.line ?? 0)
+                    );
+                const matches = (f, ignoreSeverity) =>
+                    (!filters.axis || f.axis === filters.axis) &&
+                    (ignoreSeverity || !filters.severity || f.severity === filters.severity) &&
+                    (!filters.query ||
+                        `${f.title} ${f.file} ${f.description} ${f.rule} ${f.id}`
+                            .toLowerCase()
+                            .includes(filters.query));
 
-    const draw = () => {
-        const pool = findings.filter((f) => matches(f, true));
-        const shown = pool.filter((f) => !filters.severity || f.severity === filters.severity);
-        view.querySelector("#tabs").innerHTML = [[null, "All", pool.length], ...SEVERITIES.map((s) => [s, SEVERITY_LABEL[s], pool.filter((f) => f.severity === s).length])]
-            .map(([value, label, n]) => `<button type="button" class="tab" data-severity="${value ?? ""}" aria-pressed="${filters.severity === value}">${value ? `<span class="sev sev-${value}">${label}</span>` : label} <span class="n">${n}</span></button>`).join("");
-        for (const card of view.querySelectorAll(".axis-card")) {
-            const on = filters.axis === card.dataset.axis;
-            card.setAttribute("aria-pressed", String(on));
-            card.querySelector(".hint").textContent = on ? "Showing" : "";
-        }
-        const filtered = filters.axis || filters.severity || filters.query;
-        view.querySelector("#count").innerHTML = `${plural(shown.length, "problem")}${filters.axis ? ` in ${esc(AXIS[filters.axis].label)}` : ""}${filters.severity ? `, ${filters.severity}` : ""}${filters.query ? ` matching “${esc(filters.query)}”` : ""}${filtered ? ` · <button type="button" id="clear">Show all</button>` : ""}`;
-        let html;
-        if (filters.byFile) {
-            const groups = new Map();
-            for (const f of shown.slice().sort((a, b) => String(a.file ?? "").localeCompare(String(b.file ?? "")) || (a.line ?? 0) - (b.line ?? 0))) {
-                const name = f.file || "Whole repository";
-                if (!groups.has(name)) groups.set(name, []);
-                groups.get(name).push(f);
+                const draw = () => {
+                    const pool = findings.filter((f) => matches(f, true));
+                    const shown = pool.filter((f) => !filters.severity || f.severity === filters.severity);
+                    view.querySelector('#tabs').innerHTML = [
+                        [null, 'All', pool.length],
+                        ...SEVERITIES.map((s) => [
+                            s,
+                            SEVERITY_LABEL[s],
+                            pool.filter((f) => f.severity === s).length
+                        ])
+                    ]
+                        .map(
+                            ([value, label, n]) =>
+                                `<button type="button" class="tab" data-severity="${value ?? ''}" aria-pressed="${filters.severity === value}">${value ? `<span class="sev sev-${value}">${label}</span>` : label} <span class="n">${n}</span></button>`
+                        )
+                        .join('');
+                    for (const card of view.querySelectorAll('.axis-card')) {
+                        const on = filters.axis === card.dataset.axis;
+                        card.setAttribute('aria-pressed', String(on));
+                        card.querySelector('.hint').textContent = on ? 'Showing' : '';
+                    }
+                    const filtered = filters.axis || filters.severity || filters.query;
+                    view.querySelector('#count').innerHTML =
+                        `${plural(shown.length, 'problem')}${filters.axis ? ` in ${esc(AXIS[filters.axis].label)}` : ''}${filters.severity ? `, ${filters.severity}` : ''}${filters.query ? ` matching “${esc(filters.query)}”` : ''}${filtered ? ` · <button type="button" id="clear">Show all</button>` : ''}`;
+                    let html;
+                    if (filters.byFile) {
+                        const groups = new Map();
+                        for (const f of shown
+                            .slice()
+                            .sort(
+                                (a, b) =>
+                                    String(a.file ?? '').localeCompare(String(b.file ?? '')) ||
+                                    (a.line ?? 0) - (b.line ?? 0)
+                            )) {
+                            const name = f.file || 'Whole repository';
+                            if (!groups.has(name)) groups.set(name, []);
+                            groups.get(name).push(f);
+                        }
+                        html = [...groups]
+                            .map(
+                                ([name, items]) =>
+                                    `<h3 class="file-group">${esc(name)} (${items.length})</h3><div class="issues">${items.map((f) => issueItem(repository, f, !filters.axis)).join('')}</div>`
+                            )
+                            .join('');
+                    } else {
+                        html = shown.map((f) => issueItem(repository, f, !filters.axis)).join('');
+                    }
+                    view.querySelector('#issues').innerHTML =
+                        html ||
+                        `<div class="card empty">${findings.length ? 'No problem matches.' : 'No problem found in this repository.'}</div>`;
+                };
+
+                view.addEventListener('click', (event) => {
+                    const tab = event.target.closest('.tab');
+                    const card = event.target.closest('.axis-card');
+                    if (event.target.id === 'clear') {
+                        Object.assign(filters, {axis: null, severity: null, query: ''});
+                        view.querySelector('#search').value = '';
+                        draw();
+                        view.querySelector('#search').focus();
+                    } else if (tab) {
+                        filters.severity = tab.dataset.severity || null;
+                        draw();
+                        view.querySelector(`.tab[data-severity="${filters.severity ?? ''}"]`)?.focus();
+                    } else if (card) {
+                        filters.axis = filters.axis === card.dataset.axis ? null : card.dataset.axis;
+                        draw();
+                    }
+                });
+                loadSourceOnOpen(repository);
+                view.querySelector('#search').addEventListener('input', (event) => {
+                    filters.query = event.target.value.trim().toLowerCase();
+                    draw();
+                });
+                view.querySelector('#by-file').addEventListener('change', (event) => {
+                    filters.byFile = event.target.checked;
+                    draw();
+                });
+                view.querySelector('#run-select')?.addEventListener('change', (event) => {
+                    location.hash = `#/project/${enc(repository)}/${enc(event.target.value)}`;
+                });
+                draw();
             }
-            html = [...groups].map(([name, items]) => `<h3 class="file-group">${esc(name)} (${items.length})</h3><div class="issues">${items.map((f) => issueItem(repository, f, !filters.axis)).join("")}</div>`).join("");
-        } else {
-            html = shown.map((f) => issueItem(repository, f, !filters.axis)).join("");
-        }
-        view.querySelector("#issues").innerHTML = html || `<div class="card empty">${findings.length ? "No problem matches." : "No problem found in this repository."}</div>`;
-    };
 
-    view.addEventListener("click", (event) => {
-        const tab = event.target.closest(".tab");
-        const card = event.target.closest(".axis-card");
-        if (event.target.id === "clear") {
-            Object.assign(filters, {axis: null, severity: null, query: ""});
-            view.querySelector("#search").value = "";
-            draw();
-            view.querySelector("#search").focus();
-        } else if (tab) {
-            filters.severity = tab.dataset.severity || null;
-            draw();
-            view.querySelector(`.tab[data-severity="${filters.severity ?? ""}"]`)?.focus();
-        } else if (card) {
-            filters.axis = filters.axis === card.dataset.axis ? null : card.dataset.axis;
-            draw();
-        }
-    });
-    loadSourceOnOpen(repository);
-    view.querySelector("#search").addEventListener("input", (event) => { filters.query = event.target.value.trim().toLowerCase(); draw(); });
-    view.querySelector("#by-file").addEventListener("change", (event) => { filters.byFile = event.target.checked; draw(); });
-    view.querySelector("#run-select")?.addEventListener("change", (event) => { location.hash = `#/project/${enc(repository)}/${enc(event.target.value)}`; });
-    draw();
-}
+            // ------------------------------------------------------------------ Compare
 
-// ------------------------------------------------------------------ Compare
-
-async function renderCompare(repository, before, after) {
-    const data = await api(`/api/compare?repository=${enc(repository)}&before=${enc(before)}&after=${enc(after)}`);
-    setPage("", `${repository}: what changed`);
-    const list = (findings) => findings.length ? `<div class="issues">${findings.map((f) => issueItem(repository, f, true)).join("")}</div>` : `<p class="muted">None.</p>`;
-    view.innerHTML = `<a class="back" href="#/project/${enc(repository)}/${enc(after)}">← ${esc(repository)}</a>
+            async function renderCompare(repository, before, after) {
+                const data = await api(
+                    `/api/compare?repository=${enc(repository)}&before=${enc(before)}&after=${enc(after)}`
+                );
+                setPage('', `${repository}: what changed`);
+                const list = (findings) =>
+                    findings.length
+                        ? `<div class="issues">${findings.map((f) => issueItem(repository, f, true)).join('')}</div>`
+                        : `<p class="muted">None.</p>`;
+                view.innerHTML = `<a class="back" href="#/project/${enc(repository)}/${enc(after)}">← ${esc(repository)}</a>
 <div class="page-head"><div><h1>What changed</h1><p class="sub">Between the audit of ${formatDate(data.before.date)} and the audit of ${formatDate(data.after.date)}.</p></div></div>
 <div class="deltas">
     <div class="card"><div class="value good">${data.fixed.length}</div>fixed</div>
-    <div class="card"><div class="value ${data.added.length ? "bad" : ""}">${data.added.length}</div>new</div>
+    <div class="card"><div class="value ${data.added.length ? 'bad' : ''}">${data.added.length}</div>new</div>
     <div class="card"><div class="value">${data.persisting.length}</div>still there</div>
 </div>
-<div class="card grade-change">${AXES.map((a) => `<span>${a.label}<span class="grade sm grade-${data.before.axes[a.key].grade}">${data.before.axes[a.key].grade}</span>→<span class="grade sm grade-${data.after.axes[a.key].grade}">${data.after.axes[a.key].grade}</span><span class="sr-only">: grade ${data.before.axes[a.key].grade} before, ${data.after.axes[a.key].grade} after</span></span>`).join("")}</div>
-<p class="muted">Problems are matched by file, line and wording, so a few matches can be missed${data.before.model !== data.after.model ? ", especially as these audits used different models" : ""}.</p>
+<div class="card grade-change">${AXES.map((a) => `<span>${a.label}<span class="grade sm grade-${data.before.axes[a.key].grade}">${data.before.axes[a.key].grade}</span>→<span class="grade sm grade-${data.after.axes[a.key].grade}">${data.after.axes[a.key].grade}</span><span class="sr-only">: grade ${data.before.axes[a.key].grade} before, ${data.after.axes[a.key].grade} after</span></span>`).join('')}</div>
+<p class="muted">Problems are matched by file, line and wording, so a few matches can be missed${data.before.model !== data.after.model ? ', especially as these audits used different models' : ''}.</p>
 <section class="section"><h2 class="bad" style="margin-bottom:1rem">New (${data.added.length})</h2>${list(data.added)}</section>
 <section class="section"><h2 class="good" style="margin-bottom:1rem">Fixed (${data.fixed.length})</h2>${list(data.fixed)}</section>
 <section class="section"><h2 style="margin-bottom:1rem">Still there (${data.persisting.length})</h2>${list(data.persisting.map((p) => p.after))}</section>`;
-    loadSourceOnOpen(repository);
-}
+                loadSourceOnOpen(repository);
+            }
 
-// ------------------------------------------------------------------ New audit
+            // ------------------------------------------------------------------ New audit
 
-function renderNew(preselected) {
-    setPage("new", "New audit");
-    const known = Object.entries(state.repositories);
-    const initial = state.repositories[preselected] ?? known[0]?.[1] ?? "";
-    view.innerHTML = `<div class="page-head"><div><h1>New audit</h1><p class="sub">Runs on this machine. The API key is read from the Studio's environment, never from this page.</p></div></div>
+            function renderNew(preselected) {
+                setPage('new', 'New audit');
+                const known = Object.entries(state.repositories);
+                const initial = state.repositories[preselected] ?? known[0]?.[1] ?? '';
+                view.innerHTML = `<div class="page-head"><div><h1>New audit</h1><p class="sub">Runs on this machine. The API key is read from the Studio's environment, never from this page.</p></div></div>
 <form class="card launch" id="launch">
     <div><label class="field-label" for="path">Repository folder</label><input type="text" id="path" name="path" list="known" required autocomplete="off" aria-describedby="path-hint" value="${esc(initial)}">
-        <datalist id="known">${known.map(([name, p]) => `<option value="${esc(p)}">${esc(name)}</option>`).join("")}</datalist>
+        <datalist id="known">${known.map(([name, p]) => `<option value="${esc(p)}">${esc(name)}</option>`).join('')}</datalist>
         <p class="hint" id="path-hint">Absolute path of a repository cloned on this machine.</p></div>
     <div><label class="field-label" for="model">Model</label><select id="model" name="model" aria-describedby="model-hint">
         <option value="claude-haiku-5-5">Haiku: fast and cheap</option>
         <option value="claude-sonnet-5-5">Sonnet: balanced</option>
         <option value="claude-opus-5-5">Opus: most thorough</option></select>
         <p class="hint" id="model-hint">Haiku costs about $0.05 to $0.10 per audit, Opus about $2 to $4. Use Opus for reports you deliver.</p></div>
-    <fieldset><legend>Axes</legend>${AXES.map((a) => `<label class="check"><input type="checkbox" name="axes" value="${a.key}" checked> ${a.label}</label>`).join("")}</fieldset>
+    ${state.isAxisChoiceAvailable ? `<fieldset><legend>Axes</legend>${AXES.map((a) => `<label class="check"><input type="checkbox" name="axes" value="${a.key}" checked> ${a.label}</label>`).join('')}</fieldset>` : `<p class="hint">The three axes are audited: ${AXES.map((a) => a.label).join(', ')}.</p>`}
     <div><button class="button" type="submit">Run the audit</button></div>
 </form>
 <div id="progress" class="section" hidden></div>`;
-    view.querySelector("#launch").addEventListener("submit", async (event) => {
-        event.preventDefault();
-        const form = new FormData(event.target);
-        const progress = view.querySelector("#progress");
-        progress.hidden = false;
-        const response = await fetch("/api/audits", {method: "POST", headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({path: form.get("path"), model: form.get("model"), axes: form.getAll("axes")})});
-        const result = await response.json();
-        if (!response.ok) { progress.innerHTML = `<p class="notice error" role="alert">${esc(result.error)}</p>`; return; }
-        event.target.querySelector("button").disabled = true;
-        progress.innerHTML = `<h2 role="status">Audit running <span class="muted" id="elapsed"></span></h2><p class="muted">A few minutes with Haiku, longer with Opus. You can leave this page: the audit keeps running.</p><div class="log" id="log" tabindex="0" aria-label="Audit log"></div>`;
-        const log = progress.querySelector("#log");
-        const started = Date.now();
-        const timer = setInterval(() => { const el = progress.querySelector("#elapsed"); if (el) el.textContent = `· ${Math.round((Date.now() - started) / 1000)} s`; }, 1000);
-        liveSource = new EventSource(`/api/audits/${enc(result.id)}/events`);
-        liveSource.addEventListener("line", (e) => { log.textContent += `${JSON.parse(e.data)}\n`; log.scrollTop = log.scrollHeight; });
-        liveSource.addEventListener("end", async (e) => {
-            clearInterval(timer);
-            liveSource.close();
-            const end = JSON.parse(e.data);
-            if (end.status === "done") { await refresh(); location.hash = `#/project/${enc(end.result.repository)}/${enc(end.result.run)}`; }
-            else progress.insertAdjacentHTML("beforeend", `<p class="notice error" role="alert">The audit failed: see the log above.</p>`);
-        });
-    });
-}
+                view.querySelector('#launch').addEventListener('submit', async (event) => {
+                    event.preventDefault();
+                    const form = new FormData(event.target);
+                    const progress = view.querySelector('#progress');
+                    progress.hidden = false;
+                    const response = await fetch('/api/audits', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({
+                            path: form.get('path'),
+                            model: form.get('model'),
+                            axes: state.isAxisChoiceAvailable ? form.getAll('axes') : AXES.map((a) => a.key)
+                        })
+                    });
+                    const result = await response.json();
+                    if (!response.ok) {
+                        progress.innerHTML = `<p class="notice error" role="alert">${esc(result.error)}</p>`;
+                        return;
+                    }
+                    event.target.querySelector('button').disabled = true;
+                    progress.innerHTML = `<h2 role="status">Audit running <span class="muted" id="elapsed"></span></h2><p class="muted">A few minutes with Haiku, longer with Opus. You can leave this page: the audit keeps running.</p><div class="log" id="log" tabindex="0" aria-label="Audit log"></div>`;
+                    const log = progress.querySelector('#log');
+                    const started = Date.now();
+                    const timer = setInterval(() => {
+                        const el = progress.querySelector('#elapsed');
+                        if (el) el.textContent = `· ${Math.round((Date.now() - started) / 1000)} s`;
+                    }, 1000);
+                    liveSource = new EventSource(`/api/audits/${enc(result.id)}/events`);
+                    liveSource.addEventListener('line', (e) => {
+                        log.textContent += `${JSON.parse(e.data)}\n`;
+                        log.scrollTop = log.scrollHeight;
+                    });
+                    liveSource.addEventListener('end', async (e) => {
+                        clearInterval(timer);
+                        liveSource.close();
+                        const end = JSON.parse(e.data);
+                        if (end.status === 'done') {
+                            await refresh();
+                            location.hash = `#/project/${enc(end.result.repository)}/${enc(end.result.run)}`;
+                        } else if (end.result) {
+                            await refresh();
+                            progress.insertAdjacentHTML(
+                                'beforeend',
+                                `<p class="notice error" role="alert">The audit is incomplete, an axis failed: see the log above. <a href="#/project/${enc(end.result.repository)}/${enc(end.result.run)}">Open the partial report</a></p>`
+                            );
+                        } else
+                            progress.insertAdjacentHTML(
+                                'beforeend',
+                                `<p class="notice error" role="alert">The audit failed: see the log above.</p>`
+                            );
+                    });
+                });
+            }
 
-// ------------------------------------------------------------------ Router
+            // ------------------------------------------------------------------ Router
 
-async function route() {
-    liveSource?.close();
-    // A fresh element per page: the listeners of the previous page go with the old one.
-    const fresh = view.cloneNode(false);
-    view.replaceWith(fresh);
-    view = fresh;
-    const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
-    try {
-        await refresh();
-        if ((parts[0] === "project" || parts[0] === "run") && parts[1]) await renderProject(parts[1], parts[2]);
-        else if (parts[0] === "compare" && parts.length === 4) await renderCompare(parts[1], parts[2], parts[3]);
-        else if (parts[0] === "new") renderNew(parts[1]);
-        else renderHome();
-    } catch (error) {
-        view.innerHTML = `<p class="notice error" role="alert">${esc(error.message)}</p><p><a href="#/">← All projects</a></p>`;
-    }
-    view.focus({preventScroll: true});
-    scrollTo(0, 0);
-}
-document.getElementById("skip").addEventListener("click", (event) => { event.preventDefault(); view.focus(); });
-addEventListener("hashchange", route);
-route();
-</script>
-</body>
+            async function route() {
+                liveSource?.close();
+                // A fresh element per page: the listeners of the previous page go with the old one.
+                const fresh = view.cloneNode(false);
+                view.replaceWith(fresh);
+                view = fresh;
+                const parts = location.hash
+                    .replace(/^#\/?/, '')
+                    .split('/')
+                    .filter(Boolean)
+                    .map(decodeURIComponent);
+                try {
+                    await refresh();
+                    if ((parts[0] === 'project' || parts[0] === 'run') && parts[1])
+                        await renderProject(parts[1], parts[2]);
+                    else if (parts[0] === 'compare' && parts.length === 4)
+                        await renderCompare(parts[1], parts[2], parts[3]);
+                    else if (parts[0] === 'new') renderNew(parts[1]);
+                    else renderHome();
+                } catch (error) {
+                    view.innerHTML = `<p class="notice error" role="alert">${esc(error.message)}</p><p><a href="#/">← All projects</a></p>`;
+                }
+                view.focus({preventScroll: true});
+                scrollTo(0, 0);
+            }
+            document.getElementById('skip').addEventListener('click', (event) => {
+                event.preventDefault();
+                view.focus();
+            });
+            addEventListener('hashchange', route);
+            route();
+        </script>
+    </body>
 </html>

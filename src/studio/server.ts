@@ -20,6 +20,9 @@ import {SAFE_NAME, compareFindings, listRuns, readRun, readSourceExcerpt} from '
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PAGE = path.join(PROJECT_ROOT, 'studio', 'index.html');
+const CLI = path.join(PROJECT_ROOT, 'src', 'index.ts');
+/** Whether the CLI of this checkout documents --axes: without it, only the three axes together can be run. */
+const IS_AXIS_CHOICE_AVAILABLE = fs.readFileSync(CLI, 'utf8').includes('--axes');
 const MODEL_NAME = /^[\w.:/-]{1,80}$/;
 const MAX_BODY_BYTES = 10_000;
 /** Lines of output kept per audit, replayed to a page that connects late. */
@@ -136,9 +139,14 @@ function launchAudit(input: {path?: unknown; model?: unknown; axes?: unknown}): 
     if (axes.length === 0) {
         throw new Error('Choose at least one axis.');
     }
-    const args = [path.join(PROJECT_ROOT, 'src', 'index.ts'), repositoryPath, '--model', model];
+    const args = [CLI, repositoryPath, '--model', model];
     // The CLI runs every axis by default; --axes is only passed for a subset.
     if (axes.length < AXES.length) {
+        if (!IS_AXIS_CHOICE_AVAILABLE) {
+            throw new Error(
+                'This version of the CLI cannot run a subset of the axes: select the three axes.'
+            );
+        }
         args.push('--axes', axes.join(','));
     }
     const audit: Audit = {
@@ -158,11 +166,8 @@ function launchAudit(input: {path?: unknown; model?: unknown; axes?: unknown}): 
         env: process.env,
         stdio: ['ignore', 'pipe', 'pipe']
     });
-    const onOutput = (chunk: Buffer) => {
-        for (const line of chunk
-            .toString('utf8')
-            .split('\n')
-            .filter((text) => text.trim())) {
+    const onLine = (line: string) => {
+        if (line.trim()) {
             audit.lines.push(line);
             if (audit.lines.length > MAX_LOG_LINES) {
                 audit.lines.shift();
@@ -178,15 +183,37 @@ function launchAudit(input: {path?: unknown; model?: unknown; axes?: unknown}): 
             }
         }
     };
-    child.stdout.on('data', onOutput);
-    child.stderr.on('data', onOutput);
-    child.on('close', (code) => {
+    // A chunk can end in the middle of a line: the unfinished part waits for the next chunk.
+    const readLines = (stream: NodeJS.ReadableStream) => {
+        let pending = '';
+        stream.setEncoding('utf8');
+        stream.on('data', (chunk: string) => {
+            const lines = (pending + chunk).split('\n');
+            pending = lines.pop() ?? '';
+            lines.forEach(onLine);
+        });
+        stream.on('end', () => onLine(pending));
+    };
+    readLines(child.stdout);
+    readLines(child.stderr);
+    let isEnded = false;
+    const end = (code: number | null) => {
+        if (isEnded) {
+            return;
+        }
+        isEnded = true;
         audit.status = code === 0 && audit.result ? 'done' : 'failed';
         broadcast(audit, 'end', {status: audit.status, result: audit.result});
         for (const listener of audit.listeners) {
             listener.end();
         }
         audit.listeners.clear();
+    };
+    child.on('close', end);
+    // The CLI could not be started (tsx missing): without this listener the error would stop the Studio.
+    child.on('error', (error) => {
+        onLine(`The audit could not be started: ${error.message}`);
+        end(null);
     });
 
     return audit;
@@ -198,7 +225,13 @@ async function handle(request: http.IncomingMessage, response: http.ServerRespon
         return;
     }
     const url = new URL(request.url ?? '/', `http://${request.headers.host}`);
-    const parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+    let parts: string[];
+    try {
+        parts = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+    } catch {
+        sendJson(response, 400, {error: 'Malformed URL.'});
+        return;
+    }
 
     if (request.method === 'GET' && url.pathname === '/') {
         sendFile(
@@ -229,7 +262,11 @@ async function handle(request: http.IncomingMessage, response: http.ServerRespon
         }
     }
     if (request.method === 'GET' && url.pathname === '/api/runs') {
-        sendJson(response, 200, {runs: listRuns(REPORTS_ROOT), repositories: readRepositories()});
+        sendJson(response, 200, {
+            runs: listRuns(REPORTS_ROOT),
+            repositories: readRepositories(),
+            isAxisChoiceAvailable: IS_AXIS_CHOICE_AVAILABLE
+        });
         return;
     }
     if (request.method === 'GET' && parts[0] === 'api' && parts[1] === 'runs' && parts.length === 4) {

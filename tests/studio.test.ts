@@ -151,4 +151,6 @@ test('readSourceExcerpt: lines around the finding, never outside the repository'
     assert.equal(excerpt?.lines[6], 'line 20');
     assert.equal(readSourceExcerpt(repository, '../demo/2026-12-04_10-00-00Z/findings.json', 1), null);
     assert.equal(readSourceExcerpt(repository, '/etc/hostname', 1), null);
+    fs.symlinkSync(path.join(reportsRoot, 'demo'), path.join(repository, 'outside'));
+    assert.equal(readSourceExcerpt(repository, 'outside/2026-12-04_10-00-00Z/findings.json', 1), null);
 });

@@ -362,12 +362,13 @@ export function readSourceExcerpt(
     file: string,
     line: number | null
 ): SourceExcerpt | null {
-    const root = path.resolve(repositoryRoot);
-    const filePath = path.resolve(root, file);
-    if (!filePath.startsWith(root + path.sep)) {
-        return null;
-    }
     try {
+        // Real paths: a symbolic link of the repository must not lead outside of it.
+        const root = fs.realpathSync(repositoryRoot);
+        const filePath = fs.realpathSync(path.resolve(root, file));
+        if (!filePath.startsWith(root + path.sep)) {
+            return null;
+        }
         const stat = fs.statSync(filePath);
         if (!stat.isFile() || stat.size > MAX_SOURCE_BYTES) {
             return null;
