@@ -133,7 +133,8 @@ A local page to browse the runs of `reports/`. For each repository: a quality ga
 no critical finding and every axis is graded C or better), an A–E grade per axis with its trend, and the
 findings, most severe first, filterable by axis, severity, rule and file. Opening a finding shows the code
 around it, read from the repository on disk, its fix, and a link that opens the file at the right line in
-VS Code. Two runs of a repository can be compared (fixed, new, still there), and an audit can be launched
+VS Code. The page has a light and a dark theme, works on a phone, and is checked with axe-core (WCAG 2.1 AA,
+no violation). Two runs of a repository can be compared (fixed, new, still there), and an audit can be launched
 from the page with its log streamed live.
 It has no dependency and nothing leaves the machine except the calls the audit itself makes to the model.
 The server only listens on `127.0.0.1` and answers only requests addressed to it, and audits can only be

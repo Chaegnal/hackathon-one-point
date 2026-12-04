@@ -4,201 +4,236 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Audit Studio</title>
+<script>
+// Apply the saved theme before the first paint.
+try { const theme = localStorage.getItem("studio-theme"); if (theme) document.documentElement.dataset.theme = theme; } catch {}
+</script>
 <style>
 :root {
-    color-scheme: light dark;
-    --text: #161a23; --muted: #5a6072; --faint: #767c8f; --background: #f3f4f8; --surface: #fff; --sunken: #f0f2f7;
-    --border: #e1e4ec; --strong-border: #cfd3de; --accent: #3846c4; --accent-soft: #eceefe; --header: #151a2e;
-    --critical: #b42318; --critical-soft: #fdeceb; --major: #a44c00; --major-soft: #fff1e3; --minor: #6b5a00; --minor-soft: #fbf4d2;
-    --pass: #17663e; --pass-soft: #e5f5ec; --fail: #b42318; --fail-soft: #fdeceb;
-    --grade-A: #17663e; --grade-B: #4a7516; --grade-C: #7f6500; --grade-D: #a44c00; --grade-E: #b42318;
-    --shadow: 0 1px 2px rgba(20, 24, 40, .06), 0 2px 8px rgba(20, 24, 40, .05);
-    --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, monospace;
+    color-scheme: light;
+    --text: #111827; --muted: #4b5563; --background: #f6f7f9; --surface: #ffffff; --sunken: #f1f3f6;
+    --border: #e3e6eb; --strong-border: #c9ced6; --accent: #3341b8; --accent-hover: #27329a; --accent-soft: #eef0ff; --on-accent: #ffffff;
+    --critical: #b42318; --critical-soft: #fef0ee; --major: #9a4700; --major-soft: #fff4e6; --minor: #5f5300; --minor-soft: #f9f5d9;
+    --pass: #146c43; --pass-soft: #e8f6ee; --fail: #b42318; --fail-soft: #fef0ee;
+    --grade-A: #146c43; --grade-B: #437012; --grade-C: #786200; --grade-D: #9a4700; --grade-E: #b42318;
+    --header: #ffffff; --header-text: #111827;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .05);
+    --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
 }
-@media (prefers-color-scheme: dark) {
-    :root {
-        --text: #e9ebf2; --muted: #a6acbd; --faint: #8d93a6; --background: #0f1218; --surface: #181c25; --sunken: #1f2430;
-        --border: #2a303d; --strong-border: #384050; --accent: #a5afff; --accent-soft: #252b4a; --header: #0b0d13;
-        --critical: #ff8f85; --critical-soft: #3a1c1a; --major: #ffb46e; --major-soft: #38260f; --minor: #e9d26a; --minor-soft: #312b10;
-        --pass: #7cd9a3; --pass-soft: #142d20; --fail: #ff8f85; --fail-soft: #3a1c1a;
-        --shadow: 0 1px 2px rgba(0, 0, 0, .3);
-    }
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --text: #eef0f4; --muted: #b3b9c6; --background: #0f1117; --surface: #171a22; --sunken: #1e222c;
+    --border: #2a2f3a; --strong-border: #3b4250; --accent: #a9b3ff; --accent-hover: #c4cbff; --accent-soft: #222842; --on-accent: #0f1117;
+    --critical: #ff9b91; --critical-soft: #35191a; --major: #ffbb7a; --major-soft: #33230f; --minor: #ebd673; --minor-soft: #2e2a12;
+    --pass: #82dcaa; --pass-soft: #12291d; --fail: #ff9b91; --fail-soft: #35191a;
+    --grade-A: #146c43; --grade-B: #437012; --grade-C: #786200; --grade-D: #9a4700; --grade-E: #b42318;
+    --header: #171a22; --header-text: #eef0f4;
+    --shadow: none;
 }
 * { box-sizing: border-box; }
-html { scroll-padding-top: 4.5rem; }
-body { margin: 0; font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text); background: var(--background); }
-a { color: var(--accent); text-underline-offset: 2px; }
-:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+html { scroll-padding-top: 5rem; }
+body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--text); background: var(--background); -webkit-font-smoothing: antialiased; }
+a { color: var(--accent); text-underline-offset: 3px; }
+a:hover { color: var(--accent-hover); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 main:focus { outline: none; }
-code { font: .85em var(--mono); }
+code { font: .88em var(--mono); }
+button { font: inherit; color: inherit; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .muted { color: var(--muted); }
-.skip { position: absolute; left: -999px; top: .5rem; background: var(--surface); color: var(--text); border: 1px solid var(--accent); border-radius: 6px; padding: .5rem 1rem; z-index: 10; font: inherit; }
-.skip:focus { left: .5rem; }
+.skip { position: absolute; left: -999px; top: .75rem; z-index: 20; background: var(--surface); color: var(--text); border: 2px solid var(--accent); border-radius: 8px; padding: .5rem 1rem; }
+.skip:focus { left: .75rem; }
+@media (prefers-reduced-motion: no-preference) { .card, .button, .tab { transition: border-color .15s, background-color .15s, color .15s; } }
 
 /* Header */
-header.top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 1.5rem; padding: 0 1.5rem; height: 3.5rem; background: var(--header); color: #fff; }
-header.top .brand { display: flex; align-items: center; gap: .6rem; color: #fff; text-decoration: none; font-weight: 700; letter-spacing: .01em; }
-header.top .logo { display: grid; grid-template-columns: repeat(3, 6px); gap: 3px; align-items: end; }
-header.top .logo i { border-radius: 2px; }
-header.top .logo i:nth-child(1) { background: #7ea7ff; height: 12px; } header.top .logo i:nth-child(2) { background: #f2c94c; height: 18px; } header.top .logo i:nth-child(3) { background: #6fcf97; height: 15px; }
-header.top nav { display: flex; gap: .25rem; flex: 1; }
-header.top nav a { color: #c9cee0; text-decoration: none; padding: .4rem .75rem; border-radius: 6px; }
-header.top nav a:hover, header.top nav a[aria-current="page"] { color: #fff; background: rgba(255, 255, 255, .12); }
-header.top .local { font-size: .8rem; color: #a3a9bf; }
-@media (max-width: 640px) { header.top .local { display: none; } }
+.top { position: sticky; top: 0; z-index: 10; background: var(--header); color: var(--header-text); border-bottom: 1px solid var(--border); }
+.top-inner { max-width: 72rem; margin: 0 auto; padding: 0 1.25rem; height: 4rem; display: flex; align-items: center; gap: 1rem; }
+.brand { display: flex; align-items: center; gap: .6rem; color: inherit; text-decoration: none; font-weight: 700; font-size: 1.05rem; margin-right: auto; }
+.brand:hover { color: inherit; }
+.logo { display: grid; grid-template-columns: repeat(3, 6px); gap: 3px; align-items: end; }
+.logo i { border-radius: 2px; }
+.logo i:nth-child(1) { background: #6b8cff; height: 12px; } .logo i:nth-child(2) { background: #e9b730; height: 20px; } .logo i:nth-child(3) { background: #3cb878; height: 16px; }
+.top nav { display: flex; gap: .25rem; }
+.top nav a { color: var(--muted); text-decoration: none; padding: .45rem .8rem; border-radius: 8px; font-weight: 500; }
+.top nav a:hover { color: var(--text); background: var(--sunken); }
+.top nav a[aria-current="page"] { color: var(--text); background: var(--sunken); }
+.icon-button { display: inline-grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; color: var(--text); }
+.icon-button:hover { border-color: var(--strong-border); }
 
-main { max-width: 80rem; margin: 0 auto; padding: 1.75rem 1.5rem 4rem; }
-h1 { font-size: 1.6rem; line-height: 1.25; margin: 0; }
-h2 { font-size: 1.05rem; margin: 2rem 0 .75rem; }
-.page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
-.page-head .sub { margin: .3rem 0 0; color: var(--muted); font-size: .92rem; }
-.crumbs { margin: 0 0 .2rem; font-size: .88rem; color: var(--muted); }
-.actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-.button { display: inline-flex; align-items: center; gap: .4rem; padding: .5rem .95rem; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: var(--surface); text-decoration: none; font: inherit; font-weight: 600; font-size: .9rem; cursor: pointer; }
-.button.ghost { background: var(--surface); color: var(--text); border-color: var(--strong-border); font-weight: 500; }
-.button:disabled { opacity: .55; cursor: default; }
-select, input[type="text"], input[type="search"] { padding: .5rem .65rem; border: 1px solid var(--strong-border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: .9rem; }
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); }
+main { max-width: 72rem; margin: 0 auto; padding: 2rem 1.25rem 5rem; }
+h1 { font-size: 1.75rem; line-height: 1.25; margin: 0; letter-spacing: -.01em; }
+h2 { font-size: 1.2rem; line-height: 1.3; margin: 0; }
+.page-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; }
+.page-head .sub { margin: .35rem 0 0; color: var(--muted); }
+.back { display: inline-block; margin-bottom: .75rem; font-size: .95rem; }
+.section { margin-top: 2.5rem; }
+.section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
+
+.button { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; min-height: 2.5rem; padding: .5rem 1.1rem; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); text-decoration: none; font-weight: 600; font-size: .95rem; cursor: pointer; }
+.button:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--on-accent); }
+.button.secondary { background: var(--surface); color: var(--text); border-color: var(--strong-border); }
+.button.secondary:hover { border-color: var(--text); }
+.button:disabled { opacity: .6; cursor: default; }
+select, input[type="text"], input[type="search"] { min-height: 2.5rem; padding: .45rem .75rem; border: 1px solid var(--strong-border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: .95rem; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); }
 
 /* Grades and severities */
-.grade { display: inline-grid; place-items: center; width: 2rem; height: 2rem; border-radius: 8px; color: #fff; font-weight: 800; font-size: 1.05rem; flex: none; }
-.grade.big { width: 3.25rem; height: 3.25rem; border-radius: 12px; font-size: 1.7rem; }
-.grade.small { width: 1.5rem; height: 1.5rem; border-radius: 6px; font-size: .8rem; }
+.grade { display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 9px; color: #fff; font-weight: 800; font-size: 1.1rem; flex: none; }
+.grade.lg { width: 3rem; height: 3rem; border-radius: 12px; font-size: 1.5rem; }
+.grade.sm { width: 1.6rem; height: 1.6rem; border-radius: 6px; font-size: .85rem; }
 .grade-A { background: var(--grade-A); } .grade-B { background: var(--grade-B); } .grade-C { background: var(--grade-C); } .grade-D { background: var(--grade-D); } .grade-E { background: var(--grade-E); }
-.sev { display: inline-flex; align-items: center; gap: .35rem; padding: .1rem .5rem; border-radius: 999px; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; }
-.sev::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; }
-.sev-critical { background: var(--critical-soft); color: var(--critical); }
-.sev-major { background: var(--major-soft); color: var(--major); }
-.sev-minor { background: var(--minor-soft); color: var(--minor); }
-.tally { display: flex; flex-wrap: wrap; gap: .9rem; font-size: .88rem; color: var(--muted); }
-.tally b { color: var(--text); font-variant-numeric: tabular-nums; }
-.dot { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; margin-right: .3rem; vertical-align: .05rem; }
-.dot-critical { background: var(--critical); } .dot-major { background: var(--major); } .dot-minor { background: var(--minor); }
-.bar { display: flex; height: .45rem; border-radius: 999px; overflow: hidden; background: var(--sunken); gap: 2px; }
-.bar span { display: block; }
-.bar .critical { background: var(--critical); } .bar .major { background: var(--major); } .bar .minor { background: var(--minor); }
-.pill { display: inline-flex; align-items: center; gap: .4rem; padding: .2rem .65rem; border-radius: 999px; font-size: .8rem; font-weight: 700; white-space: nowrap; }
-.pill.pass { background: var(--pass-soft); color: var(--pass); } .pill.fail { background: var(--fail-soft); color: var(--fail); }
-.trend { display: inline-flex; align-items: center; gap: .3rem; font-size: .82rem; font-weight: 600; }
-.trend.better { color: var(--pass); } .trend.worse { color: var(--fail); } .trend.same { color: var(--muted); }
+.sev { display: inline-flex; align-items: center; gap: .4rem; font-size: .85rem; font-weight: 600; white-space: nowrap; }
+.sev::before { content: ""; width: .6rem; height: .6rem; border-radius: 50%; background: currentColor; flex: none; }
+.sev-critical { color: var(--critical); } .sev-major { color: var(--major); } .sev-minor { color: var(--minor); }
+.status { display: inline-flex; align-items: center; gap: .4rem; padding: .25rem .7rem; border-radius: 999px; font-size: .85rem; font-weight: 600; white-space: nowrap; }
+.status.pass { background: var(--pass-soft); color: var(--pass); } .status.fail { background: var(--fail-soft); color: var(--fail); }
+.icon-svg { width: 1em; height: 1em; flex: none; }
+.counts { display: flex; flex-wrap: wrap; gap: .25rem 1rem; color: var(--muted); font-size: .92rem; }
+.counts b { color: var(--text); font-variant-numeric: tabular-nums; }
+.good { color: var(--pass); } .bad { color: var(--fail); }
 
 /* Projects */
-.summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
-.summary .card { padding: 1rem 1.2rem; }
-.summary .value { font-size: 1.9rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.summary .label { color: var(--muted); font-size: .88rem; }
-.projects { display: grid; grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr)); gap: 1rem; }
-.project { position: relative; padding: 1.1rem 1.2rem 1rem; display: flex; flex-direction: column; gap: .9rem; transition: border-color .15s, transform .15s; }
-.project:hover { border-color: var(--accent); transform: translateY(-1px); }
-.project h2 { margin: 0; font-size: 1.05rem; }
-.project h2 a { color: var(--text); text-decoration: none; }
-.project h2 a::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }
+.overview { display: flex; flex-wrap: wrap; gap: .5rem 2rem; margin: 0 0 1.75rem; padding: 0; list-style: none; color: var(--muted); }
+.overview b { color: var(--text); font-size: 1.15rem; }
+.projects { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 1rem; }
+.project { position: relative; padding: 1.25rem; display: flex; flex-direction: column; gap: 1rem; }
+.project:hover { border-color: var(--accent); }
+.project:focus-within { border-color: var(--accent); }
 .project .row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
-.project .axes { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
-.project .axis { display: flex; align-items: center; gap: .5rem; font-size: .82rem; color: var(--muted); }
-.project .meta { font-size: .8rem; color: var(--faint); display: flex; justify-content: space-between; gap: .5rem; border-top: 1px solid var(--border); padding-top: .7rem; }
+.project h2 { font-size: 1.1rem; }
+.project h2 a { color: var(--text); text-decoration: none; }
+.project h2 a:focus-visible { outline: none; }
+.project h2 a::after { content: ""; position: absolute; inset: 0; border-radius: 14px; }
+.project h2 a:focus-visible::after { outline: 3px solid var(--accent); outline-offset: 2px; }
+.project .grades { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
+.project .grades > span { display: inline-flex; align-items: center; gap: .5rem; font-size: .92rem; }
+.project .foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; font-size: .88rem; color: var(--muted); }
 
 /* Project page */
-.gate { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; padding: 1rem 1.25rem; border-radius: 12px; margin-bottom: 1rem; border: 1px solid; }
-.gate.pass { background: var(--pass-soft); border-color: color-mix(in srgb, var(--pass) 35%, transparent); }
-.gate.fail { background: var(--fail-soft); border-color: color-mix(in srgb, var(--fail) 35%, transparent); }
-.gate .icon { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 50%; color: #fff; flex: none; }
-.icon-svg { width: 1em; height: 1em; flex: none; }
-.gate.pass .icon { background: var(--pass); } .gate.fail .icon { background: var(--fail); }
-.gate strong { display: block; font-size: 1.05rem; }
-.gate ul { margin: .15rem 0 0; padding-left: 1.1rem; font-size: .9rem; }
-.gate .right { margin-left: auto; text-align: right; }
-.axis-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; }
-.axis-card { padding: 1rem 1.2rem; display: flex; flex-direction: column; gap: .7rem; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; color: var(--muted); font-size: .95rem; margin-top: .4rem; }
+.meta a { white-space: nowrap; }
+.gate { display: flex; align-items: center; gap: .9rem; padding: 1rem 1.25rem; border-radius: 14px; margin-bottom: 1.25rem; }
+.gate.pass { background: var(--pass-soft); color: var(--pass); } .gate.fail { background: var(--fail-soft); color: var(--fail); }
+.gate p { margin: 0; color: var(--text); }
+.gate strong { color: inherit; }
+.axes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
+@media (max-width: 760px) { .axes { grid-template-columns: 1fr; } }
+.axis-card { display: flex; align-items: center; gap: 1rem; padding: 1rem 1.1rem; text-align: left; cursor: pointer; width: 100%; }
 .axis-card:hover { border-color: var(--strong-border); }
-.axis-card[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow); }
-.axis-card .head { display: flex; align-items: center; gap: .85rem; }
-.axis-card .name { display: block; font-weight: 700; font-size: 1rem; }
-.axis-card .what { display: block; font-size: .82rem; color: var(--muted); line-height: 1.35; }
-.axis-card .foot { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
-.spark { display: block; }
-.layout { display: grid; grid-template-columns: 17rem 1fr; gap: 1.5rem; margin-top: 1.75rem; align-items: start; }
-@media (max-width: 860px) { .layout { grid-template-columns: 1fr; } aside.facets { position: static; max-height: none; } }
-aside.facets { position: sticky; top: 4.5rem; display: flex; flex-direction: column; gap: 1.1rem; max-height: calc(100vh - 6rem); overflow: auto; padding-right: .25rem; }
-.facet h3 { margin: 0 0 .35rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-.facet button { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: .5rem; padding: .3rem .5rem; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; font-size: .87rem; text-align: left; cursor: pointer; }
-.facet button:hover { background: var(--sunken); }
-.facet button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-.facet button .n { color: var(--muted); font-variant-numeric: tabular-nums; font-size: .8rem; }
-.facet button .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-bottom: .75rem; }
-.toolbar input[type="search"] { flex: 1; min-width: 12rem; }
-.toolbar .count { font-size: .88rem; color: var(--muted); width: 100%; }
-.file-head { margin: 1.1rem 0 .4rem; font: 600 .85rem var(--mono); color: var(--muted); }
-.issues { display: flex; flex-direction: column; gap: .5rem; }
-details.issue { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
-details.issue.critical { border-left-color: var(--critical); } details.issue.major { border-left-color: var(--major); } details.issue.minor { border-left-color: var(--minor); }
-details.issue > summary { list-style: none; display: grid; grid-template-columns: 6.2rem 1fr auto; gap: .3rem 1rem; align-items: center; padding: .75rem 1rem; cursor: pointer; }
-details.issue > summary::-webkit-details-marker { display: none; }
-details.issue > summary:hover .title { color: var(--accent); }
-details.issue > summary .title { font-weight: 600; }
-details.issue > summary .loc { grid-column: 2; font: .78rem var(--mono); color: var(--muted); display: flex; flex-wrap: wrap; gap: .3rem .9rem; }
-details.issue > summary .axis-tag { grid-column: 3; grid-row: 1 / span 2; font-size: .75rem; color: var(--muted); white-space: nowrap; }
-details.issue[open] > summary { border-bottom: 1px solid var(--border); }
-.issue .body { padding: 1rem 1.1rem 1.1rem; display: grid; gap: .9rem; }
-.issue .body p { margin: 0; }
-.fixbox { background: var(--pass-soft); border-radius: 8px; padding: .7rem .9rem; }
-.fixbox strong { color: var(--pass); }
-.code { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-.code .name { display: flex; justify-content: space-between; gap: .5rem; padding: .35rem .75rem; background: var(--sunken); font: .78rem var(--mono); color: var(--muted); border-bottom: 1px solid var(--border); }
-.code table { border-collapse: collapse; width: 100%; font: .8rem/1.5 var(--mono); }
-.code td { padding: 0 .75rem; white-space: pre; vertical-align: top; }
-.code td.n { width: 1%; text-align: right; color: var(--faint); user-select: none; border-right: 1px solid var(--border); }
-.code tr.hit td { background: color-mix(in srgb, var(--major) 16%, transparent); }
-.code tr.hit td.n { color: var(--text); font-weight: 700; }
-.code .scroll { overflow-x: auto; }
-.small-meta { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; font-size: .82rem; color: var(--muted); }
-.empty { padding: 2rem; text-align: center; color: var(--muted); }
-.help { margin-top: 2.5rem; font-size: .88rem; color: var(--muted); }
-.help summary { cursor: pointer; font-weight: 600; color: var(--text); }
-.help table { border-collapse: collapse; margin-top: .5rem; }
-.help td, .help th { padding: .3rem .8rem .3rem 0; text-align: left; }
+.axis-card[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.axis-card .name { display: block; font-weight: 700; }
+.axis-card .detail { display: block; color: var(--muted); font-size: .9rem; }
+.axis-card .hint { margin-left: auto; color: var(--muted); font-size: .85rem; }
+.axis-card[aria-pressed="true"] .hint { color: var(--accent); font-weight: 600; }
 
-/* Compare and launch */
-.delta { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 1rem; margin-bottom: 1rem; }
-.delta .card { padding: 1rem 1.2rem; }
-.delta .value { font-size: 2rem; font-weight: 800; line-height: 1.1; }
-.good { color: var(--pass); } .bad { color: var(--fail); }
-.compare-axes { display: flex; flex-wrap: wrap; gap: 1.5rem; padding: .9rem 1.2rem; margin-bottom: 1rem; }
-.compare-axes > span { display: inline-flex; align-items: center; gap: .45rem; }
-form.launch { display: grid; gap: 1.1rem; max-width: 42rem; padding: 1.4rem; }
-form.launch label.field { display: block; font-weight: 600; margin-bottom: .3rem; }
+.tabs { display: flex; flex-wrap: wrap; gap: .4rem; }
+.tab { display: inline-flex; align-items: center; gap: .45rem; min-height: 2.5rem; padding: .4rem .9rem; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; font-size: .92rem; font-weight: 500; }
+.tab:hover { border-color: var(--strong-border); }
+.tab[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--surface); }
+.tab[aria-pressed="true"] .sev { color: inherit; }
+.tab .n { font-variant-numeric: tabular-nums; opacity: .8; }
+.filters { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-bottom: 1rem; }
+.filters input[type="search"] { flex: 1 1 14rem; }
+.check { display: inline-flex; align-items: center; gap: .45rem; font-size: .92rem; cursor: pointer; }
+.check input { width: 1.1rem; height: 1.1rem; accent-color: var(--accent); }
+.result-count { color: var(--muted); font-size: .92rem; margin: 0 0 .75rem; }
+.result-count button { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+.file-group { margin: 1.5rem 0 .5rem; font: 600 .9rem var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.issues { display: flex; flex-direction: column; gap: .6rem; }
+details.issue { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+details.issue > summary { list-style: none; display: flex; align-items: flex-start; gap: .9rem; padding: .9rem 1.1rem; cursor: pointer; }
+details.issue > summary::-webkit-details-marker { display: none; }
+details.issue > summary:hover { background: var(--sunken); }
+details.issue .chev { margin-top: .3rem; color: var(--muted); transition: transform .15s; }
+details.issue[open] .chev { transform: rotate(90deg); }
+details.issue .s-main { flex: 1; min-width: 0; }
+details.issue .s-title { display: block; font-weight: 600; line-height: 1.4; }
+details.issue .s-where { display: flex; flex-wrap: wrap; gap: .2rem .9rem; margin-top: .25rem; font-size: .88rem; color: var(--muted); }
+details.issue .s-where code { font-size: .85rem; overflow-wrap: anywhere; }
+details.issue .s-sev { width: 5.5rem; flex: none; margin-top: .05rem; }
+details.issue[open] > summary { border-bottom: 1px solid var(--border); }
+@media (max-width: 600px) {
+    details.issue > summary { flex-wrap: wrap; gap: .35rem .75rem; }
+    details.issue .s-sev { width: auto; order: -1; }
+    details.issue .s-main { flex-basis: 100%; }
+    details.issue .chev { display: none; }
+}
+.issue .body { padding: 1.1rem 1.25rem 1.25rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; max-width: 60rem; }
+.issue .body p { margin: 0; }
+.issue .label { display: block; font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: .3rem; }
+.fix { background: var(--pass-soft); border-radius: 10px; padding: .85rem 1rem; }
+.fix .label { color: var(--pass); }
+.code { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.code .name { padding: .4rem .8rem; background: var(--sunken); font: .82rem var(--mono); color: var(--muted); border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.code .scroll { overflow-x: auto; }
+.code table { border-collapse: collapse; width: 100%; font: .85rem/1.6 var(--mono); }
+.code td { padding: 0 .8rem; white-space: pre; }
+.code td.n { width: 1%; text-align: right; color: var(--muted); user-select: none; border-right: 1px solid var(--border); }
+.code tr.hit td { background: var(--major-soft); }
+.code tr.hit td.n { color: var(--major); font-weight: 700; }
+.issue .links { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; font-size: .92rem; color: var(--muted); }
+.issue .links details summary { cursor: pointer; color: var(--accent); }
+.issue .links details p { margin-top: .4rem; }
+.empty { padding: 2.5rem 1rem; text-align: center; color: var(--muted); }
+
+details.help { margin-top: 3rem; color: var(--muted); }
+details.help summary { cursor: pointer; color: var(--accent); width: fit-content; }
+details.help .card { margin-top: .75rem; padding: 1rem 1.25rem; }
+details.help table { border-collapse: collapse; margin: .5rem 0; }
+details.help td, details.help th { padding: .3rem 1rem .3rem 0; text-align: left; vertical-align: middle; }
+
+/* Compare */
+.deltas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.deltas .card { padding: 1rem 1.25rem; }
+.deltas .value { font-size: 2rem; font-weight: 800; line-height: 1.1; }
+.grade-change { display: flex; flex-wrap: wrap; gap: .75rem 2rem; padding: 1rem 1.25rem; margin-bottom: 1rem; }
+.grade-change > span { display: inline-flex; align-items: center; gap: .5rem; }
+
+/* New audit */
+form.launch { display: grid; gap: 1.25rem; max-width: 40rem; padding: 1.5rem; }
+form.launch .field-label { display: block; font-weight: 600; margin-bottom: .35rem; }
 form.launch input[type="text"], form.launch select { width: 100%; }
-form.launch fieldset { border: 1px solid var(--border); border-radius: 8px; padding: .6rem .9rem .8rem; }
-form.launch fieldset label { display: inline-flex; gap: .4rem; margin-right: 1.2rem; }
-form.launch .hint { font-size: .82rem; color: var(--muted); margin: .3rem 0 0; }
-.log { background: #0d1017; color: #d6dae4; font: .78rem/1.5 var(--mono); padding: .9rem 1rem; border-radius: 10px; max-height: 26rem; overflow: auto; white-space: pre-wrap; margin-top: .75rem; }
-.notice { padding: .8rem 1rem; border-radius: 10px; background: var(--accent-soft); }
+form.launch fieldset { border: 1px solid var(--border); border-radius: 10px; padding: .75rem 1rem 1rem; margin: 0; }
+form.launch legend { font-weight: 600; padding: 0 .3rem; }
+form.launch fieldset .check { margin-right: 1.25rem; }
+form.launch .hint { font-size: .88rem; color: var(--muted); margin: .35rem 0 0; }
+.log { background: #0d1017; color: #e1e4ea; font: .82rem/1.55 var(--mono); padding: 1rem; border-radius: 12px; max-height: 26rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.notice { padding: .85rem 1rem; border-radius: 10px; background: var(--accent-soft); }
 .notice.error { background: var(--fail-soft); color: var(--fail); }
+
+@media (max-width: 600px) {
+    body { font-size: 15px; }
+    h1 { font-size: 1.45rem; }
+    main { padding-top: 1.25rem; }
+    .top-inner { gap: .5rem; }
+    .top nav a { padding: .45rem .55rem; }
+    .brand .brand-text { display: none; }
+    .page-head .button { width: 100%; }
+}
 </style>
 </head>
 <body>
-<button type="button" class="skip" id="skip">Skip to content</button>
+<a class="skip" href="#view" id="skip">Skip to content</a>
 <header class="top">
-    <a class="brand" href="#/"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>Audit Studio</a>
-    <nav aria-label="Main"><a href="#/" data-nav="home">Projects</a><a href="#/new" data-nav="new">New audit</a></nav>
-    <span class="local">Local · nothing leaves this machine</span>
+    <div class="top-inner">
+        <a class="brand" href="#/"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span><span class="brand-text">Audit Studio</span><span class="sr-only"> home</span></a>
+        <nav aria-label="Main"><a href="#/" data-nav="home">Projects</a><a href="#/new" data-nav="new">New audit</a></nav>
+        <button type="button" class="icon-button" id="theme"></button>
+    </div>
 </header>
 <main id="view" tabindex="-1"><p class="muted">Loading…</p></main>
 <script>
 "use strict";
 const AXES = [
-    {key: "accessibility", label: "Accessibility", what: "Can everyone use it: screen readers, keyboard, contrast, forms (RGAA / WCAG)."},
-    {key: "security", label: "Security", what: "Can it be attacked: injections, secrets, access control, vulnerable dependencies (OWASP)."},
-    {key: "green-it", label: "Green IT", what: "Does it waste resources: heavy assets, useless requests, costly loops (RGESN)."}
+    {key: "accessibility", label: "Accessibility", what: "Can everyone use the site, including with a screen reader or a keyboard (RGAA, WCAG)."},
+    {key: "security", label: "Security", what: "Can the application be attacked: injections, secrets, access control, vulnerable dependencies (OWASP)."},
+    {key: "green-it", label: "Green IT", what: "Does it waste resources: heavy files, useless requests, costly processing (RGESN)."}
 ];
 const AXIS = Object.fromEntries(AXES.map((a) => [a.key, a]));
 const SEVERITIES = ["critical", "major", "minor"];
+const SEVERITY_LABEL = {critical: "Critical", major: "Major", minor: "Minor"};
 const RANK = {critical: 0, major: 1, minor: 2};
-const OWASP = {A01: "Broken access control", A02: "Cryptographic failures", A03: "Injection", A04: "Insecure design", A05: "Security misconfiguration", A06: "Vulnerable components", A07: "Authentication failures", A08: "Integrity failures", A09: "Logging failures", A10: "Server-side request forgery"};
-const RGAA = {1: "Images", 2: "Frames", 3: "Colours", 4: "Multimedia", 5: "Tables", 6: "Links", 7: "Scripts", 8: "Required elements", 9: "Structure", 10: "Presentation", 11: "Forms", 12: "Navigation", 13: "Consultation"};
-const RGESN = {1: "Strategy", 2: "Specifications", 3: "Architecture", 4: "UX / UI", 5: "Content", 6: "Frontend", 7: "Backend", 8: "Hosting", 9: "Algorithms"};
 
 let view = document.getElementById("view");
 let state = {runs: [], repositories: {}};
@@ -207,59 +242,56 @@ let liveSource = null;
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
 const enc = encodeURIComponent;
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const ICONS = {check: "M4 12.5l5 5L20 6.5", cross: "M6 6l12 12M18 6L6 18", chevron: "M9 5l7 7-7 7", sun: "M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", moon: "M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z", arrow: "M15 5l-7 7 7 7"};
+const icon = (name, size = "1em") => `<svg class="icon-svg" style="width:${size};height:${size}" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS[name]}"/></svg>`;
 const formatDate = (iso) => { const d = new Date(iso); return isNaN(d) ? esc(iso) : d.toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"}); };
 function ago(iso) {
     const seconds = (new Date(iso) - Date.now()) / 1000;
     if (isNaN(seconds)) return esc(iso);
-    const rtf = new Intl.RelativeTimeFormat(undefined, {numeric: "auto"});
+    const rtf = new Intl.RelativeTimeFormat("en", {numeric: "auto"});
     for (const [unit, size] of [["day", 86400], ["hour", 3600], ["minute", 60]]) if (Math.abs(seconds) >= size) return rtf.format(Math.round(seconds / size), unit);
     return "just now";
 }
-const formatCost = (cost) => cost === null || cost === undefined ? "cost unknown" : cost < 0.01 ? "< $0.01" : `≈ $${cost.toFixed(2)}`;
-const formatDuration = (ms) => !ms ? "—" : ms < 90000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60000)} min`;
+const modelName = (model) => { const m = /claude-(\w+)/.exec(model ?? ""); return m ? m[1][0].toUpperCase() + m[1].slice(1) : model; };
+const formatCost = (cost) => cost === null || cost === undefined ? "" : cost < 0.01 ? "< $0.01" : `≈ $${cost.toFixed(2)}`;
 const totals = (axes) => { const t = {critical: 0, major: 0, minor: 0}; for (const a of AXES) for (const s of SEVERITIES) t[s] += axes[a.key].counts[s]; return t; };
-const penalty = (run) => AXES.reduce((sum, a) => sum + run.axes[a.key].penalty, 0);
-const ICONS = {check: "M4 12.5l5 5L20 6.5", cross: "M6 6l12 12M18 6L6 18", down: "M12 5v14M6 13l6 6 6-6", up: "M12 19V5M6 11l6-6 6 6"};
-const icon = (name, size = "1em") => `<svg class="icon-svg" style="width:${size};height:${size}" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS[name]}"/></svg>`;
+const sum = (counts) => SEVERITIES.reduce((n, s) => n + counts[s], 0);
 const runsOf = (repository) => state.runs.filter((r) => r.repository === repository);
+const countsLine = (counts) => `<span class="counts">${SEVERITIES.map((s) => `<span class="sev sev-${s}"><span><b>${counts[s]}</b> ${s}</span></span>`).join("")}</span>`;
 
-function ruleFamily(rule) {
-    const text = String(rule ?? "");
-    let m = /OWASP\s+(A\d{2})/i.exec(text);
-    if (m) return `OWASP ${m[1].toUpperCase()} · ${OWASP[m[1].toUpperCase()] ?? ""}`;
-    m = /RGAA\s+(\d+)/i.exec(text);
-    if (m) return `RGAA ${m[1]} · ${RGAA[m[1]] ?? ""}`;
-    m = /WCAG\s+(\d)/i.exec(text);
-    if (m) return `WCAG ${m[1]}`;
-    m = /RGESN\s+(\d+)/i.exec(text);
-    if (m) return `RGESN ${m[1]} · ${RGESN[m[1]] ?? ""}`;
-    if (/CNUMR|115|eco-?design|écoconception/i.test(text)) return "Eco-design best practices";
-    m = /CWE-\d+/i.exec(text);
-    if (m) return m[0].toUpperCase();
-    return text ? "Other" : "No rule";
+function gateSentence(run) {
+    if (run.gate.passed) return `<strong>Quality gate passed.</strong> No critical problem, and every axis is graded C or better.`;
+    const critical = totals(run.axes).critical;
+    const low = AXES.filter((a) => run.axes[a.key].grade > "C").map((a) => a.label);
+    const parts = [];
+    if (critical) parts.push(`${plural(critical, "critical problem")} to fix`);
+    if (low.length) parts.push(`${low.join(", ").replace(/, ([^,]*)$/, " and $1")} graded below C`);
+    return `<strong>Quality gate failed:</strong> ${parts.join("; ")}.`;
 }
 
-function tally(counts) {
-    return `<span class="tally">${SEVERITIES.map((s) => `<span><span class="dot dot-${s}" aria-hidden="true"></span><b>${counts[s]}</b> ${s}</span>`).join("")}</span>`;
+// ------------------------------------------------------------------ Theme
+
+function currentTheme() {
+    return document.documentElement.dataset.theme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 }
-function bar(counts) {
-    const total = SEVERITIES.reduce((sum, s) => sum + counts[s], 0);
-    if (!total) return `<div class="bar" aria-hidden="true"></div>`;
-    return `<div class="bar" aria-hidden="true">${SEVERITIES.map((s) => counts[s] ? `<span class="${s}" style="flex:${counts[s]}"></span>` : "").join("")}</div>`;
+function drawThemeButton() {
+    const next = currentTheme() === "dark" ? "light" : "dark";
+    const button = document.getElementById("theme");
+    button.innerHTML = icon(next === "dark" ? "moon" : "sun", "1.2rem");
+    button.setAttribute("aria-label", `Switch to ${next} theme`);
+    button.title = `Switch to ${next} theme`;
 }
-function trend(current, previous) {
-    if (!previous) return "";
-    const delta = penalty(current) - penalty(previous);
-    if (delta === 0) return `<span class="trend same">= same as previous audit</span>`;
-    return delta < 0 ? `<span class="trend better">${icon("down")} better than previous audit</span>` : `<span class="trend worse">${icon("up")} worse than previous audit</span>`;
-}
-function sparkline(values, label) {
-    if (values.length < 2) return "";
-    const width = 96, height = 26, max = Math.max(...values, 1);
-    const xy = values.map((v, i) => [(i / (values.length - 1)) * (width - 6) + 3, height - 4 - (v / max) * (height - 8)]);
-    const [lx, ly] = xy[xy.length - 1];
-    return `<svg class="spark" width="${width}" height="${height}" role="img" aria-label="${esc(label)} penalty over the last ${values.length} audits: ${values.join(", ")}"><polyline points="${xy.map((p) => p.join(",")).join(" ")}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" opacity=".55"/><circle cx="${lx}" cy="${ly}" r="2.8" fill="currentColor"/></svg>`;
-}
+document.getElementById("theme").addEventListener("click", () => {
+    const next = currentTheme() === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem("studio-theme", next); } catch {}
+    drawThemeButton();
+});
+if (!document.documentElement.dataset.theme) document.documentElement.dataset.theme = currentTheme();
+drawThemeButton();
+
+// ------------------------------------------------------------------ Helpers
+
 function editorHref(repository, finding) {
     const root = state.repositories[repository];
     if (!root || !finding.file) return null;
@@ -272,13 +304,14 @@ async function api(url) {
     return data;
 }
 async function refresh() { state = await api("/api/runs"); }
-function setNav(name) {
+function setPage(nav, title) {
+    document.title = title ? `${title} · Audit Studio` : "Audit Studio";
     for (const a of document.querySelectorAll("[data-nav]")) {
-        if (a.dataset.nav === name) a.setAttribute("aria-current", "page");
+        if (a.dataset.nav === nav) a.setAttribute("aria-current", "page");
         else a.removeAttribute("aria-current");
     }
 }
-function openSourceOnToggle(repository) {
+function loadSourceOnOpen(repository) {
     view.addEventListener("toggle", (event) => {
         if (event.target.matches?.("details.issue") && event.target.open) loadSource(event.target.querySelector(".code-slot"), repository);
     }, true);
@@ -287,74 +320,70 @@ function openSourceOnToggle(repository) {
 // ------------------------------------------------------------------ Projects
 
 function renderHome() {
-    setNav("home");
-    document.title = "Projects · Audit Studio";
+    setPage("home", "Projects");
     const latest = new Map();
     for (const run of state.runs) if (!latest.has(run.repository)) latest.set(run.repository, run);
     if (latest.size === 0) {
         view.innerHTML = `<div class="card empty"><h1>No audit yet</h1><p>Audit reports are read from the <code>reports/</code> folder of this project.</p><p><a class="button" href="#/new">Run a first audit</a></p></div>`;
         return;
     }
-    const projects = [...latest.values()].sort((a, b) => penalty(b) - penalty(a));
+    const projects = [...latest.values()].sort((a, b) => sum(totals(b.axes)) - sum(totals(a.axes)));
     const passing = projects.filter((r) => r.gate.passed).length;
-    const all = projects.reduce((t, r) => { const c = totals(r.axes); for (const s of SEVERITIES) t[s] += c[s]; return t; }, {critical: 0, major: 0, minor: 0});
-    view.innerHTML = `<div class="page-head"><div><h1>Projects</h1><p class="sub">Latest audit of each repository, the ones that need the most work first.</p></div><a class="button" href="#/new">New audit</a></div>
-<div class="summary">
-    <div class="card"><div class="value">${projects.length}</div><div class="label">projects audited</div></div>
-    <div class="card"><div class="value ${passing === projects.length ? "good" : "bad"}">${passing} / ${projects.length}</div><div class="label">pass the quality gate</div></div>
-    <div class="card"><div class="value ${all.critical ? "bad" : "good"}">${all.critical}</div><div class="label">critical problems, to fix first</div></div>
-    <div class="card"><div class="value">${all.major + all.minor}</div><div class="label">major and minor problems</div></div>
-</div>
-<div class="projects">${projects.map((run) => {
-        const history = runsOf(run.repository);
-        return `<article class="card project">
-    <div class="row"><h2><a href="#/project/${enc(run.repository)}">${esc(run.repository)}</a></h2>
-        <span class="pill ${run.gate.passed ? "pass" : "fail"}">${run.gate.passed ? `${icon("check")} Gate passed` : `${icon("cross")} Gate failed`}</span></div>
-    <div class="axes">${AXES.map((a) => `<span class="axis"><span class="grade grade-${run.axes[a.key].grade}" aria-hidden="true">${run.axes[a.key].grade}</span><span><span class="sr-only">${a.label} grade ${run.axes[a.key].grade}</span><span aria-hidden="true">${a.label}</span></span></span>`).join("")}</div>
-    ${bar(totals(run.axes))}
-    ${tally(totals(run.axes))}
-    <div class="meta"><span>Audited ${ago(run.date)} · ${plural(history.length, "audit")}</span>${trend(run, history[1]) || `<span>${esc(run.model)}</span>`}</div>
-</article>`;
-    }).join("")}</div>
+    const critical = projects.reduce((n, r) => n + totals(r.axes).critical, 0);
+    view.innerHTML = `<div class="page-head"><div><h1>Projects</h1><p class="sub">The latest audit of each repository.</p></div><a class="button" href="#/new">New audit</a></div>
+<ul class="overview">
+    <li><b>${projects.length}</b> projects</li>
+    <li><b class="${passing ? "good" : ""}">${passing}</b> pass the quality gate</li>
+    <li><b class="${critical ? "bad" : "good"}">${critical}</b> critical problems in total</li>
+</ul>
+<div class="projects">${projects.map((run) => `<article class="card project">
+    <div class="row"><h2><a href="#/project/${enc(run.repository)}">${esc(run.repository)}</a></h2>${gateStatus(run)}</div>
+    <div class="grades">${AXES.map((a) => `<span><span class="grade sm grade-${run.axes[a.key].grade}" aria-hidden="true">${run.axes[a.key].grade}</span><span><span class="sr-only">${a.label}: grade ${run.axes[a.key].grade}</span><span aria-hidden="true">${a.label}</span></span></span>`).join("")}</div>
+    <div class="foot">${countsLine(totals(run.axes))}<span>${ago(run.date)}</span></div>
+</article>`).join("")}</div>
 ${gradeHelp()}`;
 }
 
+function gateStatus(run) {
+    return run.gate.passed
+        ? `<span class="status pass">${icon("check")} Passed</span>`
+        : `<span class="status fail">${icon("cross")} Failed</span>`;
+}
+
 function gradeHelp() {
-    return `<details class="help"><summary>How grades and the quality gate work</summary>
-<p>Each finding adds a penalty to its axis: critical 10, major 4, minor 1. The grade comes from the total penalty of the axis.</p>
-<table><thead><tr><th scope="col">Grade</th><th scope="col">Penalty</th><th scope="col">In practice</th></tr></thead><tbody>
-<tr><td><span class="grade small grade-A">A</span></td><td>0 – 2</td><td>Nothing, or a couple of minor details</td></tr>
-<tr><td><span class="grade small grade-B">B</span></td><td>3 – 8</td><td>A few minor problems, or one or two major ones</td></tr>
-<tr><td><span class="grade small grade-C">C</span></td><td>9 – 20</td><td>Several major problems, or one critical</td></tr>
-<tr><td><span class="grade small grade-D">D</span></td><td>21 – 40</td><td>Many problems, usually with critical ones</td></tr>
-<tr><td><span class="grade small grade-E">E</span></td><td>over 40</td><td>Needs serious work</td></tr></tbody></table>
-<p>The quality gate passes when there is no critical finding and every axis is graded C or better. Findings come from the audit agents and are checked by a verifier agent: they can still be wrong, the full report gives the evidence.</p></details>`;
+    return `<details class="help"><summary>How are grades calculated?</summary><div class="card">
+<p>Each problem adds points to its axis: 10 for a critical one, 4 for a major one, 1 for a minor one.</p>
+<table><caption class="sr-only">Grades</caption><thead><tr><th scope="col">Grade</th><th scope="col">Points</th></tr></thead><tbody>
+${[["A", "0 to 2"], ["B", "3 to 8"], ["C", "9 to 20"], ["D", "21 to 40"], ["E", "more than 40"]].map(([g, p]) => `<tr><td><span class="grade sm grade-${g}">${g}</span></td><td>${p}</td></tr>`).join("")}
+</tbody></table>
+<p>The quality gate passes when there is no critical problem and every axis is graded C or better. Problems are found by AI agents and checked by a second agent: they can still be wrong, and the full report gives the evidence.</p></div></details>`;
 }
 
 // ------------------------------------------------------------------ Project
 
-const filters = {axis: null, severity: null, rule: null, file: null, query: "", groupByFile: false};
+const filters = {axis: null, severity: null, query: "", byFile: false};
 
-function issueItem(repository, finding) {
+function issueItem(repository, finding, showAxis) {
     const href = editorHref(repository, finding);
-    const where = finding.file ? `${finding.file}${finding.line ? `:${finding.line}` : ""}` : "whole repository";
-    return `<details class="issue ${esc(finding.severity)}">
-    <summary><span class="sev sev-${esc(finding.severity)}">${esc(finding.severity)}</span><span class="title">${esc(finding.title)}</span>
-        <span class="axis-tag">${esc(AXIS[finding.axis]?.label ?? finding.axis)}</span>
-        <span class="loc"><span>${esc(where)}</span>${finding.rule ? `<span>${esc(finding.rule)}</span>` : ""}<span>${esc(finding.id)}</span></span></summary>
+    const where = finding.file ? `${finding.file}${finding.line ? `:${finding.line}` : ""}` : "Whole repository";
+    return `<details class="issue">
+    <summary><span class="chev">${icon("chevron")}</span><span class="s-sev"><span class="sev sev-${esc(finding.severity)}">${esc(SEVERITY_LABEL[finding.severity] ?? finding.severity)}</span></span>
+        <span class="s-main"><span class="s-title">${esc(finding.title)}</span>
+        <span class="s-where"><code>${esc(where)}</code>${showAxis ? `<span>${esc(AXIS[finding.axis]?.label ?? finding.axis)}</span>` : ""}</span></span></summary>
     <div class="body">
-        <p>${esc(finding.description)}</p>
+        <div><span class="label">Problem</span><p>${esc(finding.description)}</p></div>
         <div class="code-slot" data-file="${esc(finding.file ?? "")}" data-line="${finding.line ?? ""}">${finding.extract ? extractBlock(finding) : ""}</div>
-        <div class="fixbox"><strong>How to fix.</strong> ${esc(finding.fix)}</div>
-        <div class="small-meta">
-            ${href ? `<a href="${esc(href)}">Open ${esc(where)} in VS Code</a>` : ""}
-            ${finding.initialSeverity ? `<span>Severity changed by the verifier (was ${esc(finding.initialSeverity)})</span>` : ""}
-            ${finding.justification ? `<span>Verifier: ${esc(finding.justification)}</span>` : ""}
+        <div class="fix"><span class="label">How to fix</span><p>${esc(finding.fix)}</p></div>
+        <div class="links">
+            ${href ? `<a href="${esc(href)}">Open in VS Code</a>` : ""}
+            ${finding.rule ? `<span>${esc(finding.rule)}</span>` : ""}
+            <span>${esc(finding.id)}</span>
+            ${finding.justification ? `<details><summary>Verifier's note</summary><p>${finding.initialSeverity ? `Severity changed from ${esc(finding.initialSeverity)}. ` : ""}${esc(finding.justification)}</p></details>` : ""}
         </div>
     </div></details>`;
 }
 function extractBlock(finding) {
-    return `<div class="code"><div class="name"><span>Quoted by the audit</span></div><div class="scroll"><table><tbody>${String(finding.extract).split("\n").map((line) => `<tr class="hit"><td>${esc(line)}</td></tr>`).join("")}</tbody></table></div></div>`;
+    return `<div class="code"><div class="name">Code quoted by the audit</div><div class="scroll" tabindex="0" role="region" aria-label="Code quoted by the audit"><table><tbody>${String(finding.extract).split("\n").map((line) => `<tr><td>${esc(line)}</td></tr>`).join("")}</tbody></table></div></div>`;
 }
 async function loadSource(slot, repository) {
     if (!slot || slot.dataset.loaded || !slot.dataset.file) return;
@@ -362,129 +391,112 @@ async function loadSource(slot, repository) {
     try {
         const source = await api(`/api/source?repository=${enc(repository)}&file=${enc(slot.dataset.file)}&line=${enc(slot.dataset.line)}`);
         const hit = Number(slot.dataset.line);
-        slot.innerHTML = `<div class="code"><div class="name"><span>${esc(source.file)}</span><span>current version on disk</span></div><div class="scroll"><table><tbody>${source.lines.map((text, i) => {
+        slot.innerHTML = `<div class="code"><div class="name">${esc(source.file)}</div><div class="scroll" tabindex="0" role="region" aria-label="Source of ${esc(source.file)}"><table><caption class="sr-only">Source of ${esc(source.file)}${hit ? `, line ${hit} highlighted` : ""}</caption><tbody>${source.lines.map((text, i) => {
             const n = source.start + i;
             return `<tr${n === hit ? ` class="hit"` : ""}><td class="n">${n}</td><td>${esc(text)}</td></tr>`;
         }).join("")}</tbody></table></div></div>`;
     } catch {
-        // Repository not on this machine: keep the extract quoted by the audit.
+        // Repository not on this machine: keep the code quoted by the audit.
     }
 }
 
 async function renderProject(repository, runName) {
-    setNav("");
     const history = runsOf(repository);
     if (!history.length) throw new Error(`No audit of ${repository}.`);
     const summary = history.find((r) => r.run === runName) ?? history[0];
     const detail = await api(`/api/runs/${enc(repository)}/${enc(summary.run)}`);
-    const index = history.indexOf(summary);
-    const previous = history[index + 1];
-    const chronological = history.slice(index).reverse();
-    document.title = `${repository} · Audit Studio`;
-    Object.assign(filters, {axis: null, severity: null, rule: null, file: null, query: ""});
+    const previous = history[history.indexOf(summary) + 1];
+    setPage("", repository);
+    Object.assign(filters, {axis: null, severity: null, query: ""});
 
-    view.innerHTML = `<div class="page-head"><div>
-        <p class="crumbs"><a href="#/">Projects</a> /</p>
-        <h1>${esc(repository)}</h1>
-        <p class="sub">Audited ${formatDate(detail.date)}${detail.commit ? ` · commit <code>${esc(String(detail.commit).slice(0, 8))}</code>` : ""} · ${esc(detail.model)} · ${formatDuration(detail.usage.durationMs)} · ${formatCost(detail.cost)}</p></div>
-    <div class="actions">
-        ${history.length > 1 ? `<label class="sr-only" for="run-select">Audit shown</label><select id="run-select">${history.map((r, i) => `<option value="${esc(r.run)}"${r.run === summary.run ? " selected" : ""}>${formatDate(r.date)}${i === 0 ? " (latest)" : ""}</option>`).join("")}</select>` : ""}
-        ${previous ? `<a class="button ghost" href="#/compare/${enc(repository)}/${enc(previous.run)}/${enc(summary.run)}">What changed</a>` : ""}
-        ${detail.hasHtml ? `<a class="button ghost" href="/reports/${enc(repository)}/${enc(summary.run)}/REPORT.html" target="_blank" rel="noopener">Full report ↗</a>` : ""}
-        <a class="button" href="#/new/${enc(repository)}">Audit again</a>
-    </div></div>
-<section class="gate ${detail.gate.passed ? "pass" : "fail"}" aria-label="Quality gate">
-    <span class="icon">${icon(detail.gate.passed ? "check" : "cross", "1.3rem")}</span>
-    <div><strong>Quality gate ${detail.gate.passed ? "passed" : "failed"}</strong>
-    ${detail.gate.passed ? `<span class="muted">No critical problem, and every axis is graded C or better.</span>` : `<ul>${detail.gate.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>`}</div>
-    <div class="right">${tally(totals(detail.axes))}<div style="margin-top:.3rem">${trend(summary, previous)}</div></div>
-</section>
-<div class="axis-cards" role="group" aria-label="Show the findings of one axis">${AXES.map((a) => {
+    const cost = formatCost(detail.cost);
+    view.innerHTML = `<a class="back" href="#/">← All projects</a>
+<div class="page-head"><div>
+    <h1>${esc(repository)}</h1>
+    <div class="meta">
+        <span>Audited ${formatDate(detail.date)} with ${esc(modelName(detail.model))}${cost ? `, ${cost}` : ""}</span>
+        ${detail.hasHtml ? `<a href="/reports/${enc(repository)}/${enc(summary.run)}/REPORT.html" target="_blank" rel="noopener">Full report<span class="sr-only"> (opens in a new tab)</span></a>` : ""}
+        ${previous ? `<a href="#/compare/${enc(repository)}/${enc(previous.run)}/${enc(summary.run)}">Compare with previous audit</a>` : ""}
+    </div>
+    ${history.length > 1 ? `<p class="meta"><label for="run-select">Audit shown</label><select id="run-select">${history.map((r, i) => `<option value="${esc(r.run)}"${r.run === summary.run ? " selected" : ""}>${formatDate(r.date)}${i === 0 ? " (latest)" : ""}</option>`).join("")}</select></p>` : ""}
+</div><a class="button" href="#/new/${enc(repository)}">Audit again</a></div>
+
+<div class="gate ${detail.gate.passed ? "pass" : "fail"}">${icon(detail.gate.passed ? "check" : "cross", "1.5rem")}<p>${gateSentence(detail)}</p></div>
+
+<div class="axes" role="group" aria-label="Show the problems of one axis">${AXES.map((a) => {
         const axis = detail.axes[a.key];
-        return `<button type="button" class="card axis-card" data-axis="${a.key}" aria-pressed="false">
-    <span class="head"><span class="grade big grade-${axis.grade}" aria-hidden="true">${axis.grade}</span><span><span class="name">${a.label}<span class="sr-only">: grade ${axis.grade}</span></span><span class="what">${a.what}</span></span></span>
-    ${bar(axis.counts)}
-    <span class="foot">${tally(axis.counts)}<span style="color:var(--grade-${axis.grade})">${sparkline(chronological.map((r) => r.axes[a.key].penalty), a.label)}</span></span>
+        return `<button type="button" class="card axis-card" data-axis="${a.key}" aria-pressed="false" title="${esc(a.what)}">
+    <span class="grade lg grade-${axis.grade}" aria-hidden="true">${axis.grade}</span>
+    <span><span class="name">${a.label}<span class="sr-only">, grade ${axis.grade}</span></span><span class="detail">${plural(sum(axis.counts), "problem")}${axis.counts.critical ? `, <span class="sev-critical">${axis.counts.critical} critical</span>` : ""}</span></span>
+    <span class="hint" aria-hidden="true"></span>
 </button>`;
     }).join("")}</div>
-<div class="layout">
-    <aside class="facets" aria-label="Filters" id="facets"></aside>
-    <section aria-labelledby="issues-title">
-        <h2 id="issues-title" class="sr-only">Findings</h2>
-        <div class="toolbar">
-            <label class="sr-only" for="search">Search the findings</label><input type="search" id="search" placeholder="Search a title, a file, a word…">
-            <label class="sr-only" for="group">Order</label><select id="group"><option value="priority">Most severe first</option><option value="file"${filters.groupByFile ? " selected" : ""}>Grouped by file</option></select>
-            <span class="count" id="count" role="status"></span>
-        </div>
-        <div class="issues" id="issues"></div>
-    </section>
-</div>
+
+<section class="section" aria-labelledby="problems">
+    <div class="section-head"><h2 id="problems">Problems</h2><div class="tabs" role="group" aria-label="Filter by severity" id="tabs"></div></div>
+    <div class="filters">
+        <label class="sr-only" for="search">Search the problems</label><input type="search" id="search" placeholder="Search by title, file or word">
+        <label class="check"><input type="checkbox" id="by-file"${filters.byFile ? " checked" : ""}> Group by file</label>
+    </div>
+    <p class="result-count" id="count" role="status"></p>
+    <div class="issues" id="issues"></div>
+</section>
 ${gradeHelp()}`;
 
     const axisOrder = (key) => AXES.findIndex((a) => a.key === key);
     const findings = detail.findings.slice().sort((a, b) => RANK[a.severity] - RANK[b.severity] || axisOrder(a.axis) - axisOrder(b.axis) || String(a.file ?? "").localeCompare(String(b.file ?? "")) || (a.line ?? 0) - (b.line ?? 0));
-    for (const f of findings) f.family = ruleFamily(f.rule);
-    const matches = (f, except) =>
-        (except === "axis" || !filters.axis || f.axis === filters.axis) &&
-        (except === "severity" || !filters.severity || f.severity === filters.severity) &&
-        (except === "rule" || !filters.rule || f.family === filters.rule) &&
-        (except === "file" || !filters.file || (f.file ?? "") === filters.file) &&
+    const matches = (f, ignoreSeverity) =>
+        (!filters.axis || f.axis === filters.axis) &&
+        (ignoreSeverity || !filters.severity || f.severity === filters.severity) &&
         (!filters.query || `${f.title} ${f.file} ${f.description} ${f.rule} ${f.id}`.toLowerCase().includes(filters.query));
-    const countBy = (key, except, order) => {
-        const counts = new Map();
-        for (const f of findings) if (matches(f, except)) counts.set(f[key] ?? "", (counts.get(f[key] ?? "") ?? 0) + 1);
-        const entries = [...counts];
-        return order ? entries.sort((a, b) => order(a[0]) - order(b[0])) : entries.sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])));
-    };
-    const facet = (title, key, values, label) => !values.length ? "" :
-        `<div class="facet" role="group" aria-label="${esc(title)}"><h3>${esc(title)}</h3>${values.map(([value, n]) => `<button type="button" data-facet="${key}" data-value="${esc(value)}" aria-pressed="${filters[key] === value}"><span class="label">${label(value)}</span><span class="n">${n}</span></button>`).join("")}</div>`;
 
     const draw = () => {
-        const shown = findings.filter((f) => matches(f));
-        view.querySelector("#facets").innerHTML =
-            facet("Severity", "severity", countBy("severity", "severity", (s) => RANK[s]), (s) => `<span class="sev sev-${esc(s)}">${esc(s)}</span>`) +
-            facet("Rule", "rule", countBy("family", "rule"), esc) +
-            facet("File", "file", countBy("file", "file").slice(0, 12), (f) => `<code>${esc(f || "whole repository")}</code>`);
-        for (const button of view.querySelectorAll(".axis-card")) button.setAttribute("aria-pressed", String(filters.axis === button.dataset.axis));
-        const active = ["axis", "severity", "rule", "file"].some((k) => filters[k]) || filters.query;
-        view.querySelector("#count").innerHTML = `${plural(shown.length, "finding")}${shown.length !== findings.length ? ` of ${findings.length}` : ""}${filters.axis ? ` in ${esc(AXIS[filters.axis].label)}` : ""}${active ? ` · <a href="#" id="clear">clear filters</a>` : ""}${detail.rejected ? ` · ${detail.rejected} more rejected by the verifier` : ""}`;
-        let html = "";
-        if (filters.groupByFile) {
+        const pool = findings.filter((f) => matches(f, true));
+        const shown = pool.filter((f) => !filters.severity || f.severity === filters.severity);
+        view.querySelector("#tabs").innerHTML = [[null, "All", pool.length], ...SEVERITIES.map((s) => [s, SEVERITY_LABEL[s], pool.filter((f) => f.severity === s).length])]
+            .map(([value, label, n]) => `<button type="button" class="tab" data-severity="${value ?? ""}" aria-pressed="${filters.severity === value}">${value ? `<span class="sev sev-${value}">${label}</span>` : label} <span class="n">${n}</span></button>`).join("");
+        for (const card of view.querySelectorAll(".axis-card")) {
+            const on = filters.axis === card.dataset.axis;
+            card.setAttribute("aria-pressed", String(on));
+            card.querySelector(".hint").textContent = on ? "Showing" : "";
+        }
+        const filtered = filters.axis || filters.severity || filters.query;
+        view.querySelector("#count").innerHTML = `${plural(shown.length, "problem")}${filters.axis ? ` in ${esc(AXIS[filters.axis].label)}` : ""}${filters.severity ? `, ${filters.severity}` : ""}${filters.query ? ` matching “${esc(filters.query)}”` : ""}${filtered ? ` · <button type="button" id="clear">Show all</button>` : ""}`;
+        let html;
+        if (filters.byFile) {
             const groups = new Map();
             for (const f of shown.slice().sort((a, b) => String(a.file ?? "").localeCompare(String(b.file ?? "")) || (a.line ?? 0) - (b.line ?? 0))) {
                 const name = f.file || "Whole repository";
                 if (!groups.has(name)) groups.set(name, []);
                 groups.get(name).push(f);
             }
-            for (const [name, items] of groups) html += `<h3 class="file-head">${esc(name)} <span class="muted">(${items.length})</span></h3>${items.map((f) => issueItem(repository, f)).join("")}`;
+            html = [...groups].map(([name, items]) => `<h3 class="file-group">${esc(name)} (${items.length})</h3><div class="issues">${items.map((f) => issueItem(repository, f, !filters.axis)).join("")}</div>`).join("");
         } else {
-            html = shown.map((f) => issueItem(repository, f)).join("");
+            html = shown.map((f) => issueItem(repository, f, !filters.axis)).join("");
         }
-        view.querySelector("#issues").innerHTML = html || `<div class="card empty">${findings.length ? "No finding matches these filters." : "No problem found in this repository."}</div>`;
+        view.querySelector("#issues").innerHTML = html || `<div class="card empty">${findings.length ? "No problem matches." : "No problem found in this repository."}</div>`;
     };
 
     view.addEventListener("click", (event) => {
-        const facetButton = event.target.closest("[data-facet]");
-        const axisButton = event.target.closest(".axis-card");
+        const tab = event.target.closest(".tab");
+        const card = event.target.closest(".axis-card");
         if (event.target.id === "clear") {
-            event.preventDefault();
-            Object.assign(filters, {axis: null, severity: null, rule: null, file: null, query: ""});
+            Object.assign(filters, {axis: null, severity: null, query: ""});
             view.querySelector("#search").value = "";
             draw();
             view.querySelector("#search").focus();
-        } else if (facetButton) {
-            const {facet: key, value} = facetButton.dataset;
-            filters[key] = filters[key] === value ? null : value;
+        } else if (tab) {
+            filters.severity = tab.dataset.severity || null;
             draw();
-            view.querySelector(`[data-facet="${key}"][data-value="${CSS.escape(value)}"]`)?.focus();
-        } else if (axisButton) {
-            filters.axis = filters.axis === axisButton.dataset.axis ? null : axisButton.dataset.axis;
+            view.querySelector(`.tab[data-severity="${filters.severity ?? ""}"]`)?.focus();
+        } else if (card) {
+            filters.axis = filters.axis === card.dataset.axis ? null : card.dataset.axis;
             draw();
         }
     });
-    openSourceOnToggle(repository);
+    loadSourceOnOpen(repository);
     view.querySelector("#search").addEventListener("input", (event) => { filters.query = event.target.value.trim().toLowerCase(); draw(); });
-    view.querySelector("#group").addEventListener("change", (event) => { filters.groupByFile = event.target.value === "file"; draw(); });
+    view.querySelector("#by-file").addEventListener("change", (event) => { filters.byFile = event.target.checked; draw(); });
     view.querySelector("#run-select")?.addEventListener("change", (event) => { location.hash = `#/project/${enc(repository)}/${enc(event.target.value)}`; });
     draw();
 }
@@ -492,60 +504,58 @@ ${gradeHelp()}`;
 // ------------------------------------------------------------------ Compare
 
 async function renderCompare(repository, before, after) {
-    setNav("");
     const data = await api(`/api/compare?repository=${enc(repository)}&before=${enc(before)}&after=${enc(after)}`);
-    document.title = `${repository}: what changed · Audit Studio`;
-    const list = (findings) => findings.length ? `<div class="issues">${findings.map((f) => issueItem(repository, f)).join("")}</div>` : `<p class="muted">None.</p>`;
-    view.innerHTML = `<div class="page-head"><div>
-        <p class="crumbs"><a href="#/">Projects</a> / <a href="#/project/${enc(repository)}/${enc(after)}">${esc(repository)}</a> /</p>
-        <h1>What changed</h1>
-        <p class="sub">From the audit of ${formatDate(data.before.date)} to the audit of ${formatDate(data.after.date)}.</p></div></div>
-<div class="delta">
-    <div class="card"><div class="value good">${data.fixed.length}</div>fixed, or no longer reported</div>
-    <div class="card"><div class="value ${data.added.length ? "bad" : ""}">${data.added.length}</div>new problems</div>
+    setPage("", `${repository}: what changed`);
+    const list = (findings) => findings.length ? `<div class="issues">${findings.map((f) => issueItem(repository, f, true)).join("")}</div>` : `<p class="muted">None.</p>`;
+    view.innerHTML = `<a class="back" href="#/project/${enc(repository)}/${enc(after)}">← ${esc(repository)}</a>
+<div class="page-head"><div><h1>What changed</h1><p class="sub">Between the audit of ${formatDate(data.before.date)} and the audit of ${formatDate(data.after.date)}.</p></div></div>
+<div class="deltas">
+    <div class="card"><div class="value good">${data.fixed.length}</div>fixed</div>
+    <div class="card"><div class="value ${data.added.length ? "bad" : ""}">${data.added.length}</div>new</div>
     <div class="card"><div class="value">${data.persisting.length}</div>still there</div>
 </div>
-<div class="card compare-axes">${AXES.map((a) => `<span>${a.label} <span class="grade small grade-${data.before.axes[a.key].grade}">${data.before.axes[a.key].grade}</span> → <span class="grade small grade-${data.after.axes[a.key].grade}">${data.after.axes[a.key].grade}</span></span>`).join("")}</div>
-<p class="muted" style="font-size:.85rem">Findings are matched on axis, file, line and wording. Two audits never word a problem the same way, so a few matches can be missed${data.before.model !== data.after.model ? `, all the more as these two audits used different models (${esc(data.before.model)}, ${esc(data.after.model)})` : ""}.</p>
-<h2 class="bad">New (${data.added.length})</h2>${list(data.added)}
-<h2 class="good">Fixed or no longer reported (${data.fixed.length})</h2>${list(data.fixed)}
-<h2>Still there (${data.persisting.length})</h2>${list(data.persisting.map((p) => p.after))}`;
-    openSourceOnToggle(repository);
+<div class="card grade-change">${AXES.map((a) => `<span>${a.label}<span class="grade sm grade-${data.before.axes[a.key].grade}">${data.before.axes[a.key].grade}</span>→<span class="grade sm grade-${data.after.axes[a.key].grade}">${data.after.axes[a.key].grade}</span><span class="sr-only">: grade ${data.before.axes[a.key].grade} before, ${data.after.axes[a.key].grade} after</span></span>`).join("")}</div>
+<p class="muted">Problems are matched by file, line and wording, so a few matches can be missed${data.before.model !== data.after.model ? ", especially as these audits used different models" : ""}.</p>
+<section class="section"><h2 class="bad" style="margin-bottom:1rem">New (${data.added.length})</h2>${list(data.added)}</section>
+<section class="section"><h2 class="good" style="margin-bottom:1rem">Fixed (${data.fixed.length})</h2>${list(data.fixed)}</section>
+<section class="section"><h2 style="margin-bottom:1rem">Still there (${data.persisting.length})</h2>${list(data.persisting.map((p) => p.after))}</section>`;
+    loadSourceOnOpen(repository);
 }
 
 // ------------------------------------------------------------------ New audit
 
 function renderNew(preselected) {
-    setNav("new");
-    document.title = "New audit · Audit Studio";
+    setPage("new", "New audit");
     const known = Object.entries(state.repositories);
     const initial = state.repositories[preselected] ?? known[0]?.[1] ?? "";
-    view.innerHTML = `<div class="page-head"><div><h1>New audit</h1><p class="sub">The audit runs on this machine. The API key is read from the environment of the Studio, never from this page.</p></div></div>
+    view.innerHTML = `<div class="page-head"><div><h1>New audit</h1><p class="sub">Runs on this machine. The API key is read from the Studio's environment, never from this page.</p></div></div>
 <form class="card launch" id="launch">
-    <div><label class="field" for="path">Repository folder</label><input type="text" id="path" name="path" list="known" required autocomplete="off" value="${esc(initial)}">
+    <div><label class="field-label" for="path">Repository folder</label><input type="text" id="path" name="path" list="known" required autocomplete="off" aria-describedby="path-hint" value="${esc(initial)}">
         <datalist id="known">${known.map(([name, p]) => `<option value="${esc(p)}">${esc(name)}</option>`).join("")}</datalist>
-        <p class="hint">Absolute path of a repository cloned on this machine.</p></div>
-    <div><label class="field" for="model">Model</label><select id="model" name="model">
-        <option value="claude-haiku-5-5">Haiku: fast and cheap, to try things out (≈ $0.05–0.10 per audit)</option>
+        <p class="hint" id="path-hint">Absolute path of a repository cloned on this machine.</p></div>
+    <div><label class="field-label" for="model">Model</label><select id="model" name="model" aria-describedby="model-hint">
+        <option value="claude-haiku-5-5">Haiku: fast and cheap</option>
         <option value="claude-sonnet-5-5">Sonnet: balanced</option>
-        <option value="claude-opus-5-5">Opus: most thorough, for reports you deliver (≈ $2–4 per audit)</option></select></div>
-    <fieldset><legend>Axes</legend>${AXES.map((a) => `<label><input type="checkbox" name="axes" value="${a.key}" checked> ${a.label}</label>`).join("")}</fieldset>
+        <option value="claude-opus-5-5">Opus: most thorough</option></select>
+        <p class="hint" id="model-hint">Haiku costs about $0.05 to $0.10 per audit, Opus about $2 to $4. Use Opus for reports you deliver.</p></div>
+    <fieldset><legend>Axes</legend>${AXES.map((a) => `<label class="check"><input type="checkbox" name="axes" value="${a.key}" checked> ${a.label}</label>`).join("")}</fieldset>
     <div><button class="button" type="submit">Run the audit</button></div>
 </form>
-<div id="progress"></div>`;
+<div id="progress" class="section" hidden></div>`;
     view.querySelector("#launch").addEventListener("submit", async (event) => {
         event.preventDefault();
         const form = new FormData(event.target);
         const progress = view.querySelector("#progress");
+        progress.hidden = false;
         const response = await fetch("/api/audits", {method: "POST", headers: {"Content-Type": "application/json"},
             body: JSON.stringify({path: form.get("path"), model: form.get("model"), axes: form.getAll("axes")})});
         const result = await response.json();
         if (!response.ok) { progress.innerHTML = `<p class="notice error" role="alert">${esc(result.error)}</p>`; return; }
         event.target.querySelector("button").disabled = true;
-        progress.innerHTML = `<h2 role="status">Audit running… <span class="muted" id="elapsed"></span></h2><p class="muted">A few minutes with Haiku, longer with Opus. You can leave this page: the audit keeps running and will appear in Projects.</p><div class="log" id="log" role="log" aria-label="Audit log"></div>`;
+        progress.innerHTML = `<h2 role="status">Audit running <span class="muted" id="elapsed"></span></h2><p class="muted">A few minutes with Haiku, longer with Opus. You can leave this page: the audit keeps running.</p><div class="log" id="log" tabindex="0" aria-label="Audit log"></div>`;
         const log = progress.querySelector("#log");
         const started = Date.now();
-        const timer = setInterval(() => { const el = progress.querySelector("#elapsed"); if (el) el.textContent = `${Math.round((Date.now() - started) / 1000)} s`; }, 1000);
+        const timer = setInterval(() => { const el = progress.querySelector("#elapsed"); if (el) el.textContent = `· ${Math.round((Date.now() - started) / 1000)} s`; }, 1000);
         liveSource = new EventSource(`/api/audits/${enc(result.id)}/events`);
         liveSource.addEventListener("line", (e) => { log.textContent += `${JSON.parse(e.data)}\n`; log.scrollTop = log.scrollHeight; });
         liveSource.addEventListener("end", async (e) => {
@@ -574,12 +584,12 @@ async function route() {
         else if (parts[0] === "new") renderNew(parts[1]);
         else renderHome();
     } catch (error) {
-        view.innerHTML = `<p class="notice error" role="alert">${esc(error.message)}</p><p><a href="#/">← Projects</a></p>`;
+        view.innerHTML = `<p class="notice error" role="alert">${esc(error.message)}</p><p><a href="#/">← All projects</a></p>`;
     }
     view.focus({preventScroll: true});
     scrollTo(0, 0);
 }
-document.getElementById("skip").addEventListener("click", () => view.focus());
+document.getElementById("skip").addEventListener("click", (event) => { event.preventDefault(); view.focus(); });
 addEventListener("hashchange", route);
 route();
 </script>
