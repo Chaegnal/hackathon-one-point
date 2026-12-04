@@ -12,6 +12,7 @@
  * in the environment or in the .env file of the project. A failed notification
  * is a warning: it never fails the audit.
  */
+import path from 'node:path';
 import {grade, qualityGate, type Counts, type Gate} from './studio/runs.ts';
 import {maskSecrets, registerKnownSecrets} from './secrets.ts';
 import {AXES, AXIS_LABELS, SEVERITIES, type Axis, type Finding, type Summary} from './types.ts';
@@ -30,6 +31,8 @@ export interface Notification {
     rejected: number;
     priorities: string[];
     reportPath: string;
+    /** Name of the report directory (reports/<repository>/<run>), which identifies the run. */
+    runId: string;
 }
 
 export interface NotificationInput {
@@ -80,7 +83,8 @@ export function buildNotification(input: NotificationInput): Notification {
         retained: input.retained.length,
         rejected: input.rejected.length,
         priorities: input.summary?.priorities ?? [],
-        reportPath: input.reportPath
+        reportPath: input.reportPath,
+        runId: path.basename(path.dirname(input.reportPath))
     };
 }
 
@@ -137,6 +141,9 @@ export function discordPayload(notification: Notification): Record<string, unkno
                 ),
                 color: notification.gate.passed ? GATE_COLORS.passed : GATE_COLORS.failed,
                 fields: [
+                    {name: 'Project', value: notification.repository, inline: true},
+                    {name: 'Run', value: `\`${notification.runId}\``, inline: true},
+                    {name: '\u200b', value: '\u200b', inline: true},
                     ...AXES.map((axis) => ({
                         name: `${AXIS_LABELS[axis]}: ${notification.axes[axis].grade}`,
                         value: countsText(notification.axes[axis].counts),
@@ -163,6 +170,13 @@ export function slackPayload(notification: Notification): Record<string, unknown
         text: title(notification),
         blocks: [
             {type: 'header', text: {type: 'plain_text', text: truncate(title(notification), 150)}},
+            {
+                type: 'section',
+                fields: [
+                    {type: 'mrkdwn', text: `*Project*\n${notification.repository}`},
+                    {type: 'mrkdwn', text: `*Run*\n\`${notification.runId}\``}
+                ]
+            },
             {
                 type: 'section',
                 fields: AXES.map((axis) => ({

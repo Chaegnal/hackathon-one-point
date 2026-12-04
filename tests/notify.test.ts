@@ -44,7 +44,7 @@ const notification = buildNotification({
         priorities: ['Remove the key (SEC-01)', 'Add labels (A11Y-02)']
     },
     failedAxes: [],
-    reportPath: '/tmp/report/REPORT.html'
+    reportPath: '/tmp/reports/audit-finale/2026-12-04_14-28-45Z/REPORT.html'
 });
 
 test('the notification gives grades, counts, the quality gate and the priorities', () => {
@@ -52,6 +52,7 @@ test('the notification gives grades, counts, the quality gate and the priorities
     assert.deepEqual(notification.axes.security.counts, {critical: 1, major: 0, minor: 0});
     assert.equal(notification.gate.passed, false, 'a critical finding fails the gate');
     assert.equal(notification.retained, 4);
+    assert.equal(notification.runId, '2026-12-04_14-28-45Z');
 });
 
 test('Discord and Slack payloads carry the summary but never an extract', () => {
@@ -60,11 +61,12 @@ test('Discord and Slack payloads carry the summary but never an extract', () => 
         assert.ok(text.includes('audit-finale') && text.includes('quality gate failed'));
         assert.ok(text.includes('Remove the key (SEC-01)'));
         assert.ok(text.includes('Accessibility: B'));
+        assert.ok(text.includes('2026-12-04_14-28-45Z'), 'the run id identifies the report');
         assert.ok(!text.includes('sk_live_should_never_leave'), 'extracts can quote secrets');
     }
     const embed = (discordPayload(notification).embeds as Array<{color: number; fields: unknown[]}>)[0];
     assert.equal(embed.color, 0xc62828, 'red when the gate fails');
-    assert.equal(embed.fields.length, 4, 'three axes and the priorities');
+    assert.equal(embed.fields.length, 7, 'project, run, spacer, three axes and the priorities');
 });
 
 test('channels come from the environment and only accept their own webhook hosts', () => {
