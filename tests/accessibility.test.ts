@@ -288,6 +288,58 @@ test('inline styles take the background of the element around them, quotes and c
     }
 });
 
+test('timers that update the page, charts without text alternative, and React components', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-react-'));
+    try {
+        const files: Record<string, string> = {
+            'Banner.jsx': [
+                'import {useEffect, useState} from "react";',
+                'export default function Banner() {',
+                '  useEffect(() => { const t = setInterval(() => setIndex((i) => i + 1), 3000); }, []);',
+                '  useEffect(() => { setInterval(refresh, REFRESH_MS); }, []);',
+                '  useEffect(() => { setInterval(poll, 60 * 1000); }, []);',
+                '  return <IconButton onClick={next} />;',
+                '}'
+            ].join('\n'),
+            'config.js': 'export const REFRESH_MS = 5000;',
+            'Stats.jsx': [
+                'import {Bar} from "react-chartjs-2";',
+                'const data = {datasets: [{backgroundColor: ["#e8f1fb", "#0b4f7c"]}]};',
+                'export default function Stats() {',
+                '  return <div><Bar data={data} /><Bar data={data} aria-label="Visits per month" /></div>;',
+                '}'
+            ].join('\n'),
+            'job.js': 'setInterval(sendReminders, 1000);'
+        };
+        for (const [filePath, content] of Object.entries(files)) {
+            fs.writeFileSync(path.join(directory, filePath), content);
+        }
+        const repoFiles = Object.entries(files).map(([filePath, content]) => ({
+            path: filePath,
+            bytes: Buffer.byteLength(content),
+            isBinary: false,
+            lineCount: content.split('\n').length,
+            isGenerated: false,
+            isGitTracked: true
+        }));
+        const facts = scanAccessibility(directory, repoFiles).facts;
+        const found = facts.map((fact) => `${fact.file}:${fact.line} ${fact.check}`);
+        assert.ok(found.includes('Banner.jsx:3 content updated automatically'), 'literal delay');
+        assert.ok(found.includes('Banner.jsx:4 content updated automatically'), 'constant from another file');
+        assert.ok(
+            !found.some((fact) => fact.startsWith('Banner.jsx:5 ')),
+            'a one-minute refresh is not reported'
+        );
+        assert.ok(!found.some((fact) => fact.startsWith('Banner.jsx:6 ')), 'a component is not an element');
+        assert.ok(!found.some((fact) => fact.startsWith('job.js')), 'a server job does not touch the page');
+        const charts = facts.filter((fact) => fact.check === 'chart without text alternative');
+        assert.equal(charts.length, 1, 'the labelled chart is not reported');
+        assert.ok(charts[0].detail.includes('#e8f1fb') && !charts[0].detail.includes('#0b4f7c'));
+    } finally {
+        fs.rmSync(directory, {recursive: true, force: true});
+    }
+});
+
 test('reads, reused variable names and unrelated writes are not dynamic updates', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-alias-'));
     try {
@@ -368,6 +420,91 @@ test('color only: static and template classes are combined, containers and decor
             .facts.filter((fact) => fact.check === 'information conveyed by color only')
             .map((fact) => fact.line);
         assert.deepEqual(found, [1, 4]);
+    } finally {
+        fs.rmSync(directory, {recursive: true, force: true});
+    }
+});
+
+test('chart series, decorative canvases, commented timers and homonym delays are not reported', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-charts-'));
+    try {
+        const files: Record<string, string> = {
+            'Sales.jsx': [
+                'import {BarChart, Bar, LineChart, Line} from "recharts";',
+                'export default function Sales() {',
+                '  return <div>',
+                '    <BarChart data={d} aria-label="Sales"><Bar dataKey="a" fill="#e8f1fb" /></BarChart>',
+                '    <LineChart data={d}><Line dataKey="a" stroke="#e8f1fb" /><Line dataKey="b" stroke="#0b4f7c" /></LineChart>',
+                '    <svg><path fill="#ffffff" /></svg>',
+                '  </div>;',
+                '}'
+            ].join('\n'),
+            'Visits.tsx': [
+                'import {Bar, Line} from "react-chartjs-2";',
+                'const chart = useRef<Line>(null);',
+                'const data = {datasets: [{backgroundColor: "rgba(54, 162, 235, 0.2)"}]};',
+                'export default function Visits() {',
+                '  return <div>',
+                '    <Bar data={data} options={{plugins: {legend: {display: false}}}} />',
+                '    <Bar data={data} fallbackContent={<p>Visits per month</p>} />',
+                '    <canvas ref={ref} />',
+                '  </div>;',
+                '}'
+            ].join('\n'),
+            'page.html': [
+                '<canvas id="confetti" aria-hidden="true"></canvas>',
+                '<canvas id="chart"></canvas>',
+                '<canvas id="legacy">Visits per month: 12, 15, 9</canvas>'
+            ].join('\n'),
+            'page.js': [
+                'const settings = {delay: 60000};',
+                'document.title = "Scores";',
+                'setInterval(refresh, settings.delay);',
+                '// setInterval(oldRefresh, 1000);',
+                '/* setInterval(oldRefresh, 1000); */',
+                'fetch("http://example.org"); setInterval(tick);',
+                'setInterval(poll, POLL_MS);',
+                'setInterval(sync, timeout);'
+            ].join('\n'),
+            'constants.ts': 'export const POLL_MS: number = 2000;\nexport const animation = {delay: 300};',
+            'a.js': 'const timeout = 500;',
+            'b.js': 'const timeout = 30000;'
+        };
+        for (const [filePath, content] of Object.entries(files)) {
+            fs.writeFileSync(path.join(directory, filePath), content);
+        }
+        const repoFiles = Object.entries(files).map(([filePath, content]) => ({
+            path: filePath,
+            bytes: Buffer.byteLength(content),
+            isBinary: false,
+            lineCount: content.split('\n').length,
+            isGenerated: false,
+            isGitTracked: true
+        }));
+        const facts = scanAccessibility(directory, repoFiles).facts;
+        const charts = facts
+            .filter((fact) => fact.check === 'chart without text alternative')
+            .map((fact) => `${fact.file}:${fact.line}`);
+        assert.deepEqual(charts, ['page.html:2', 'Sales.jsx:5', 'Visits.tsx:6', 'Visits.tsx:8']);
+        const detail = (location: string) =>
+            facts.find((fact) => `${fact.file}:${fact.line}` === location && fact.check.startsWith('chart'))!
+                .detail;
+        assert.ok(detail('Sales.jsx:5').includes('<LineChart> draws a chart in an SVG'));
+        assert.ok(detail('Sales.jsx:5').includes('#e8f1fb'), 'pale series color');
+        assert.ok(
+            !detail('Sales.jsx:5').includes('#ffffff'),
+            'the color of another svg is not a series color'
+        );
+        assert.ok(!detail('Sales.jsx:5').includes('#0b4f7c'));
+        assert.ok(detail('Visits.tsx:6').includes('rgba(54, 162, 235, 0.2)'), 'translucent color on white');
+        const timers = facts
+            .filter((fact) => fact.check === 'content updated automatically')
+            .map((fact) => `${fact.file}:${fact.line} ${/setInterval runs (.*?):/.exec(fact.detail)![1]}`);
+        assert.deepEqual(timers, [
+            'page.js:6 with no delay',
+            'page.js:7 every 2 s',
+            'page.js:8 with the delay "timeout"'
+        ]);
     } finally {
         fs.rmSync(directory, {recursive: true, force: true});
     }
