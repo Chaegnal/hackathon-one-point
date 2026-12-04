@@ -33,10 +33,10 @@
                 "match": "avatar"
             },
             {
-                "id": "search-fields-without-label",
+                "id": "search-form-without-labels",
                 "severity": "major",
                 "file": "index\\.ejs",
-                "match": "label|placeholder"
+                "match": "label|placeholder|select"
             },
             {
                 "id": "empty-error-bar",
@@ -63,16 +63,16 @@
                 "match": "colou?r|libre|prise"
             },
             {
-                "id": "seats-auto-update",
-                "severity": "major",
-                "file": "carte\\.js|trajet\\.ejs",
-                "match": "pause|setInterval|2 ?s|every|refresh|announce|aria-live"
-            },
-            {
                 "id": "link-used-as-button",
                 "severity": "major",
                 "file": "trajet\\.ejs",
                 "match": "réserver|reserver|href=\"#\"|button"
+            },
+            {
+                "id": "seats-auto-update",
+                "severity": "major",
+                "file": "carte\\.js|trajet\\.ejs",
+                "match": "pause|setInterval|2 ?s|every|refresh|not announced|aria-live"
             },
             {
                 "id": "iframe-without-title",
@@ -192,7 +192,7 @@
             },
             {
                 "id": "separator-alt",
-                "match": "vague|separateur"
+                "match": "vague\\.svg|separateur"
             }
         ]
     },

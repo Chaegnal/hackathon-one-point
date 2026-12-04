@@ -26,9 +26,11 @@ if (scores.length > 1) {
         scores.reduce((total, score) => total + score[key], 0);
     const found = sum('found');
     const total = sum('total');
+    const percent = (part: number, whole: number) =>
+        whole > 0 ? `${Math.round((part / whole) * 100)} %` : 'n/a';
     console.log(
-        `\nTotal over ${scores.length} runs: recall ${found}/${total} (${Math.round((found / total) * 100)} %), ` +
-            `severity ${sum('sameSeverity')}/${found} (${Math.round((sum('sameSeverity') / found) * 100)} %), ` +
+        `\nTotal over ${scores.length} runs: recall ${found}/${total} (${percent(found, total)}), ` +
+            `severity ${sum('sameSeverity')}/${found} (${percent(sum('sameSeverity'), found)}), ` +
             `false positives ${sum('falsePositives')}`
     );
 }
