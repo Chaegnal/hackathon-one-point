@@ -3,19 +3,35 @@
  * traces) is meant to be committed, so the value of a secret quoted by an
  * agent must not be published again.
  *
- * This is a best-effort, pattern-based masking: it covers the usual forms
- * (quoted literal after `=`, `:` or `||`, and `.env` style lines), not every
- * possible way of writing a secret.
+ * Secrets detected by gitleaks are masked by exact value. The others rely on a
+ * best-effort, pattern-based masking: it covers the usual forms (quoted literal
+ * after `=`, `:` or `||`, and `.env` style lines), not every possible way of
+ * writing a secret.
  */
 
 const SENSITIVE_WORD =
     /secret|passw|pwd|mdp|motdepasse|token|jeton|api[_-]?key|apikey|private[_-]?key|credential/i;
-/** Quoted literal after `=`, `:` or `||`, e.g. `|| "value"` or `password: 'value'`. */
-const QUOTED_LITERAL = /((?:=|:|\|\|)\s*)(["'`])([^"'`]{6,})\2/g;
+/**
+ * Quoted literal after `=`, `:` or `||`, e.g. `|| "value"` or `password: 'value'`. The quotes may be
+ * escaped (`\"value\"`): findings are embedded as JSON in the instruction given to the verifier.
+ */
+const QUOTED_LITERAL = /((?:=|:|\|\|)\s*)(\\?["'`])([^"'`\\]{6,})\2/g;
 /** `.env` style line: KEY=value without quotes. */
 const ENV_ASSIGNMENT = /^(\s*[A-Za-z0-9_.-]+\s*=\s*)([^"'`\s]{6,})\s*$/;
 const VISIBLE_CHARACTERS = 3;
 const MAX_MASK_LENGTH = 12;
+
+/** Exact secret values reported by gitleaks: they are masked wherever they appear, whatever the syntax. */
+const knownSecrets = new Set<string>();
+
+/** Registers exact secret values to mask in everything written to disk. */
+export function registerKnownSecrets(values: string[]): void {
+    for (const value of values) {
+        if (value.length > VISIBLE_CHARACTERS) {
+            knownSecrets.add(value);
+        }
+    }
+}
 
 function maskValue(value: string): string {
     const maskLength = Math.min(value.length - VISIBLE_CHARACTERS, MAX_MASK_LENGTH);
@@ -23,7 +39,11 @@ function maskValue(value: string): string {
     return `${value.slice(0, VISIBLE_CHARACTERS)}${'*'.repeat(maskLength)}`;
 }
 
-function maskLine(line: string): string {
+function maskLine(rawLine: string): string {
+    let line = rawLine;
+    for (const secret of knownSecrets) {
+        line = line.replaceAll(secret, maskValue(secret));
+    }
     if (!SENSITIVE_WORD.test(line)) {
         return line;
     }

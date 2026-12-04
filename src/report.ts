@@ -331,7 +331,7 @@ export function renderReport(data: {
         .replace('T', ' at ')
         .replace(/:\d{2}\.\d{3}Z$/, ' UTC');
     const lines: string[] = [
-        `# Rapport d'audit — ${inventory.name}`,
+        `# Audit report — ${inventory.name}`,
         '',
         '> Automatic audit on three axes: accessibility, security, green IT.  ',
         `> Audited repository: \`${inventory.name}\`${describeRevision(inventory, '`')} — ${inventory.files.length} files.  `,

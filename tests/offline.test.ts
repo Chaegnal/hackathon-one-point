@@ -10,7 +10,7 @@ import path from 'node:path';
 import {after, before, test} from 'node:test';
 import {buildInventory, formatInventory} from '../src/inventory.ts';
 import {buildRunDirectoryName, numberFindings, renderReport} from '../src/report.ts';
-import {maskSecrets, maskSecretsDeep} from '../src/secrets.ts';
+import {maskSecrets, maskSecretsDeep, registerKnownSecrets} from '../src/secrets.ts';
 import {createReadTools} from '../src/tools.ts';
 import {emptyUsage, type Finding, type Inventory} from '../src/types.ts';
 import {checkExtracts} from '../src/verification.ts';
@@ -119,6 +119,10 @@ test('secrets are masked in every usual form', () => {
         'const SECRET = process.env.JWT_SECRET || "sup***********";'
     );
     assert.equal(maskSecrets('API_KEY=sk_live_abcdef123456'), 'API_KEY=sk_************');
+    assert.equal(
+        maskSecrets(JSON.stringify({extract: 'const API_KEY = "abcdef123456";'})),
+        '{"extract":"const API_KEY = \\"abc*********\\";"}'
+    );
     assert.equal(maskSecrets('const title = "Welcome to the club";'), 'const title = "Welcome to the club";');
     const masked = maskSecretsDeep({events: [{finding: {extract: "password: 'hunter2hunter2'"}}]});
     assert.equal(masked.events[0]?.finding.extract, "password: 'hun***********'");
@@ -174,4 +178,12 @@ test('the release of the audited repository is read from its git tags', () => {
     const tagged = buildInventory(root, {isNpmAuditEnabled: false});
     assert.equal(tagged.release, 'v1.2.0');
     assert.match(formatInventory(tagged), /^Repository: .* \(release v1\.2\.0, commit [0-9a-f]+\)/);
+});
+
+test('a secret reported by gitleaks is masked wherever it appears', () => {
+    registerKnownSecrets(['AIzaFixtureSecret0123456789']);
+    assert.equal(
+        maskSecrets('The value AIzaFixtureSecret0123456789 is public.'),
+        'The value AIz************ is public.'
+    );
 });
