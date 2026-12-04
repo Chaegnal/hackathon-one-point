@@ -99,6 +99,12 @@ export const VerdictSchema = z.object({
         .nullable()
         .describe(
             'Corrected fix code, ready to paste, only when the "fix_code" of the finding is wrong, incomplete or does not fit the surrounding code. null to keep it.'
+        ),
+    new_dependency: z
+        .string()
+        .nullable()
+        .describe(
+            'Only read when you give "fix_code": name of the package, library or external service your corrected code adds to the project, the name only. null if it adds none.'
         )
 });
 
@@ -180,7 +186,8 @@ export interface Inventory {
     release: string | null;
     /**
      * Web address of the audited commit's files, e.g. `https://github.com/owner/repo/blob/<sha>`: a file
-     * link is this base, the path and `#L<line>`. null when the remote is not on GitHub or GitLab.
+     * link is this base, the path and `#L<line>`. null when the remote is not on GitHub or GitLab, when no
+     * remote branch contains the audited commit, or when the tracked files have local changes.
      */
     fileUrlBase: string | null;
     files: RepoFile[];

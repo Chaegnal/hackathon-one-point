@@ -204,6 +204,8 @@ async function verifyGroup(
                     }
                     if (input.verdict === 'confirmed' && input.fix_code?.trim()) {
                         finding.fix_code = input.fix_code;
+                        finding.new_dependency = input.new_dependency;
+                        checkNewDependencies(inventory, [finding]);
                     }
 
                     return `Verdict recorded for ${finding.id}.`;
