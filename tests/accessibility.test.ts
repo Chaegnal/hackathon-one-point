@@ -693,3 +693,72 @@ test('a title shared by several pages, a single-page app title, and toggles show
         fs.rmSync(directory, {recursive: true, force: true});
     }
 });
+
+test('title and toggle checks: cases of the second review', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-toggle-'));
+    const write = (files: Record<string, string>) => {
+        fs.rmSync(directory, {recursive: true, force: true});
+        for (const [filePath, content] of Object.entries(files)) {
+            fs.mkdirSync(path.join(directory, path.dirname(filePath)), {recursive: true});
+            fs.writeFileSync(path.join(directory, filePath), content);
+        }
+        return Object.entries(files).map(([filePath, content]) => ({
+            path: filePath,
+            bytes: Buffer.byteLength(content),
+            isBinary: false,
+            lineCount: content.split('\n').length,
+            isGenerated: false,
+            isGitTracked: true
+        }));
+    };
+    try {
+        const spa = write({
+            'index.html':
+                '<html lang="en"><head><title>Agenda</title><script>document.documentElement.dataset.theme = "dark";</script></head><body><div id="root"></div></body></html>',
+            'App.jsx': 'export default () => <main />;'
+        });
+        assert.ok(
+            scanAccessibility(directory, spa).facts.some(
+                (fact) => fact.check === 'same title on several pages'
+            ),
+            'the <title> of the page itself does not count as a title set by a script'
+        );
+
+        const app = write({
+            'App.jsx': [
+                'export default function App() {',
+                '  return <nav>',
+                '    <button className={active ? styles.active : styles.tab} onClick={pick}>Tab</button>',
+                '    <i className={liked ? "bi bi-heart-fill" : "bi bi-heart"} onClick={toggle} />',
+                '    <button className={isPrimary ? "btn btn-primary" : "btn btn-outline-primary"} onClick={go}>Go</button>',
+                '    <button className={size === "on" ? "btn-sm" : "btn-lg"} onClick={go}>Go</button>',
+                '    <button className={liked ? "on" : "off"} onClick={() => { toggle(id); }} aria-pressed={liked}><i/></button>',
+                '    <button className={liked ? "on" : "off"} onClick={() => { toggle(id); }}><i/></button>',
+                '    <button className={clsx("tab", {active: isActive})} onClick={pick}>Tab</button>',
+                '  </nav>;',
+                '}'
+            ].join('\n'),
+            'Like.vue': [
+                '<template>',
+                '<button :class="liked ? \'on\' : \'off\'" @click.prevent="toggle">Like</button>',
+                '<button :class="{ active: isActive }" @click.stop="pick">Tab</button>',
+                '</template>'
+            ].join('\n'),
+            'Tab.svelte': '<button class:active={selected} on:click|preventDefault={pick}>Tab</button>'
+        });
+        const toggles = scanAccessibility(directory, app)
+            .facts.filter((fact) => fact.check === 'toggle state shown only visually')
+            .map((fact) => `${fact.file}:${fact.line}`);
+        assert.deepEqual(toggles.sort(), [
+            'App.jsx:3',
+            'App.jsx:4',
+            'App.jsx:8',
+            'App.jsx:9',
+            'Like.vue:2',
+            'Like.vue:3',
+            'Tab.svelte:1'
+        ]);
+    } finally {
+        fs.rmSync(directory, {recursive: true, force: true});
+    }
+});
