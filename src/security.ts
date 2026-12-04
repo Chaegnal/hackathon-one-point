@@ -30,8 +30,11 @@ const EXPRESS_IMPORT = /require\(\s*["']express["']\s*\)|from\s+["']express["']/
 const EXPRESS_OBJECT = /(?:const|let|var)\s+(\w+)\s*=\s*(?:express\s*\(\s*\)|(?:express\.)?Router\s*\(\s*\))/;
 const ROUTE_DECLARATION = /^\s*(\w+)\.(get|post|put|patch|delete|all)\s*\(\s*(["'`])([^"'`]*)\3\s*,(.*)$/;
 const USE_DECLARATION = /^\s*(\w+)\.use\s*\((.*)$/;
+/** `const users = require("./x")`, `const {router} = require("./x")`, `import users, {admin as a} from "./x"`. */
 const LOCAL_MODULE =
-    /(?:const|let|var)\s+(\w+)\s*=\s*require\(\s*["'](\.[^"']+)["']\s*\)|import\s+(\w+)\s+from\s+["'](\.[^"']+)["']/;
+    /(?:const|let|var)\s+(\{[^}]*\}|[\w$]+)\s*=\s*require\(\s*["'`](\.[^"'`]+)["'`]\s*\)|import\s+(?!type\s)([^"'`;]+?)\s+from\s+["'`](\.[^"'`]+)["'`]/;
+/** A router required where it is mounted: `app.use("/users", auth, require("./routes/users"))`. */
+const INLINE_REQUIRE = /^require\(\s*["'`](\.[^"'`]+)["'`]\s*\)$/;
 /** Start of an inline handler: `function`, `async (req…`, `(req, res) =>`, `req =>`. */
 const INLINE_HANDLER = /\b(?:async\s+)?function\b|\basync\s*\(|\(\s*req\b|\breq\s*=>/;
 const MAX_MIDDLEWARE_LABEL = 40;
@@ -548,9 +551,9 @@ function middlewareNames(
     const {parts, isClosed} = splitCallArguments(argumentsText);
     const handlerIndex = parts.findIndex(isInlineHandler);
     if (handlerIndex !== -1 || !endsWithHandler) {
-        const middleware = handlerIndex === -1 ? parts : parts.slice(0, handlerIndex);
-
-        return {middleware: middleware.map(middlewareLabel)};
+        return {
+            middleware: (handlerIndex === -1 ? parts : parts.slice(0, handlerIndex)).map(middlewareLabel)
+        };
     }
     const middleware = parts.map(middlewareLabel);
     // Cut before its end, the call may still have its handler written in place on the next lines.
@@ -648,6 +651,20 @@ interface ExpressFile {
     modules: Map<string, string>;
 }
 
+/**
+ * Local names bound by a `require` or an `import`: `users`, `{router}`,
+ * `{a: b}` and `{a as b}` (the name after the colon or `as`), `* as ns`,
+ * `users, {admin}`. Every name points to the whole module: a file that exports
+ * several routers gives all its routes to each of their mounts.
+ */
+function boundNames(binding: string): string[] {
+    return binding
+        .replace(/[{}]/g, ',')
+        .split(',')
+        .map((part) => /([A-Za-z_$][\w$]*)\s*$/.exec(part.trim())?.[1])
+        .filter((name): name is string => Boolean(name) && name !== 'type');
+}
+
 function readExpressFile(inventory: Inventory, file: RepoFile): ExpressFile {
     const lines = readLines(inventory, file.path) ?? [];
     const objects = new Set(['app', 'router']);
@@ -658,28 +675,39 @@ function readExpressFile(inventory: Inventory, file: RepoFile): ExpressFile {
             objects.add(object[1]);
         }
         const module = LOCAL_MODULE.exec(text);
-        const name = module?.[1] ?? module?.[3];
+        const binding = module?.[1] ?? module?.[3];
         const specifier = module?.[2] ?? module?.[4];
-        const resolved = name && specifier ? resolveLocalModule(inventory, file.path, specifier) : null;
-        if (name && resolved) {
-            modules.set(name, resolved);
+        const resolved = binding && specifier ? resolveLocalModule(inventory, file.path, specifier) : null;
+        if (binding && resolved) {
+            for (const name of boundNames(binding)) {
+                modules.set(name, resolved);
+            }
         }
     }
 
     return {file, lines, objects, modules};
 }
 
-/** A `use` call: its optional path prefix and the middleware or routers it applies. */
-function parseUse(expressFile: ExpressFile, index: number): {prefix: string | null; names: string[]} | null {
+/**
+ * A `use` call: its optional path prefix and the middleware or routers it
+ * applies, as written (`arguments`, to find the routers) and as shown (`names`).
+ */
+function parseUse(
+    expressFile: ExpressFile,
+    index: number
+): {prefix: string | null; arguments: string[]; names: string[]} | null {
     const use = USE_DECLARATION.exec(expressFile.lines[index] ?? '');
     if (!use || !expressFile.objects.has(use[1] ?? '')) {
         return null;
     }
     const argumentsText = readCallArguments(expressFile.lines, index, use[2] ?? '');
     const prefix = /^\s*(["'`])([^"'`]*)\1\s*,?/.exec(argumentsText);
-    const rest = prefix ? argumentsText.slice(prefix[0].length) : argumentsText;
+    const {parts} = splitCallArguments(prefix ? argumentsText.slice(prefix[0].length) : argumentsText);
+    // An error handler written in place ends the list: it is not middleware in front of the routes.
+    const handlerIndex = parts.findIndex(isInlineHandler);
+    const written = handlerIndex === -1 ? parts : parts.slice(0, handlerIndex);
 
-    return {prefix: prefix?.[2] ?? null, names: middlewareNames(rest, false).middleware};
+    return {prefix: prefix?.[2] ?? null, arguments: written, names: written.map(middlewareLabel)};
 }
 
 /**
@@ -707,11 +735,18 @@ export function findRoutes(inventory: Inventory): Route[] {
             )
             .map(({file}) => file.path)
     );
-    const routerOf = (expressFile: ExpressFile, name: string): string | null => {
-        const target = expressFile.modules.get(name);
+    /** The router file an argument of `use` stands for: a bound name, or a `require` written in place. */
+    const routerOf = (expressFile: ExpressFile, argument: string | undefined): string | null => {
+        const inline = INLINE_REQUIRE.exec(argument ?? '')?.[1];
+        const target = inline
+            ? resolveLocalModule(inventory, expressFile.file.path, inline)
+            : expressFile.modules.get(argument ?? '');
 
         return target && routerFiles.has(target) ? target : null;
     };
+    /** The middleware of a `use`, without the routers it mounts. */
+    const middlewareOf = (expressFile: ExpressFile, use: {arguments: string[]; names: string[]}): string[] =>
+        use.names.filter((_name, index) => !routerOf(expressFile, use.arguments[index]));
 
     // First pass: where each router file is mounted, with which middleware.
     const mounts = new Map<string, Mount[]>();
@@ -722,12 +757,11 @@ export function findRoutes(inventory: Inventory): Route[] {
             if (!use) {
                 return;
             }
-            const target = use.names.at(-1);
-            const targetFile = target ? routerOf(expressFile, target) : null;
+            const targetFile = routerOf(expressFile, use.arguments.at(-1));
             if (targetFile) {
                 const mount = {
                     prefix: use.prefix ?? '/',
-                    middleware: use.names.slice(0, -1).filter((name) => !routerOf(expressFile, name)),
+                    middleware: middlewareOf(expressFile, use),
                     globalMiddleware: [...globalMiddleware]
                 };
                 mounts.set(targetFile, [...(mounts.get(targetFile) ?? []), mount]);
@@ -748,8 +782,7 @@ export function findRoutes(inventory: Inventory): Route[] {
             const use = parseUse(expressFile, index);
             if (use) {
                 // A mounted router is not middleware for the routes of this file.
-                const names = use.names.filter((name) => !routerOf(expressFile, name));
-                applied.push({prefix: use.prefix, names});
+                applied.push({prefix: use.prefix, names: middlewareOf(expressFile, use)});
                 return;
             }
             const route = ROUTE_DECLARATION.exec(text);

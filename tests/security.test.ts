@@ -484,3 +484,42 @@ test('a handler defined elsewhere is not said to ignore the logged-in user', () 
         cleanup();
     }
 });
+
+test('routers required in place, destructured or imported by name are mounted', () => {
+    const router = (route: string) =>
+        [
+            'const express = require("express");',
+            'const router = express.Router();',
+            `router.delete("${route}", function (req, res) {});`,
+            'module.exports = { router };'
+        ].join('\n');
+    const {inventory: repo, cleanup} = inventoryOf({
+        'server.js': [
+            'const express = require("express");',
+            'const {router: orders} = require("./routes/orders");',
+            'const app = express();',
+            'app.use("/users", requireAuth, require("./routes/users-with-a-long-file-name"));',
+            'app.use("/orders", requireAuth, orders);'
+        ].join('\n'),
+        'src/server.ts': [
+            'import express from "express";',
+            'import {usersRouter, adminRouter as admin} from "./routes/users.ts";',
+            'const app = express();',
+            'app.use("/v2/users", requireAuth, usersRouter);',
+            'app.use("/admin", requireAdmin, admin);'
+        ].join('\n'),
+        'routes/users-with-a-long-file-name.js': router('/:id'),
+        'routes/orders.js': router('/:id'),
+        'src/routes/users.ts': router('/:id')
+    });
+    try {
+        const routes = findRoutes(repo);
+        assert.deepEqual(routeOf(routes, 'DELETE', '/users/:id').middleware, ['requireAuth']);
+        assert.deepEqual(routeOf(routes, 'DELETE', '/orders/:id').middleware, ['requireAuth']);
+        assert.deepEqual(routeOf(routes, 'DELETE', '/v2/users/:id').middleware, ['requireAuth']);
+        assert.deepEqual(routeOf(routes, 'DELETE', '/admin/:id').middleware, ['requireAdmin']);
+        assert.ok(!routes.some((route) => route.path.includes('mount not found')));
+    } finally {
+        cleanup();
+    }
+});
