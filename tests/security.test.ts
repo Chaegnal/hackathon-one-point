@@ -413,3 +413,27 @@ test('a password change behind a login rate limiter still lacks authentication',
     });
     assert.ok(risks.includes('no authentication middleware or check'));
 });
+
+test('a command run straight on require("child_process") is found', () => {
+    const {inventory: repo, cleanup} = inventoryOf({
+        'run.js': [
+            'const name = req.query.name;',
+            'require("child_process").exec("zip " + name);',
+            'require("node:child_process").execSync(`ls ${name}`);',
+            'db.exec("CREATE TABLE t (id INTEGER)");',
+            '/(\\d+)/.exec(name);'
+        ].join('\n')
+    });
+    try {
+        const commands = findDangerousCalls(repo).filter((fact) => fact.kind === 'command');
+        assert.deepEqual(
+            commands.map((fact) => [fact.line, fact.hasInput]),
+            [
+                [2, true],
+                [3, true]
+            ]
+        );
+    } finally {
+        cleanup();
+    }
+});

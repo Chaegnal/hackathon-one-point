@@ -91,8 +91,9 @@ const UNTRACKED_NAMES = new Set(['req', 'res', 'next', 'err', 'error', 'e', 'i',
 const SQL_STATEMENT = /\b(?:SELECT\s[\s\S]*\sFROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|WHERE\s)/i;
 const STRING_BUILDING = /\$\{|["'`]\s*\+\s*[\w$(]|[\w$)\]]\s*\+\s*["'`]/;
 const CHILD_PROCESS = /child_process/;
+/** `exec(`, `cp.exec(`, `require("child_process").exec(`; not `db.exec(` or `regex.exec(`. */
 const COMMAND_CALL =
-    /(?<![\w.])(?:child_process\.|cp\.|childProcess\.)?(?:exec|execSync|spawn|spawnSync|execFile|execFileSync)\s*\(/;
+    /(?:\brequire\(\s*["'`](?:node:)?child_process["'`]\s*\)\.|(?<![\w.])(?:child_process\.|cp\.|childProcess\.)?)(?:exec|execSync|spawn|spawnSync|execFile|execFileSync)\s*\(/;
 const CODE_EVALUATION =
     /\beval\s*\(|\bnew\s+Function\s*\(|\bvm\.(?:runIn\w*|Script)\b|\b(?:unserialize|deserialize)\s*\(|\bset(?:Timeout|Interval)\s*\(\s*["'`]/;
 const DOM_HTML_SINK =
