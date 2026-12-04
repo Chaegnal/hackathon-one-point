@@ -8,7 +8,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import Anthropic from '@anthropic-ai/sdk';
-import {runAxisAgent} from './agents.ts';
+import {AgentRunError, runAxisAgentWithRetry} from './agents.ts';
 import {renderHtmlReport} from './html.ts';
 import {buildInventory, formatInventory} from './inventory.ts';
 import {
@@ -19,19 +19,8 @@ import {
     type ReportData
 } from './report.ts';
 import {maskSecrets, maskSecretsDeep} from './secrets.ts';
-import {
-    AXES,
-    AXIS_LABELS,
-    emptyUsage,
-    type Axis,
-    type Config,
-    type Finding,
-    type Inventory,
-    type Trace
-} from './types.ts';
+import {AXES, AXIS_LABELS, type Config, type Finding, type Trace} from './types.ts';
 import {checkExtracts, verifyFindings} from './verification.ts';
-
-const AXIS_ATTEMPTS = 2;
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -57,58 +46,6 @@ Options:
 /** Writes a JSON file after masking the secrets it may quote: these files are meant to be committed. */
 function writeJson(filePath: string, data: unknown): void {
     fs.writeFileSync(filePath, `${JSON.stringify(maskSecretsDeep(data), null, 2)}\n`);
-}
-
-/** Errors worth retrying: the network or the API was unavailable for a moment. */
-function isTransientError(error: unknown): boolean {
-    return (
-        error instanceof Anthropic.APIConnectionError ||
-        error instanceof Anthropic.RateLimitError ||
-        error instanceof Anthropic.InternalServerError ||
-        (error instanceof Anthropic.APIError && (error.status ?? 0) >= 500)
-    );
-}
-
-/**
- * Runs one axis agent, retried once on a transient API error. If it still fails, the axis is returned
- * without findings and with an "error" trace, so that the other axes are kept and the report says so.
- */
-async function runAxisSafely(
-    client: Anthropic,
-    config: Config,
-    inventory: Inventory,
-    inventoryText: string,
-    axis: Axis
-): Promise<{findings: Finding[]; trace: Trace}> {
-    const startedAt = Date.now();
-    for (let attempt = 1; ; attempt++) {
-        try {
-            return await runAxisAgent(client, config, inventory, inventoryText, axis);
-        } catch (error) {
-            if (!isTransientError(error)) {
-                throw error;
-            }
-            const message = (error as Error).message;
-            if (attempt < AXIS_ATTEMPTS) {
-                console.log(`  ${AXIS_LABELS[axis]}: API error (${message}), retrying the agent`);
-                continue;
-            }
-
-            return {
-                findings: [],
-                trace: {
-                    agent: `axis-${axis}`,
-                    model: config.model,
-                    system: '',
-                    instruction: '',
-                    events: [{type: 'error', message}],
-                    stopReason: 'error',
-                    usage: emptyUsage(),
-                    durationMs: Date.now() - startedAt
-                }
-            };
-        }
-    }
 }
 
 async function main(): Promise<void> {
@@ -176,7 +113,17 @@ async function main(): Promise<void> {
     console.log(`▶ Axis agents (${config.model}, effort ${config.effort})`);
     const axisResults = await Promise.all(
         AXES.map(async (axis) => {
-            const result = await runAxisSafely(client, config, inventory, inventoryText, axis);
+            const result = await runAxisAgentWithRetry(
+                client,
+                config,
+                inventory,
+                inventoryText,
+                axis,
+                (message) =>
+                    console.log(
+                        `  ${AXIS_LABELS[axis]}: API error (${message}), restarting the agent in 20 s`
+                    )
+            );
             const seconds = Math.round(result.trace.durationMs / 1000);
             console.log(
                 `  ${AXIS_LABELS[axis]}: ${result.findings.length} findings in ${result.trace.usage.requests} turns (${seconds} s, stop: ${result.trace.stopReason})`
@@ -243,7 +190,9 @@ async function main(): Promise<void> {
     }
 }
 
-main().catch((error) => {
+main().catch((caught) => {
+    // A transient error that was not retried (verification, summary) is reported as the original API error.
+    const error = caught instanceof AgentRunError ? caught.cause : caught;
     const message = (error as Error).message ?? '';
     if (error instanceof Anthropic.AuthenticationError) {
         console.error('✖ Claude credentials rejected. Run `ant auth login` or set ANTHROPIC_API_KEY.');

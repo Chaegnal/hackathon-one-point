@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {after, before, test} from 'node:test';
-import {stripToolResidue} from '../src/agents.ts';
+import Anthropic from '@anthropic-ai/sdk';
+import {isTransientError, retryAxisAgent, stripToolResidue} from '../src/agents.ts';
 import {renderHtmlReport, renderRichText} from '../src/html.ts';
 import {buildInventory, formatInventory} from '../src/inventory.ts';
 import {buildRunDirectoryName, numberFindings, renderReport} from '../src/report.ts';
@@ -274,7 +275,10 @@ test('an axis agent that failed is flagged in the Markdown and HTML reports', ()
         model: 'm',
         system: '',
         instruction: '',
-        events: [{type: 'error', message: 'Connection error.'}],
+        events: [
+            {type: 'finding', finding: {}},
+            {type: 'error', message: 'Connection error.'}
+        ],
         stopReason: 'error',
         usage: emptyUsage(),
         durationMs: 0
@@ -298,9 +302,71 @@ test('an axis agent that failed is flagged in the Markdown and HTML reports', ()
         date: new Date('2026-12-04T10:00:00.000Z'),
         durationMs: 1000
     };
-    assert.match(
-        renderReport(data),
-        /The `axis-green-it` agent failed \(Connection error\.\): this axis has no findings in this report\./
+    const markdown = renderReport(data);
+    const failure =
+        /The `axis-green-it` agent failed \(Connection error\.\) after recording 1 finding: this axis is incomplete/;
+    const greenSection = markdown.slice(markdown.indexOf('## Green IT'));
+    assert.match(greenSection.slice(0, greenSection.indexOf('\n## ', 5)), failure, 'in the axis section');
+    assert.equal(markdown.match(new RegExp(failure.source, 'g'))?.length, 2, 'and in the method section');
+    const html = renderHtmlReport(data);
+    assert.match(html, /<section data-axis="green-it">[^]*?class="axis-failure"[^]*?<\/section>/);
+    assert.match(html, /The axis-green-it agent failed \(Connection error\.\) after recording 1 finding/);
+});
+
+test('API errors are transient when the network or the API was unavailable, mid-stream included', () => {
+    const headers = new Headers();
+    assert.ok(isTransientError(new Anthropic.APIConnectionError({message: 'Connection error.'})));
+    assert.ok(isTransientError(new Anthropic.APIError(529, {}, 'Overloaded', headers)));
+    assert.ok(isTransientError(new Anthropic.APIError(429, {}, 'Rate limited', headers)));
+    // Sent in the middle of a stream: no HTTP status, only the error type.
+    assert.ok(
+        isTransientError(new Anthropic.APIError(undefined, {}, 'Overloaded', headers, 'overloaded_error'))
     );
-    assert.match(renderHtmlReport(data), /The axis-green-it agent failed \(Connection error\.\)/);
+    assert.ok(
+        !isTransientError(new Anthropic.APIError(undefined, {}, 'Bad', headers, 'invalid_request_error'))
+    );
+    assert.ok(!isTransientError(new Anthropic.APIError(401, {}, 'Unauthorized', headers)));
+    assert.ok(!isTransientError(new Error('bug')));
+});
+
+function axisResult(findingCount: number, stopReason: string, inputTokens: number) {
+    const usage = {...emptyUsage(), inputTokens, requests: 1};
+    const events = stopReason === 'error' ? [{type: 'error', message: 'Overloaded'}] : [];
+
+    return {
+        findings: Array.from({length: findingCount}, (_, index) => makeFinding({id: `C${index + 1}`})),
+        trace: {
+            agent: 'axis-security',
+            model: 'm',
+            system: '',
+            instruction: '',
+            events,
+            stopReason,
+            usage,
+            durationMs: 0
+        }
+    };
+}
+
+test('a failed axis agent is restarted, and its usage covers every attempt', async () => {
+    const results = [axisResult(3, 'error', 100), axisResult(5, 'end_turn', 200)];
+    const retries: string[] = [];
+    const result = await retryAxisAgent(async () => results.shift()!, {
+        attempts: 2,
+        delayMs: 0,
+        onRetry: (message) => retries.push(message)
+    });
+    assert.equal(result.findings.length, 5, 'the complete attempt is kept');
+    assert.equal(result.trace.stopReason, 'end_turn');
+    assert.equal(result.trace.usage.inputTokens, 300);
+    assert.deepEqual(retries, ['Overloaded']);
+});
+
+test('when every attempt fails, the findings of the attempt that went furthest are kept', async () => {
+    const results = [axisResult(4, 'error', 100), axisResult(1, 'error', 50)];
+    const result = await retryAxisAgent(async () => results.shift()!, {attempts: 2, delayMs: 0});
+    assert.equal(result.findings.length, 4);
+    assert.equal(result.trace.stopReason, 'error');
+    assert.equal(result.trace.usage.inputTokens, 150);
+    assert.equal(result.trace.usage.requests, 2);
 });

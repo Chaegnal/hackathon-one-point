@@ -262,6 +262,20 @@ function renderRejectedSection(rejected: Finding[]): string[] {
     return lines;
 }
 
+/**
+ * Warning for an axis agent that stopped on an API error, or null. `quote` wraps the agent name (a backtick in
+ * Markdown, nothing in HTML).
+ */
+export function describeAxisFailure(trace: Trace, quote: string): string | null {
+    if (trace.stopReason !== 'error') {
+        return null;
+    }
+    const error = trace.events.find((event) => event.type === 'error');
+    const recorded = trace.events.filter((event) => event.type === 'finding').length;
+
+    return `The ${quote}${trace.agent}${quote} agent failed (${String(error?.message ?? 'API error')}) after recording ${recorded} finding${recorded === 1 ? '' : 's'}: this axis is incomplete, run the audit again.`;
+}
+
 function renderMethodSection(inventory: Inventory, axisTraces: Trace[]): string[] {
     const lines: string[] = [
         '## Method and limits',
@@ -289,11 +303,9 @@ function renderMethodSection(inventory: Inventory, axisTraces: Trace[]): string[
         if (trace.stopReason === 'refusal') {
             lines.push(`- The \`${trace.agent}\` agent stopped on a model refusal: its axis is incomplete.`);
         }
-        if (trace.stopReason === 'error') {
-            const error = trace.events.find((event) => event.type === 'error');
-            lines.push(
-                `- **The \`${trace.agent}\` agent failed (${String(error?.message ?? 'API error')}): this axis has no findings in this report.**`
-            );
+        const failure = describeAxisFailure(trace, '`');
+        if (failure) {
+            lines.push(`- **${failure}**`);
         }
     }
     lines.push('', '### Agent summaries', '');
@@ -355,6 +367,11 @@ export function renderReport(data: ReportData): string {
             `## ${AXIS_LABELS[axis]} — ${axisFindings.length} finding${axisFindings.length > 1 ? 's' : ''}`,
             ''
         );
+        const trace = axisTraces.find((candidate) => candidate.agent === `axis-${axis}`);
+        const failure = trace ? describeAxisFailure(trace, '`') : null;
+        if (failure) {
+            lines.push(`> ⚠️ **${failure}**`, '');
+        }
         if (axisFindings.length === 0) {
             lines.push('No finding retained on this axis.', '');
         }
