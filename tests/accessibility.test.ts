@@ -175,3 +175,54 @@ test('content replaced by a script without aria-live, and motion without reduced
         fs.rmSync(directory, {recursive: true, force: true});
     }
 });
+
+test('writes through a variable and information carried by color only are listed', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-color-'));
+    try {
+        const files: Record<string, string> = {
+            'seats.ejs': [
+                '<div id="seats">',
+                "<% for (let i = 0; i < 4; i++) { %><span class=\"<%= i < free ? 'seat free' : 'seat taken' %>\"></span><% } %>",
+                '</div>',
+                '<p class="error"></p>',
+                '<span class="seat free" aria-label="Free seat"></span>',
+                '<p class="error">Invalid city</p>'
+            ].join('\n'),
+            'map.js': [
+                'var zone = document.getElementById("seats");',
+                'setInterval(function () {',
+                '  zone.querySelectorAll(".seat").forEach(function (seat) { seat.className = "seat taken"; });',
+                '}, 2000);'
+            ].join('\n'),
+            'style.css': [
+                '.seat.free { background: #4caf50; }',
+                '.seat.taken { background-color: #e53935; }',
+                '.error { height: 4px; background: #e53935; }'
+            ].join('\n')
+        };
+        for (const [filePath, content] of Object.entries(files)) {
+            fs.writeFileSync(path.join(directory, filePath), content);
+        }
+        const repoFiles = Object.entries(files).map(([filePath, content]) => ({
+            path: filePath,
+            bytes: Buffer.byteLength(content),
+            isBinary: false,
+            lineCount: content.split('\n').length,
+            isGenerated: false,
+            isGitTracked: true
+        }));
+        const found = scanAccessibility(directory, repoFiles).facts.map(
+            (fact) => `${fact.file}:${fact.line} ${fact.check}`
+        );
+        assert.ok(found.includes('seats.ejs:1 dynamic content not announced'), 'write through a variable');
+        assert.ok(found.includes('seats.ejs:2 information conveyed by color only'), 'classes in a template');
+        assert.ok(found.includes('seats.ejs:4 information conveyed by color only'), 'empty colored bar');
+        assert.ok(
+            !found.some((fact) => fact.startsWith('seats.ejs:5 ')),
+            'aria-label gives a text alternative'
+        );
+        assert.ok(!found.some((fact) => fact.startsWith('seats.ejs:6 ')), 'the element has text');
+    } finally {
+        fs.rmSync(directory, {recursive: true, force: true});
+    }
+});

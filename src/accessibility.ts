@@ -65,6 +65,8 @@ const STYLE_FILES = /\.css$/i;
 const SCRIPT_FILES = /\.(js|mjs|cjs|ts|jsx|tsx|vue|svelte)$/i;
 const LIVE_ROLES = /^(status|alert|log|timer|marquee|progressbar)$/;
 // A script that writes into an element found by its id: getElementById / querySelector('#id') / jQuery('#id').
+const ELEMENT_ALIAS =
+    /(?:var|let|const)\s+(\w+)\s*=\s*document\s*\.\s*(?:getElementById\(\s*['"]([\w-]+)['"]|querySelector\(\s*['"]#([\w-]+)['"])\s*\)/g;
 const DYNAMIC_WRITES = [
     /getElementById\(\s*['"]([\w-]+)['"]\s*\)\s*\.\s*(textContent|innerHTML|innerText|outerHTML)\s*\+?=/g,
     /querySelector\(\s*['"]#([\w-]+)['"]\s*\)\s*\.\s*(textContent|innerHTML|innerText|outerHTML)\s*\+?=/g,
@@ -728,11 +730,27 @@ function scanDynamicContent(
     scripts: Array<{file: string; source: string}>
 ): AccessibilityFact[] {
     const writes = new Map<string, string[]>();
+    const record = (id: string, file: string, source: string, offset: number) => {
+        const location = `${file}:${lineAt(source, offset)}`;
+        writes.set(id, [...(writes.get(id) ?? []), location]);
+    };
     for (const {file, source} of scripts) {
         for (const pattern of DYNAMIC_WRITES) {
             for (const match of source.matchAll(pattern)) {
-                const location = `${file}:${lineAt(source, match.index)}`;
-                writes.set(match[1], [...(writes.get(match[1]) ?? []), location]);
+                record(match[1], file, source, match.index);
+            }
+        }
+        // The same writes through a variable: `var zone = document.getElementById("x")` then `zone.textContent = …`,
+        // or a change of the content or classes of its children (`zone.querySelectorAll(…)…className = …`).
+        for (const alias of source.matchAll(ELEMENT_ALIAS)) {
+            const [, name, id] = alias;
+            const uses = new RegExp(
+                `\\b${name}\\s*\\.\\s*(?:(?:textContent|innerHTML|innerText|outerHTML|className)\\s*\\+?=|classList\\s*\\.|(?:querySelectorAll|querySelector|children|getElementsBy\\w+)\\b[^;]*?[\\s\\S]{0,300}?(?:textContent|innerHTML|className|classList))`,
+                'g'
+            );
+            for (const use of source.slice(alias.index + alias[0].length).matchAll(uses)) {
+                record(id, file, source, alias.index + alias[0].length + use.index);
+                break;
             }
         }
     }
@@ -752,7 +770,79 @@ function scanDynamicContent(
                     file,
                     line: lineAt(text, tag.offset),
                     check: 'dynamic content not announced',
-                    detail: `<${tag.name} id="${id}"> has its content replaced by a script (${locations.join(', ')}) but has no aria-live or live role: screen reader users are not told it changed`
+                    detail: `<${tag.name} id="${id}"> has its content or state changed by a script (${locations.join(', ')}) but has no aria-live or live role: screen reader users are not told it changed`
+                });
+            }
+        }
+    }
+
+    return facts;
+}
+
+/**
+ * Empty elements whose only content is a background color given by their classes (status dots, colored bars):
+ * the information they carry is invisible to screen readers and to people who do not perceive the colors.
+ */
+function scanColorOnly(
+    markup: Array<{file: string; source: string}>,
+    styles: Array<{file: string; source: string}>
+): AccessibilityFact[] {
+    // Class combinations (".place.libre") that set a solid background color.
+    const colored: Array<{classes: string[]; selector: string; color: string; location: string}> = [];
+    for (const {file, source} of styles) {
+        const {rules, text} = parseCss(source);
+        for (const rule of rules) {
+            const declaration =
+                rule.declarations.get('background-color') ?? rule.declarations.get('background');
+            const color = declaration ? backgroundColor(declaration.value) : null;
+            if (!declaration || !color) {
+                continue;
+            }
+            for (const selector of rule.selector.split(',').map((part) => part.trim())) {
+                if (/^(\.[\w-]+)+$/.test(selector)) {
+                    colored.push({
+                        classes: selector.slice(1).split('.'),
+                        selector,
+                        color: toHex(color),
+                        location: `${file}:${lineAt(text, declaration.offset)}`
+                    });
+                }
+            }
+        }
+    }
+    const facts: AccessibilityFact[] = [];
+    for (const {file, source} of markup) {
+        const text = source.replace(COMMENT, blankOut);
+        for (const match of text.matchAll(
+            /<(span|div|p|i|li|td|em|b)\b((?:<%[\s\S]*?%>|[^<>])*)>\s*<\/\1\s*>/gi
+        )) {
+            const attributes = match[2];
+            const classValue = getAttribute(attributes, 'class');
+            if (
+                !classValue ||
+                hasAccessibleNameAttribute(attributes) ||
+                getAttribute(attributes, 'aria-hidden') === 'true'
+            ) {
+                continue;
+            }
+            // In a template expression, only the quoted words are class names.
+            const quoted = [...classValue.matchAll(/['"]([^'"]+)['"]/g)].map((quote) => quote[1]);
+            const classes = new Set(
+                (TEMPLATE_EXPRESSION.test(classValue) ? quoted : [classValue]).flatMap((value) =>
+                    value.split(/\s+/)
+                )
+            );
+            const matches = colored.filter((entry) => entry.classes.every((name) => classes.has(name)));
+            if (matches.length > 0) {
+                facts.push({
+                    file,
+                    line: lineAt(text, match.index),
+                    check: 'information conveyed by color only',
+                    detail: `empty <${match[1].toLowerCase()} class="${classValue.replace(/\s+/g, ' ').slice(0, 80)}"> whose only content is a background color (${matches
+                        .map((entry) => `${entry.selector} ${entry.color} at ${entry.location}`)
+                        .join(
+                            '; '
+                        )}): if it carries information (status, availability, error), it has no text alternative`
                 });
             }
         }
@@ -873,6 +963,7 @@ export function scanAccessibility(root: string, files: RepoFile[]): Accessibilit
             ...facts,
             ...css.facts,
             ...scanDynamicContent(markupSources, scripts),
+            ...scanColorOnly(markupSources, styles),
             ...scanMotion(styles, scripts)
         ].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
         contrasts: css.contrasts,
