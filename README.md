@@ -20,8 +20,7 @@ directory contains:
 - `inventory.md`: the inventory given to the agents, followed by the facts computed for the Green IT agent;
 - `traces/`: for each agent, the prompts sent, all its tool calls and its answers.
 
-Test runs on the training repositories (the evaluated repositories are not audited yet). The Haiku runs
-are baselines to compare a checklist change against:
+Test runs on the training repositories. The Haiku runs are baselines to compare a checklist change against:
 
 | Repository              | Model              | Report                                                                                                                                                   |
 | ----------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -31,6 +30,15 @@ are baselines to compare a checklist change against:
 | `audit-01-vitrine`      | `claude-haiku-5-5` | [REPORT.md](reports/audit-01-vitrine/2026-12-04_10-43-17Z/REPORT.md), [REPORT.html](reports/audit-01-vitrine/2026-12-04_10-43-17Z/REPORT.html)           |
 | `audit-02-api-node`     | `claude-haiku-5-5` | [REPORT.md](reports/audit-02-api-node/2026-12-04_10-43-17Z/REPORT.md), [REPORT.html](reports/audit-02-api-node/2026-12-04_10-43-17Z/REPORT.html)         |
 | `audit-04-spa-react`    | `claude-haiku-5-5` | [REPORT.md](reports/audit-04-spa-react/2026-12-04_10-37-25Z/REPORT.md), [REPORT.html](reports/audit-04-spa-react/2026-12-04_10-37-25Z/REPORT.html)       |
+
+Runs on the evaluated repositories. **These are not the final reports**: they were generated with
+`claude-haiku-5-5`, the test model, whose severities are less well calibrated and whose verifier is less
+demanding. The delivered reports will be generated with `claude-opus-5-5`:
+
+| Repository         | Model              | Report                                                                                                                                         |
+| ------------------ | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `audit-05-piscine` | `claude-haiku-5-5` | [REPORT.md](reports/audit-05-piscine/2026-12-04_12-00-25Z/REPORT.md), [REPORT.html](reports/audit-05-piscine/2026-12-04_12-00-25Z/REPORT.html) |
+| `audit-finale`     | `claude-haiku-5-5` | [REPORT.md](reports/audit-finale/2026-12-04_12-00-25Z/REPORT.md), [REPORT.html](reports/audit-finale/2026-12-04_12-00-25Z/REPORT.html)         |
 
 ## How it works
 
