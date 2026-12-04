@@ -256,7 +256,7 @@ test('the HTML report escapes repository content, masks secrets and needs no scr
     assert.doesNotMatch(html, /<script|<img|onerror="|supersecret123|https?:\/\//);
     assert.match(
         html,
-        /<pre><code>element\.textContent = value;<\/code><\/pre><p>Keep <code>innerHTML<\/code> out\.<\/p>/
+        /How to fix<\/span><div class="rich"><p>Keep <code>innerHTML<\/code> out\.<\/p><\/div><div class="code"><div class="name">Suggested code for <code>[^<]+<\/code><\/div><pre[^>]*><code>element\.textContent = value;<\/code><\/pre>/
     );
     assert.match(html, /New dependency:<\/strong> this fix adds <code>dompurify<\/code>/);
     assert.match(html, /id="filter-axis-security" checked/);
