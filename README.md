@@ -14,14 +14,24 @@ Built for the Epitech × onepoint hackathon of December 4, 2026.
 ## Quick start
 
 ```bash
+git clone https://github.com/RoxaneGall/audit-finale.git ../repos/audit-finale   # a repository to audit
 npm install
 echo 'ANTHROPIC_API_KEY=...' > .env   # or: export ANTHROPIC_API_KEY=..., or: ant auth login
 npm run audit -- ../repos/audit-finale
 ```
 
-You need Node.js (tested with version 24) and access to the Claude API.
-[gitleaks](https://github.com/gitleaks/gitleaks) and [semgrep](https://semgrep.dev/docs/getting-started/)
-are recommended (`brew install gitleaks semgrep`): without them the audit still runs and the report says so.
+What you need:
+
+| Tool                                                                                                   | Needed for                                                             | Without it                                                    |
+| ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Node.js 20.3 or later (tested with version 24), with npm                                               | Everything; npm also runs `npm audit` on the audited repository        | The audit does not start                                      |
+| Access to the Claude API                                                                               | The agents, the verifier and the summary                               | The audit stops before the inventory                          |
+| git                                                                                                    | Tracked files, commit and release of the audited repository, history   | The audit runs; no release in the report, history not scanned |
+| [gitleaks](https://github.com/gitleaks/gitleaks), [semgrep](https://semgrep.dev/docs/getting-started/) | Secrets in the files and in the history, risky code (`brew install …`) | The audit runs and the report says so                         |
+
+The audited repository can be anywhere on disk: the path is the only argument. The examples of this page, the
+evaluation and the Audit Studio assume the hackathon repositories (`audit-00-echauffement` to `audit-finale`)
+are cloned next to this project, in `../repos/`.
 
 The report is written in `reports/audit-finale/<date>_<time>/`. Open `REPORT.html` in a browser, or read
 `REPORT.md`.
@@ -276,6 +286,10 @@ A report is a list of problems that were found and checked, not the proof that t
 The audit reads the `.env` file at the root of this project when there is one; it is ignored by git. A
 variable already set in the environment wins over the file.
 
+**Exit code.** `0` when the report is complete. `1` when the audit could not run (wrong argument, credentials,
+unknown model, API error) or when an axis agent failed after its retry: the report is still written, it names
+the incomplete axis, and the audit should be run again.
+
 ### Which model
 
 The default model, `claude-haiku-5-5`, is the cheapest one and is meant for testing. On
@@ -342,5 +356,9 @@ default `../repos`).
 ```bash
 npm test              # offline tests: everything that does not call the model
 npm run typecheck
-npm run format        # Prettier
+npm run format        # Prettier, rewrites the files
+npm run format:check  # Prettier, only reports the files it would rewrite
 ```
+
+The tests need git, and no API key. Those that run gitleaks on a git history are skipped when gitleaks is not
+installed. semgrep is never run by the tests.
