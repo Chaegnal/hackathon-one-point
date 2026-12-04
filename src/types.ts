@@ -129,6 +129,8 @@ export interface Finding extends RawFinding {
     justification: string | null;
     /** Optional severity proposed by the axis agent, set when the verifier changed it. */
     initialSeverity?: Severity;
+    /** Set when the verifier replaced the fix proposed by the axis agent. */
+    isFixRevised?: boolean;
     /**
      * Built by code from the git history, not by an axis agent: its file no longer holds the secret, so the
      * extract check, the link to the file and `read_file` do not apply to it.

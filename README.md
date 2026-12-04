@@ -94,6 +94,8 @@ One of the 6 critical Security findings of the
 >   views/index.ejs are only client-side suggestions, so anyone can run code on the server.
 
 The extract is the proof, checked against the file. "Why it holds" is the answer of the contradicting agent.
+Reports generated since then show it only when the review changed the severity or the fix of the finding: for
+a finding confirmed as is, it repeated the finding in other words.
 
 ## Usage
 

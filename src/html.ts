@@ -11,11 +11,13 @@
  * escaped: an extract is often a piece of HTML.
  */
 import {
+    AGENT_SUMMARIES_NOTE,
     buildFileUrl,
     AXIS_NOT_RUN,
     describeAxisFailure,
     formatExtract,
     formatFixCode,
+    isRevisedByReview,
     sumUsage,
     type ReportData
 } from './report.ts';
@@ -288,22 +290,23 @@ function renderFix(finding: Finding): string {
 }
 
 /**
- * The review block of a finding card. A confirmed finding shows only what differs from one card to the next:
- * the justification and a revised severity. That every finding was reviewed is said once, in the report
- * header. Empty when a confirmed finding has neither.
+ * The review block of a finding card. That every finding was reviewed is said once, in the report header, so a
+ * finding confirmed as is shows nothing. A finding the review changed says what changed, then why.
  */
 function renderVerification(finding: Finding): string {
     if (finding.status !== 'confirmed') {
         return '<div><p class="label">Review</p><div class="rich"><p>Not verified (the review gave no verdict on this finding).</p></div></div>';
     }
-    const severityChange = finding.initialSeverity
-        ? `<p class="revised">Severity revised from ${finding.initialSeverity} to ${finding.severity} by the review.</p>`
-        : '';
+    if (!isRevisedByReview(finding)) {
+        return '';
+    }
+    const severityChange =
+        (finding.initialSeverity
+            ? `<p class="revised">Severity revised from ${finding.initialSeverity} to ${finding.severity} by the review.</p>`
+            : '') + (finding.isFixRevised ? '<p class="revised">Fix corrected by the review.</p>' : '');
     const justification = finding.justification?.trim() ? renderRichText(finding.justification) : '';
 
-    return severityChange || justification
-        ? `<div><p class="label">Why it holds</p><div class="rich">${severityChange}${justification}</div></div>`
-        : '';
+    return `<div><p class="label">Why it holds</p><div class="rich">${severityChange}${justification}</div></div>`;
 }
 
 function renderFinding(finding: Finding, inventory: Inventory): string {
@@ -496,6 +499,7 @@ function renderMethod(data: ReportData): string {
 </ol>
 <p>The audit is static: the code is neither run nor rendered in a browser. Contrasts are computed from the colors declared in the CSS, and weights are those of the repository files, not those of a loaded page. The values of the quoted secrets are masked.</p>
 ${notes.length > 0 ? `<ul>${notes.map((note) => `<li>${escapeHtml(note)}</li>`).join('')}</ul>` : ''}
+${agentSummaries ? `<h3>Agent summaries (before the verification)</h3><p>${AGENT_SUMMARIES_NOTE}</p>` : ''}
 ${agentSummaries}
 <p class="muted">Cost of the audit: ${total.requests} model requests in ${Math.round(data.durationMs / 1000)} s, ${totalInputTokens.toLocaleString('en-US')} input tokens (including ${total.cacheReadTokens.toLocaleString('en-US')} read from the cache) and ${total.outputTokens.toLocaleString('en-US')} output tokens.</p>
 <details class="card"><summary>Inventory given to the agents</summary><pre tabindex="0" role="region" aria-label="Inventory"><code>${escapeHtml(data.inventoryText)}</code></pre></details>`;

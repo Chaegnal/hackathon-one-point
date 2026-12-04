@@ -151,6 +151,7 @@ test('the report keeps multi-line fixes inside their list item and masks secrets
         id: 'C1',
         status: 'confirmed',
         justification: 'Seen, duplicate of C2.',
+        isFixRevised: true,
         extract: 'const SECRET = "supersecret123";',
         fix_code: 'const SECRET = process.env.SECRET;',
         fix_note: 'Set `SECRET` in the environment.'
@@ -188,10 +189,61 @@ test('the report keeps multi-line fixes inside their list item and masks secrets
         report,
         /- \*\*Extract\*\* · `index\.html:1`\n\n  ```html\n[^\n]+\n  ```\n- \*\*Finding:\*\*[^\n]+\n- \*\*Fix:\*\*/
     );
-    assert.match(report, /\n- \*\*Rule:\*\* OWASP A03:2021\n- \*\*Why it holds:\*\* Seen, duplicate of /);
+    assert.match(
+        report,
+        /\n- \*\*Rule:\*\* OWASP A03:2021\n- \*\*Fix corrected by the review\*\*\n- \*\*Why it holds:\*\* Seen, duplicate of /
+    );
+    // The list of findings links to the anchor written before each finding.
+    assert.match(report, /\| \[SEC-01\]\(#SEC-01\) \| /);
+    assert.match(report, /<a id="SEC-01"><\/a>\n\n### SEC-01 /);
     assert.doesNotMatch(report, /confirmed by review/i);
     assert.doesNotMatch(report, /supersecret123/);
     assert.match(report, /Generated on 2026-12-04 at 10:00 UTC/);
+});
+
+test('the review of a finding is shown only when it changed the finding', () => {
+    const render = (finding: Finding): string =>
+        renderReport({
+            inventory,
+            inventoryText: '',
+            config: {
+                model: 'm',
+                effort: 'high',
+                isVerificationEnabled: true,
+                isNpmAuditEnabled: false,
+                isSemgrepEnabled: false,
+                maxIterations: 1
+            },
+            retained: numberFindings([finding]).retained,
+            rejected: [],
+            summary: null,
+            axisTraces: [],
+            verificationTraces: [],
+            summaryUsage: emptyUsage(),
+            date: new Date('2026-12-04T10:00:00.000Z'),
+            durationMs: 1000
+        });
+    const justification = 'The value is used as is at line 1.';
+
+    const asIs = render(makeFinding({id: 'C1', status: 'confirmed', justification}));
+    assert.doesNotMatch(asIs, /Why it holds|revised|corrected by the review/);
+
+    const revised = render(
+        makeFinding({
+            id: 'C1',
+            status: 'confirmed',
+            justification,
+            severity: 'major',
+            initialSeverity: 'minor'
+        })
+    );
+    assert.match(
+        revised,
+        /- \*\*Severity revised by the review:\*\* 🟡 Minor → 🟠 Major\n- \*\*Why it holds:\*\* The value/
+    );
+
+    const unverified = render(makeFinding({id: 'C1', status: 'unverified', justification: null}));
+    assert.match(unverified, /- \*\*Review:\*\* not verified/);
 });
 
 test('a run directory is named after the date, the time and the release', () => {

@@ -232,19 +232,32 @@ const formatListItemText = (text: string): string =>
     maskSecrets(text).replace(/\n/g, `\n${LIST_ITEM_INDENT}`);
 
 /**
- * The review lines of a finding. A confirmed finding shows only what differs from one finding to the next: a
- * revised severity and the justification. That every finding was reviewed is said once, at the top of the
- * report. Empty when a confirmed finding has neither.
+ * True when the review changed the finding (its severity or its fix). Only then is its justification worth
+ * showing: for a finding confirmed as is, it repeats the finding in other words.
+ */
+export function isRevisedByReview(finding: Finding): boolean {
+    return Boolean(finding.initialSeverity) || finding.isFixRevised === true;
+}
+
+/**
+ * The review lines of a finding. That every finding was reviewed is said once, at the top of the report, so a
+ * finding confirmed as is shows nothing. A finding the review changed says what changed, then why.
  */
 function renderVerification(finding: Finding): string[] {
     if (finding.status !== 'confirmed') {
         return ['- **Review:** not verified (the review gave no verdict on this finding)'];
+    }
+    if (!isRevisedByReview(finding)) {
+        return [];
     }
     const lines: string[] = [];
     if (finding.initialSeverity) {
         lines.push(
             `- **Severity revised by the review:** ${SEVERITY_LABELS[finding.initialSeverity]} → ${SEVERITY_LABELS[finding.severity]}`
         );
+    }
+    if (finding.isFixRevised) {
+        lines.push('- **Fix corrected by the review**');
     }
     if (finding.justification?.trim()) {
         lines.push(`- **Why it holds:** ${formatListItemText(finding.justification)}`);
@@ -311,7 +324,11 @@ function renderDependencyWarning(finding: Finding): string[] {
 
 function renderFinding(finding: Finding, inventory: Inventory): string {
     const location = formatLinkedLocation(finding, inventory);
+    // The explicit anchor is the target of the links of the list of findings: the anchor a Markdown renderer
+    // derives from the heading depends on the title.
     const lines: string[] = [
+        `<a id="${finding.id}"></a>`,
+        '',
         `### ${finding.id} · ${SEVERITY_LABELS[finding.severity]} · ${finding.title}`,
         ''
     ];
@@ -379,7 +396,7 @@ function renderSummarySection(retained: Finding[], summary: Summary | null): str
     lines.push('**List of findings:**', '', '| Id | Severity | Finding | Location |', '|---|---|---|---|');
     for (const finding of retained) {
         lines.push(
-            `| ${finding.id} | ${SEVERITY_LABELS[finding.severity]} | ${escapeTableCell(finding.title)} | ${formatLocation(finding, 'repository')} |`
+            `| [${finding.id}](#${finding.id}) | ${SEVERITY_LABELS[finding.severity]} | ${escapeTableCell(finding.title)} | ${formatLocation(finding, 'repository')} |`
         );
     }
     lines.push('');
@@ -408,6 +425,10 @@ function renderRejectedSection(rejected: Finding[]): string[] {
 
     return lines;
 }
+
+/** Says why the counts of an agent summary can differ from those of the report. */
+export const AGENT_SUMMARIES_NOTE =
+    'Each agent wrote its summary at the end of its exploration, before the verification: its counts and severities can differ from the final ones above.';
 
 /** Warning for an axis left out with --axes: its empty section is not a result. */
 export const AXIS_NOT_RUN =
@@ -469,7 +490,7 @@ function renderMethodSection(inventory: Inventory, axisTraces: Trace[]): string[
             lines.push(`- **${failure}**`);
         }
     }
-    lines.push('', '### Agent summaries', '');
+    lines.push('', '### Agent summaries (before the verification)', '', AGENT_SUMMARIES_NOTE, '');
     for (const trace of axisTraces) {
         const texts = trace.events
             .filter((event) => event.type === 'text')
