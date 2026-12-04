@@ -912,3 +912,56 @@ test('names that are not npm package names are never requested', () => {
     assert.equal(isPackageName('a/b/c'), false);
     assert.equal(isPackageName('x'.repeat(215)), false);
 });
+
+test('a copied file that is never sent is not a network that did not answer', async () => {
+    const repo = makeRepo({'public/js/app-1.0.0.min.js': 'console.log(1)'});
+    const requests: string[] = [];
+    const health = await checkDependencyHealth(repo, fakeFetch(requests));
+    assert.deepEqual(requests, []);
+    assert.equal(health.isAvailable, true);
+    assert.doesNotMatch(health.note ?? '', /could not be reached/);
+});
+
+test('one dependency installed from a URL does not make the repository private', async () => {
+    const repo = makeRepo({
+        'package.json': JSON.stringify(
+            {
+                dependencies: {
+                    xlsx: 'https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz',
+                    request: '2.88.2'
+                }
+            },
+            null,
+            2
+        ),
+        'package-lock.json': JSON.stringify(
+            {
+                lockfileVersion: 3,
+                packages: {
+                    'node_modules/xlsx': {
+                        version: '0.20.3',
+                        resolved: 'https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz'
+                    },
+                    'node_modules/request': {
+                        version: '2.88.2',
+                        resolved: 'https://registry.npmjs.org/request/-/request-2.88.2.tgz'
+                    }
+                }
+            },
+            null,
+            2
+        )
+    });
+    assert.equal(findRegistrySettings(repo).isDefaultRegistryPrivate, false);
+    const requests: string[] = [];
+    await checkDependencyHealth(repo, fakeFetch(requests));
+    assert.ok(requests.some((request) => request.includes('request')));
+});
+
+test('a dependency with an invalid package name is listed in the note', async () => {
+    const repo = makeRepo({
+        'package.json': JSON.stringify({dependencies: {'bad/name/x': '1.0.0', lodash: '4.17.21'}}, null, 2)
+    });
+    const health = await checkDependencyHealth(repo, fakeFetch());
+    assert.match(health.note ?? '', /not valid npm package names, not looked up: bad\/name\/x/);
+});

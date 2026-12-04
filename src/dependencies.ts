@@ -492,10 +492,45 @@ function setDefaultRegistryPrivate(settings: RegistrySettings, file: string): vo
  * code hosts means the repository installs from a private registry, even when
  * the configuration that selects it lives in ~/.npmrc, outside the repository.
  */
-function hasPrivateRegistryLockfile(lines: string[]): boolean {
-    return lines.some((text) =>
-        [...text.matchAll(LOCKFILE_REGISTRY)].some((match) => isPrivateRegistryUrl(match[1]!))
-    );
+function hasPrivateRegistryLockfile(lines: string[], urlSpecNames: Set<string>): boolean {
+    let entry: string | null = null;
+    return lines.some((text) => {
+        entry = lockfileEntryName(text) ?? entry;
+        // A dependency installed from a URL in package.json (`xlsx` from cdn.sheetjs.com) resolves to that URL:
+        // it says nothing about the registry of the other packages.
+        if (entry !== null && urlSpecNames.has(entry)) {
+            return false;
+        }
+
+        return [...text.matchAll(LOCKFILE_REGISTRY)].some((match) => isPrivateRegistryUrl(match[1]!));
+    });
+}
+
+/** The package a lockfile line opens: `"node_modules/a/node_modules/xlsx": {`, `xlsx@^1:` (yarn), `/xlsx@1.0:` (pnpm). */
+function lockfileEntryName(text: string): string | null {
+    const json = /^\s*"([^"]+)"\s*:\s*\{/.exec(text)?.[1];
+    if (json !== undefined) {
+        return json.split('node_modules/').pop()!.replace(/\/$/, '');
+    }
+    const header = /^\s*["']?\/?((?:@[^@\s"'/]+\/)?[^@\s"'/]+)@[^\n]*:\s*$/.exec(text)?.[1];
+
+    return header ?? null;
+}
+
+/** Dependencies that package.json installs from a URL, a git host or a file: their lockfile entries are not the registry. */
+function findUrlSpecNames(inventory: Inventory): Set<string> {
+    const names = new Set<string>();
+    for (const manifest of inventory.manifests) {
+        for (const dependencies of [manifest.dependencies, manifest.devDependencies]) {
+            for (const [key, value] of Object.entries(dependencies ?? {})) {
+                if (typeof value === 'string' && NON_REGISTRY_SPEC.test(value.trim())) {
+                    names.add(key);
+                }
+            }
+        }
+    }
+
+    return names;
 }
 
 /** `npmRegistryServer` at the top of a .yarnrc.yml, and under each scope of its `npmScopes` block. */
@@ -552,10 +587,11 @@ export function findRegistrySettings(inventory: Inventory): RegistrySettings {
             setDefaultRegistryPrivate(settings, manifest.path);
         }
     }
+    const urlSpecNames = findUrlSpecNames(inventory);
     for (const file of inventory.files) {
         const name = path.posix.basename(file.path);
         if (LOCKFILES.includes(name)) {
-            if (hasPrivateRegistryLockfile(readLines(inventory, file.path) ?? [])) {
+            if (hasPrivateRegistryLockfile(readLines(inventory, file.path) ?? [], urlSpecNames)) {
                 setDefaultRegistryPrivate(settings, file.path);
             }
             continue;
@@ -657,6 +693,26 @@ export function findDeclaredLibraries(inventory: Inventory): Library[] {
     }
 
     return libraries;
+}
+
+/** package.json dependencies whose name is not a valid npm package name: they are never looked up. */
+function findInvalidNames(inventory: Inventory): string[] {
+    const invalid = new Set<string>();
+    for (const manifest of inventory.manifests) {
+        for (const dependencies of [manifest.dependencies, manifest.devDependencies]) {
+            for (const [key, value] of Object.entries(dependencies ?? {})) {
+                if (typeof value !== 'string' || NON_REGISTRY_SPEC.test(value.trim())) {
+                    continue;
+                }
+                const name = NPM_ALIAS.exec(value.trim())?.[1] ?? key;
+                if (!isPackageName(name)) {
+                    invalid.add(key);
+                }
+            }
+        }
+    }
+
+    return [...invalid];
 }
 
 function scannedFiles(inventory: Inventory): RepoFile[] {
@@ -1024,7 +1080,9 @@ export async function checkDependencyHealth(
     // every request to time out one after the other.
     const timeoutMs = options.timeoutMs ?? STEP_TIMEOUT_MS;
     const deadline = AbortSignal.timeout(timeoutMs);
+    let requestCount = 0;
     const fetchImpl: Fetch = async (url, init) => {
+        requestCount++;
         deadline.throwIfAborted();
 
         return baseFetch(url, {
@@ -1049,6 +1107,12 @@ export async function checkDependencyHealth(
     if (isDefaultRegistryPrivate) {
         notes.push(
             `the repository installs from a private registry (${privateRegistryFile}): its package.json dependencies were not looked up`
+        );
+    }
+    const invalidNames = isDefaultRegistryPrivate ? [] : findInvalidNames(inventory);
+    if (invalidNames.length > 0) {
+        notes.push(
+            `not valid npm package names, not looked up: ${invalidNames.slice(0, 5).join(', ')}${invalidNames.length > 5 ? ', …' : ''}`
         );
     }
     if (libraries.length === 0) {
@@ -1171,7 +1235,8 @@ export async function checkDependencyHealth(
             `not on the public npm registry: ${notOnRegistry.slice(0, 5).join(', ')}${notOnRegistry.length > 5 ? ', …' : ''}`
         );
     }
-    if (!hasAnswer) {
+    // Nothing to ask (only copied files that are never sent) is not a network that did not answer.
+    if (!hasAnswer && requestCount > 0) {
         return {
             isAvailable: false,
             note: [
