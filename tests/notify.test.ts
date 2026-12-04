@@ -60,12 +60,12 @@ test('Discord and Slack payloads carry the summary but never an extract', () => 
         const text = JSON.stringify(payload);
         assert.ok(text.includes('audit-finale') && text.includes('quality gate failed'));
         assert.ok(text.includes('Remove the key (SEC-01)'));
-        assert.ok(text.includes('Accessibility: B'));
+        assert.match(text, /Accessibility\*? · (🟩|:large_green_square:) Grade B/);
         assert.ok(text.includes('2026-12-04_14-28-45Z'), 'the run id identifies the report');
         assert.ok(!text.includes('sk_live_should_never_leave'), 'extracts can quote secrets');
     }
     const embed = (discordPayload(notification).embeds as Array<{color: number; fields: unknown[]}>)[0];
-    assert.equal(embed.color, 0xc62828, 'red when the gate fails');
+    assert.equal(embed.color, 0xb42318, 'the fail color of the Studio');
     assert.equal(embed.fields.length, 7, 'project, run, spacer, three axes and the priorities');
 });
 
@@ -82,9 +82,9 @@ test('channels come from the environment and only accept their own webhook hosts
 });
 
 test('sending posts JSON to each webhook, and a failure is reported without throwing or leaking the URL', async () => {
-    const calls: Array<{url: string; body: string}> = [];
+    const calls: Array<{url: string; body: RequestInit['body']}> = [];
     const fakeFetch = (async (url: string, init: RequestInit) => {
-        calls.push({url, body: String(init.body)});
+        calls.push({url, body: init.body});
         return url.startsWith('https://discord.com')
             ? new Response(null, {status: 204})
             : new Response(`bad webhook ${SLACK}`, {status: 404});
@@ -92,8 +92,14 @@ test('sending posts JSON to each webhook, and a failure is reported without thro
     const {channels} = configuredChannels({DISCORD_WEBHOOK_URL: DISCORD, SLACK_WEBHOOK_URL: SLACK});
     const lines = await sendNotifications(notification, channels, fakeFetch);
     assert.equal(calls.length, 2);
-    assert.ok(JSON.parse(calls[0].body).embeds, 'Discord gets an embed');
-    assert.ok(JSON.parse(calls[1].body).blocks, 'Slack gets blocks');
+    const discord = calls.find((call) => call.url === DISCORD)?.body as FormData;
+    const embed = JSON.parse(String(discord.get('payload_json'))).embeds[0];
+    assert.equal(embed.author.icon_url, 'attachment://audit-studio.png', 'Discord shows the Studio logo');
+    assert.equal((discord.get('files[0]') as File).type, 'image/png');
+    assert.ok(
+        JSON.parse(String(calls.find((call) => call.url === SLACK)?.body)).attachments[0].blocks,
+        'Slack gets blocks in a colored attachment'
+    );
     assert.equal(lines[0], 'Discord notification sent');
     assert.match(lines[1], /^Slack notification failed: HTTP 404/);
     assert.ok(!lines[1].includes('abcdefghijklmnopqrstuvwx'), 'the webhook URL is masked');

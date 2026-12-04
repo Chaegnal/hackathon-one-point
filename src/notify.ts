@@ -12,6 +12,7 @@
  * in the environment or in the .env file of the project. A failed notification
  * is a warning: it never fails the audit.
  */
+import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {grade, qualityGate, type Counts, type Gate} from './studio/runs.ts';
 import {maskSecrets, registerKnownSecrets} from './secrets.ts';
@@ -51,7 +52,6 @@ export interface NotificationInput {
 const DISCORD_WEBHOOK = /^https:\/\/(?:(?:canary|ptb)\.)?discord(?:app)?\.com\/api\/webhooks\//;
 const SLACK_WEBHOOK = /^https:\/\/hooks\.slack\.com\//;
 const REQUEST_TIMEOUT_MS = 10_000;
-const GATE_COLORS = {passed: 0x2e7d32, failed: 0xc62828};
 // Discord limits: 1024 characters per field value, 4096 for the description.
 const MAX_FIELD_LENGTH = 1024;
 
@@ -88,16 +88,53 @@ export function buildNotification(input: NotificationInput): Notification {
     };
 }
 
-function countsText(counts: Counts): string {
-    return SEVERITIES.map((severity) => `${counts[severity]} ${severity}`).join(', ');
+// The look of the Audit Studio (studio/index.html): its pass and fail colors, its check and cross icons, the colors
+// of its grades and severities (as the closest emoji squares and circles: chat messages cannot color text), and its
+// three-bar logo.
+const BRAND = 'Audit Studio';
+const GATE_COLORS = {passed: 0x146c43, failed: 0xb42318};
+const GRADE_EMOJI: Record<string, {discord: string; slack: string}> = {
+    A: {discord: '🟩', slack: ':large_green_square:'},
+    B: {discord: '🟩', slack: ':large_green_square:'},
+    C: {discord: '🟨', slack: ':large_yellow_square:'},
+    D: {discord: '🟧', slack: ':large_orange_square:'},
+    E: {discord: '🟥', slack: ':large_red_square:'}
+};
+const SEVERITY_EMOJI = {
+    discord: {critical: '🔴', major: '🟠', minor: '🟡'},
+    slack: {critical: ':red_circle:', major: ':large_orange_circle:', minor: ':large_yellow_circle:'}
+};
+const GATE_EMOJI = {
+    discord: {passed: '✅', failed: '❌'},
+    slack: {passed: ':white_check_mark:', failed: ':x:'}
+};
+const LOGO_FILE = new URL('../assets/notification-logo.png', import.meta.url);
+const LOGO_NAME = 'audit-studio.png';
+
+type Flavor = 'discord' | 'slack';
+
+function countsText(counts: Counts, flavor: Flavor): string {
+    return SEVERITIES.map(
+        (severity) => `${SEVERITY_EMOJI[flavor][severity]} ${counts[severity]} ${severity}`
+    ).join('  ');
+}
+
+function gradeText(grade: string, flavor: Flavor): string {
+    return `${GRADE_EMOJI[grade]?.[flavor] ?? ''} Grade ${grade}`.trim();
 }
 
 function truncate(text: string, length: number): string {
     return text.length <= length ? text : `${text.slice(0, length - 1)}…`;
 }
 
-function title(notification: Notification): string {
-    return `Audit of ${notification.repository}: quality gate ${notification.gate.passed ? 'passed' : 'failed'}`;
+function gateState(notification: Notification): 'passed' | 'failed' {
+    return notification.gate.passed ? 'passed' : 'failed';
+}
+
+function title(notification: Notification, flavor: Flavor): string {
+    const state = gateState(notification);
+
+    return `${GATE_EMOJI[flavor][state]} ${notification.repository}: quality gate ${state}`;
 }
 
 function footer(notification: Notification): string {
@@ -119,103 +156,160 @@ function warnings(notification: Notification): string[] {
     ];
 }
 
-export function discordPayload(notification: Notification): Record<string, unknown> {
-    const priorities = notification.priorities
-        .map((priority, index) => `${index + 1}. ${priority}`)
-        .join('\n');
+function numbered(priorities: string[]): string {
+    return priorities.map((priority, index) => `${index + 1}. ${priority}`).join('\n');
+}
+
+export function discordPayload(notification: Notification, withLogo = false): Record<string, unknown> {
+    const priorities = numbered(notification.priorities);
     const reasons = warnings(notification);
 
     return {
-        username: 'Code audit',
+        username: BRAND,
         embeds: [
             {
-                title: truncate(title(notification), 256),
+                author: {name: BRAND, ...(withLogo ? {icon_url: `attachment://${LOGO_NAME}`} : {})},
+                title: truncate(title(notification, 'discord'), 256),
                 description: truncate(
                     [
                         reasons.map((reason) => `⚠️ ${reason}`).join('\n'),
-                        `Report: \`${notification.reportPath}\``
+                        `📄 Report: \`${notification.reportPath}\``
                     ]
                         .filter(Boolean)
                         .join('\n\n'),
                     4096
                 ),
-                color: notification.gate.passed ? GATE_COLORS.passed : GATE_COLORS.failed,
+                color: GATE_COLORS[gateState(notification)],
                 fields: [
                     {name: 'Project', value: notification.repository, inline: true},
                     {name: 'Run', value: `\`${notification.runId}\``, inline: true},
                     {name: '\u200b', value: '\u200b', inline: true},
                     ...AXES.map((axis) => ({
-                        name: `${AXIS_LABELS[axis]}: ${notification.axes[axis].grade}`,
-                        value: countsText(notification.axes[axis].counts),
-                        inline: true
+                        name: `${AXIS_LABELS[axis]} · ${gradeText(notification.axes[axis].grade, 'discord')}`,
+                        value: countsText(notification.axes[axis].counts, 'discord'),
+                        inline: false
                     })),
                     ...(priorities
-                        ? [{name: 'Priorities', value: truncate(priorities, MAX_FIELD_LENGTH), inline: false}]
+                        ? [
+                              {
+                                  name: '🔧 Where to start',
+                                  value: truncate(priorities, MAX_FIELD_LENGTH),
+                                  inline: false
+                              }
+                          ]
                         : [])
                 ],
-                footer: {text: truncate(footer(notification), 2048)}
+                footer: {
+                    text: truncate(footer(notification), 2048),
+                    ...(withLogo ? {icon_url: `attachment://${LOGO_NAME}`} : {})
+                },
+                timestamp: new Date().toISOString()
             }
         ]
     };
 }
 
 export function slackPayload(notification: Notification): Record<string, unknown> {
-    const priorities = notification.priorities
-        .map((priority, index) => `${index + 1}. ${priority}`)
-        .join('\n');
+    const priorities = numbered(notification.priorities);
     const reasons = warnings(notification);
 
     return {
         // Shown in the notification of the phone and when blocks cannot be displayed.
-        text: title(notification),
-        blocks: [
-            {type: 'header', text: {type: 'plain_text', text: truncate(title(notification), 150)}},
+        text: `${BRAND}: ${notification.repository}, quality gate ${gateState(notification)}`,
+        // An attachment gives the colored side bar of the Discord embed.
+        attachments: [
             {
-                type: 'section',
-                fields: [
-                    {type: 'mrkdwn', text: `*Project*\n${notification.repository}`},
-                    {type: 'mrkdwn', text: `*Run*\n\`${notification.runId}\``}
-                ]
-            },
-            {
-                type: 'section',
-                fields: AXES.map((axis) => ({
-                    type: 'mrkdwn',
-                    text: `*${AXIS_LABELS[axis]}: ${notification.axes[axis].grade}*\n${countsText(notification.axes[axis].counts)}`
-                }))
-            },
-            ...(reasons.length > 0
-                ? [
-                      {
-                          type: 'section',
-                          text: {
-                              type: 'mrkdwn',
-                              text: truncate(reasons.map((reason) => `:warning: ${reason}`).join('\n'), 3000)
-                          }
-                      }
-                  ]
-                : []),
-            ...(priorities
-                ? [
-                      {
-                          type: 'section',
-                          text: {type: 'mrkdwn', text: truncate(`*Priorities*\n${priorities}`, 3000)}
-                      }
-                  ]
-                : []),
-            {
-                type: 'context',
-                elements: [
+                color: `#${GATE_COLORS[gateState(notification)].toString(16).padStart(6, '0')}`,
+                blocks: [
                     {
-                        type: 'mrkdwn',
-                        text: truncate(
-                            `${footer(notification)} · report: \`${notification.reportPath}\``,
-                            3000
-                        )
+                        type: 'context',
+                        elements: [{type: 'mrkdwn', text: `*${BRAND}*`}]
+                    },
+                    {
+                        type: 'header',
+                        text: {
+                            type: 'plain_text',
+                            text: truncate(title(notification, 'slack'), 150),
+                            emoji: true
+                        }
+                    },
+                    {
+                        type: 'section',
+                        fields: [
+                            {type: 'mrkdwn', text: `*Project*\n${notification.repository}`},
+                            {type: 'mrkdwn', text: `*Run*\n\`${notification.runId}\``}
+                        ]
+                    },
+                    {type: 'divider'},
+                    ...AXES.map((axis) => ({
+                        type: 'section',
+                        text: {
+                            type: 'mrkdwn',
+                            text: `*${AXIS_LABELS[axis]}* · ${gradeText(notification.axes[axis].grade, 'slack')}\n${countsText(notification.axes[axis].counts, 'slack')}`
+                        }
+                    })),
+                    ...(reasons.length > 0
+                        ? [
+                              {type: 'divider'},
+                              {
+                                  type: 'section',
+                                  text: {
+                                      type: 'mrkdwn',
+                                      text: truncate(
+                                          reasons.map((reason) => `:warning: ${reason}`).join('\n'),
+                                          3000
+                                      )
+                                  }
+                              }
+                          ]
+                        : []),
+                    ...(priorities
+                        ? [
+                              {
+                                  type: 'section',
+                                  text: {
+                                      type: 'mrkdwn',
+                                      text: truncate(`:wrench: *Where to start*\n${priorities}`, 3000)
+                                  }
+                              }
+                          ]
+                        : []),
+                    {
+                        type: 'context',
+                        elements: [
+                            {
+                                type: 'mrkdwn',
+                                text: truncate(
+                                    `${footer(notification)}\n:page_facing_up: report: \`${notification.reportPath}\``,
+                                    3000
+                                )
+                            }
+                        ]
                     }
                 ]
             }
         ]
+    };
+}
+
+/** The request body of a channel: Discord gets the logo as an attachment, which the embed shows by its name. */
+async function requestBody(
+    channel: Channel,
+    notification: Notification
+): Promise<{body: BodyInit; headers: Record<string, string>}> {
+    if (channel.name === 'Discord') {
+        const logo = await readFile(LOGO_FILE).catch(() => null);
+        if (logo) {
+            const form = new FormData();
+            form.append('payload_json', JSON.stringify(discordPayload(notification, true)));
+            form.append('files[0]', new Blob([logo], {type: 'image/png'}), LOGO_NAME);
+            return {body: form, headers: {}};
+        }
+    }
+
+    return {
+        body: JSON.stringify(channel.payload(notification)),
+        headers: {'content-type': 'application/json'}
     };
 }
 
@@ -260,12 +354,14 @@ export async function sendNotifications(
     fetchImpl: typeof fetch = fetch
 ): Promise<string[]> {
     const results = await Promise.all(
-        channels.map(async ({name, url, payload}) => {
+        channels.map(async (channel) => {
+            const {name, url} = channel;
             try {
+                const {body, headers} = await requestBody(channel, notification);
                 const response = await fetchImpl(url, {
                     method: 'POST',
-                    headers: {'content-type': 'application/json'},
-                    body: JSON.stringify(payload(notification)),
+                    headers,
+                    body,
                     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
                 });
                 if (!response.ok) {
