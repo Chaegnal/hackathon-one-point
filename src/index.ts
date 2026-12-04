@@ -8,7 +8,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import Anthropic from '@anthropic-ai/sdk';
-import {AgentRunError, runAxisAgentWithRetry} from './agents.ts';
+import {AgentRunError, AXIS_RETRY_DELAY_MS, runAxisAgentWithRetry} from './agents.ts';
 import {formatGreenFacts} from './green.ts';
 import {renderHtmlReport} from './html.ts';
 import {buildInventory, formatInventory} from './inventory.ts';
@@ -125,7 +125,7 @@ async function main(): Promise<void> {
                 axis,
                 (message) =>
                     console.log(
-                        `  ${AXIS_LABELS[axis]}: API error (${message}), restarting the agent in 20 s`
+                        `  ${AXIS_LABELS[axis]}: API error (${message}), restarting the agent in ${AXIS_RETRY_DELAY_MS / 1000} s`
                     )
             );
             const seconds = Math.round(result.trace.durationMs / 1000);

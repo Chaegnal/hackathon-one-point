@@ -326,6 +326,11 @@ test('API errors are transient when the network or the API was unavailable, mid-
         !isTransientError(new Anthropic.APIError(undefined, {}, 'Bad', headers, 'invalid_request_error'))
     );
     assert.ok(!isTransientError(new Anthropic.APIError(401, {}, 'Unauthorized', headers)));
+    // A connection cut in the middle of a stream: the SDK wraps the network error in a plain AnthropicError.
+    const cutStream = new Anthropic.AnthropicError('terminated');
+    cutStream.cause = new TypeError('terminated');
+    assert.ok(isTransientError(cutStream));
+    assert.ok(!isTransientError(new Anthropic.AnthropicError('Unable to parse tool parameter JSON')));
     assert.ok(!isTransientError(new Error('bug')));
 });
 

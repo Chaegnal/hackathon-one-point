@@ -53,7 +53,7 @@ export function cleanToolInput<T extends Record<string, unknown>>(input: T): T {
 // The SDK client already retries each request twice with backoff: an axis agent that still fails is restarted
 // once, after a pause, before its axis is given up.
 export const AXIS_ATTEMPTS = 2;
-const AXIS_RETRY_DELAY_MS = 20_000;
+export const AXIS_RETRY_DELAY_MS = 20_000;
 /** `error.type` of an error sent in the middle of a stream, where the SDK leaves `status` undefined. */
 const TRANSIENT_ERROR_TYPES = new Set(['overloaded_error', 'api_error', 'rate_limit_error']);
 
@@ -63,7 +63,8 @@ export function isTransientError(error: unknown): boolean {
         return true;
     }
     if (!(error instanceof Anthropic.APIError)) {
-        return false;
+        // A connection cut in the middle of a stream: the SDK wraps the network error in a plain AnthropicError.
+        return error instanceof Anthropic.AnthropicError && error.cause instanceof Error;
     }
     if (error.status === undefined || error.status === null) {
         return TRANSIENT_ERROR_TYPES.has(String(error.type));
