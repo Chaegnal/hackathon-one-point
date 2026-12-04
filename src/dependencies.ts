@@ -342,16 +342,23 @@ function isPublicRegistry(url: string): boolean {
 }
 
 /** `npmRegistryServer` at the top of a .yarnrc.yml, and under each scope of its `npmScopes` block. */
-function readYarnrcYml(lines: string[], settings: RegistrySettings): void {
+function readYarnrcYml(rawLines: string[], settings: RegistrySettings): void {
+    // Comments are dropped first: `acme: # internal` is still the `acme` scope.
+    const lines = rawLines
+        .filter((text) => !/^\s*#/.test(text))
+        .map((text) => text.replace(/\s+#.*$/, '').replace(/\s+$/, ''));
     let isInScopes = false;
     let scope: string | null = null;
+    // Private registries read with their scope (or as the default one): any other is not understood.
+    let understoodPrivateRegistries = 0;
     for (const text of lines) {
         if (/^\S/.test(text)) {
-            isInScopes = /^npmScopes\s*:\s*$/.test(text);
+            isInScopes = /^npmScopes\s*:$/.test(text);
             scope = null;
             const registry = YARNRC_YML_REGISTRY.exec(text)?.[1];
             if (registry && !isPublicRegistry(registry)) {
                 settings.isDefaultRegistryPrivate = true;
+                understoodPrivateRegistries++;
             }
             continue;
         }
@@ -361,9 +368,18 @@ function readYarnrcYml(lines: string[], settings: RegistrySettings): void {
         const scopeRegistry = YARNRC_YML_SCOPE_REGISTRY.exec(text)?.[1];
         if (scopeRegistry && scope && !isPublicRegistry(scopeRegistry)) {
             settings.privateScopes.add(`@${scope}`);
+            understoodPrivateRegistries++;
         } else if (!scopeRegistry) {
             scope = YARNRC_YML_SCOPE.exec(text)?.[1] ?? scope;
         }
+    }
+    // Fail closed: a private registry this reader could not tie to a scope (flow mapping `npmScopes: {…}`, a layout
+    // it does not know) makes the whole repository private rather than let a private name out.
+    const privateRegistries = [
+        ...lines.join('\n').matchAll(/npmRegistryServer["']?\s*:\s*["']?([^"'\s,}]+)/g)
+    ].filter((match) => !isPublicRegistry(match[1]!)).length;
+    if (privateRegistries > understoodPrivateRegistries) {
+        settings.isDefaultRegistryPrivate = true;
     }
 }
 
@@ -476,6 +492,19 @@ function scannedFiles(inventory: Inventory): RepoFile[] {
 export function findExternalLibraries(inventory: Inventory): Library[] {
     const {privateScopes, isDefaultRegistryPrivate} = findRegistrySettings(inventory);
     const ownNames = findOwnPackageNames(inventory);
+    // A file name never carries a scope: `vendor/widgets-1.2.0.min.js` may be a build of `@acme/widgets`, the
+    // repository's own package or a dependency in a private scope. Such names are not looked up from a file name.
+    const internalFileNames = new Set<string>();
+    const declaredNames = inventory.manifests.flatMap((manifest) => [
+        ...Object.keys(manifest.dependencies ?? {}),
+        ...Object.keys(manifest.devDependencies ?? {})
+    ]);
+    for (const name of [...ownNames, ...declaredNames]) {
+        const [scope, bareName] = name.startsWith('@') ? name.split('/') : [null, name];
+        if (bareName && (ownNames.has(name) || (scope && privateScopes.has(scope)))) {
+            internalFileNames.add(bareName.toLowerCase());
+        }
+    }
     const found = new Map<string, Library>();
     const add = (
         rawName: string,
@@ -530,7 +559,12 @@ export function findExternalLibraries(inventory: Inventory): Library[] {
         const isLikelyLibraryFile = VENDOR_DIRECTORY.test(file.path) || /\.min\.(js|css)$/i.test(file.path);
         if (banner) {
             add(banner[1] ?? '', banner[2] ?? '', 'vendored', file.path, 1);
-        } else if (byName && isLikelyLibraryFile && !isDefaultRegistryPrivate) {
+        } else if (
+            byName &&
+            isLikelyLibraryFile &&
+            !isDefaultRegistryPrivate &&
+            !internalFileNames.has(toNpmName(byName[1] ?? '', byName[2] ?? '', 'file'))
+        ) {
             // With a private registry, a file name may be an internal package: only known banners and CDNs are public.
             add(byName[1] ?? '', byName[2] ?? '', 'vendored', file.path, null);
         }

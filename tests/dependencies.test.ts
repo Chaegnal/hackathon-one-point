@@ -694,3 +694,56 @@ test('jsdelivr and unpkg names are npm names: no suffix or alias is applied to t
         ['@scope/x-esm@2.0.0', 'chart@0.1.2', 'foo-umd@1.0.0', 'jquery-ui-bundle@1.12.1', 'moment@2.18.1']
     );
 });
+
+test('comments in .yarnrc.yml do not hide a private scope, and an unread layout fails closed', () => {
+    const settingsOf = (yarnrc: string) => {
+        const settings = findRegistrySettings(makeRepo({'.yarnrc.yml': yarnrc}));
+        return {scopes: [...settings.privateScopes], isPrivate: settings.isDefaultRegistryPrivate};
+    };
+    const scoped = {scopes: ['@acme'], isPrivate: false};
+    assert.deepEqual(
+        settingsOf(
+            'npmScopes:\n  acme: # internal registry\n    npmRegistryServer: "https://npm.acme.corp"\n'
+        ),
+        scoped
+    );
+    assert.deepEqual(
+        settingsOf('npmScopes: # private\n  acme:\n    npmRegistryServer: "https://npm.acme.corp"\n'),
+        scoped
+    );
+    assert.deepEqual(
+        settingsOf(
+            'npmScopes:\n# the company registry\n  acme:\n    npmRegistryServer: "https://npm.acme.corp"\n'
+        ),
+        scoped
+    );
+    assert.deepEqual(settingsOf('npmScopes: {acme: {npmRegistryServer: "https://npm.acme.corp"}}\n'), {
+        scopes: [],
+        isPrivate: true
+    });
+    assert.deepEqual(settingsOf('npmScopes: {acme: {npmRegistryServer: "https://registry.npmjs.org"}}\n'), {
+        scopes: [],
+        isPrivate: false
+    });
+});
+
+test('a copied build of a scoped own or private-scope package is not looked up under its bare name', async () => {
+    const repo = makeRepo({
+        '.npmrc': '@corp:registry=https://npm.corp.internal/\n',
+        'package.json': JSON.stringify(
+            {name: '@acme/widgets', dependencies: {'@corp/charts': '1.0.0'}},
+            null,
+            2
+        ),
+        'public/vendor/widgets-1.2.0.min.js': 'var w = {};',
+        'public/vendor/charts-1.0.0.min.js': 'var c = {};',
+        'public/vendor/underscore-1.8.3.min.js': 'var _ = {};'
+    });
+    assert.deepEqual(
+        findExternalLibraries(repo).map((library) => `${library.name}@${library.version}`),
+        ['underscore@1.8.3']
+    );
+    const requests: string[] = [];
+    await checkDependencyHealth(repo, fakeFetch(requests));
+    assert.ok(requests.every((request) => !/widgets|charts/.test(request)));
+});
