@@ -18,7 +18,7 @@ import {
     writeSummary,
     type ReportData
 } from './report.ts';
-import {maskSecretsDeep} from './secrets.ts';
+import {maskSecrets, maskSecretsDeep} from './secrets.ts';
 import {AXES, AXIS_LABELS, type Config, type Finding, type Trace} from './types.ts';
 import {checkExtracts, verifyFindings} from './verification.ts';
 
@@ -105,7 +105,7 @@ async function main(): Promise<void> {
     fs.mkdirSync(tracesDirectory, {recursive: true});
     fs.writeFileSync(
         path.join(outputDirectory, 'inventory.md'),
-        `# Inventory — ${inventory.name}\n\n${inventoryText}\n`
+        maskSecrets(`# Inventory — ${inventory.name}\n\n${inventoryText}\n`)
     );
 
     console.log(`▶ Axis agents (${config.model}, effort ${config.effort})`);
