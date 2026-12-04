@@ -4,6 +4,7 @@
     "description": "Code repository audit agent: accessibility, security and green IT",
     "scripts": {
         "audit": "tsx src/index.ts",
+        "studio": "tsx src/studio/server.ts",
         "typecheck": "tsc --noEmit",
         "format": "prettier --write .",
         "format:check": "prettier --check .",
