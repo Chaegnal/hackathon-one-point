@@ -2627,7 +2627,7 @@ ${step.detail ? `<span class="detail">${esc(step.detail)}</span>` : ''}${matrix}
                 unseen.clear();
                 paintBadge();
                 const audits = [...activity.values()].sort((a, b) => b.startedAt - a.startedAt);
-                view.innerHTML = `<div class="page-head"><div><h1>Activity</h1><p class="sub">Audits launched from this Studio since it started.</p></div><a class="button" href="#/new">New audit</a></div>
+                view.innerHTML = `<div class="page-head"><div><h1>Activity</h1><p class="sub">Every audit launched from this Studio, kept after it restarts.</p></div><a class="button" href="#/new">New audit</a></div>
 <div class="jobs" id="jobs">${
                     audits.length
                         ? audits.map(jobCard).join('')
@@ -2650,8 +2650,7 @@ ${step.detail ? `<span class="detail">${esc(step.detail)}</span>` : ''}${matrix}
                     list.forEach((a) => activity.set(a.id, a));
                     audit = activity.get(id);
                 }
-                if (!audit)
-                    throw new Error('This audit is not known to the Studio (it may have been restarted).');
+                if (!audit) throw new Error('This audit is not in the history of the Studio.');
                 unseen.delete(id);
                 paintBadge();
                 setPage('audits', `Audit of ${audit.repository}`);

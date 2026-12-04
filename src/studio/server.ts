@@ -16,8 +16,9 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import {AXES, type Axis} from '../types.ts';
-import {listAlerts, summarizeOutcome, type RunOutcome} from './alerts.ts';
-import {advancePipeline, createPipeline, endPipeline, type Pipeline} from './pipeline.ts';
+import {listAlerts, summarizeOutcome} from './alerts.ts';
+import {loadAudits, saveAudit, type AuditRecord} from './activity.ts';
+import {advancePipeline, createPipeline, endPipeline} from './pipeline.ts';
 import {SAFE_NAME, compareFindings, listRuns, readRun, readSourceExcerpt} from './runs.ts';
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -44,21 +45,13 @@ const REPOS_ROOT = path.resolve(values.repos);
 const REPOSITORIES_FILE = path.join(REPORTS_ROOT, '.studio-repositories.json');
 const ALLOWED_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 
-interface Audit {
-    id: string;
-    repositoryPath: string;
-    model: string;
-    lines: string[];
+interface Audit extends AuditRecord {
     listeners: Set<http.ServerResponse>;
-    status: 'running' | 'done' | 'failed';
-    result: {repository: string; run: string} | null;
-    startedAt: number;
-    endedAt: number | null;
-    pipeline: Pipeline;
-    /** What changed since the previous run, once the report is written. */
-    outcome: RunOutcome | null;
 }
-const audits = new Map<string, Audit>();
+/** The history of the Activity page: the saved audits, then the ones launched since the Studio started. */
+const audits = new Map<string, Audit>(
+    loadAudits(REPORTS_ROOT).map((record) => [record.id, {...record, listeners: new Set()}])
+);
 /** Pages following every audit (the activity indicator): they get one event per step change, not every log line. */
 const activityListeners = new Set<http.ServerResponse>();
 
@@ -83,6 +76,12 @@ function listAudits() {
 }
 
 function notifyActivity(audit: Audit): void {
+    try {
+        saveAudit(REPORTS_ROOT, audit);
+    } catch (error) {
+        // The history is a convenience: a full disk must not stop the audit.
+        console.error(`Audit Studio: could not save the audit ${audit.id}: ${(error as Error).message}`);
+    }
     const message = `event: audit\ndata: ${JSON.stringify(describeAudit(audit))}\n\n`;
     for (const listener of activityListeners) {
         listener.write(message);
