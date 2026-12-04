@@ -1,0 +1,123 @@
+/**
+ * Step 2 — One agent per axis.
+ *
+ * Each agent explores the repository on its own with the read tools and
+ * records its findings one by one through `report_finding`. The loop (model
+ * call → tool execution → results sent back) is the tool runner of the SDK.
+ */
+import Anthropic from '@anthropic-ai/sdk';
+import {betaZodTool} from '@anthropic-ai/sdk/helpers/beta/zod';
+import {buildAxisInstruction, buildAxisSystemPrompt} from './prompts.ts';
+import {createReadTools} from './tools.ts';
+import {
+    FindingSchema,
+    emptyUsage,
+    type AgentTool,
+    type Axis,
+    type Config,
+    type Finding,
+    type Inventory,
+    type Journal,
+    type Trace
+} from './types.ts';
+
+const MAX_OUTPUT_TOKENS = 16000;
+
+/** Runs an agent until it stops calling tools, and returns its full trace. */
+export async function runAgent(
+    client: Anthropic,
+    config: Config,
+    params: {agent: string; system: string; instruction: string; tools: (journal: Journal) => AgentTool[]}
+): Promise<Trace> {
+    const startedAt = Date.now();
+    const trace: Trace = {
+        agent: params.agent,
+        model: config.model,
+        system: params.system,
+        instruction: params.instruction,
+        events: [],
+        stopReason: null,
+        usage: emptyUsage(),
+        durationMs: 0
+    };
+    const journal: Journal = (event) => trace.events.push(event);
+
+    const runner = client.beta.messages.toolRunner({
+        model: config.model,
+        max_tokens: MAX_OUTPUT_TOKENS,
+        system: params.system,
+        messages: [{role: 'user', content: params.instruction}],
+        tools: params.tools(journal),
+        thinking: {type: 'adaptive'},
+        output_config: {effort: config.effort},
+        // The prefix (system + tools + history) is read again on every turn: cache it.
+        cache_control: {type: 'ephemeral'},
+        // A security audit may be mistaken for an offensive request: on a refusal,
+        // the API replays the request on the fallback model.
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
+        max_iterations: config.maxIterations
+    });
+
+    for await (const message of runner) {
+        trace.usage.requests++;
+        trace.usage.inputTokens += message.usage.input_tokens;
+        trace.usage.outputTokens += message.usage.output_tokens;
+        trace.usage.cacheReadTokens += message.usage.cache_read_input_tokens ?? 0;
+        trace.usage.cacheWriteTokens += message.usage.cache_creation_input_tokens ?? 0;
+        trace.stopReason = message.stop_reason;
+        for (const block of message.content) {
+            if (block.type === 'text' && block.text.trim()) {
+                journal({type: 'text', text: block.text});
+            }
+        }
+    }
+
+    // "tool_use" at the end of the loop means the iteration cap was reached before the agent finished.
+    if (trace.stopReason === 'tool_use') {
+        trace.stopReason = 'max_iterations';
+    }
+    trace.durationMs = Date.now() - startedAt;
+
+    return trace;
+}
+
+export async function runAxisAgent(
+    client: Anthropic,
+    config: Config,
+    inventory: Inventory,
+    inventoryText: string,
+    axis: Axis
+): Promise<{findings: Finding[]; trace: Trace}> {
+    const findings: Finding[] = [];
+
+    const trace = await runAgent(client, config, {
+        agent: `axis-${axis}`,
+        system: buildAxisSystemPrompt(axis),
+        instruction: buildAxisInstruction(inventoryText),
+        tools: (journal) => [
+            ...createReadTools(inventory, journal),
+            betaZodTool({
+                name: 'report_finding',
+                description:
+                    'Records an audit finding in the report. Call it once per established problem, as soon as it is established. It is the only way to make a problem appear in the report.',
+                inputSchema: FindingSchema,
+                run: async (input) => {
+                    findings.push({
+                        ...input,
+                        id: '',
+                        axis,
+                        status: 'unverified',
+                        isExtractFound: null,
+                        justification: null
+                    });
+                    journal({type: 'finding', finding: input});
+
+                    return `Finding #${findings.length} recorded.`;
+                }
+            })
+        ]
+    });
+
+    return {findings, trace};
+}

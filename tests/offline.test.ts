@@ -1,0 +1,177 @@
+/**
+ * Offline tests: everything that does not call the model (inventory, read
+ * tools, extract check, secret masking, report rendering).
+ */
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {after, before, test} from 'node:test';
+import {buildInventory, formatInventory} from '../src/inventory.ts';
+import {buildRunDirectoryName, numberFindings, renderReport} from '../src/report.ts';
+import {maskSecrets, maskSecretsDeep} from '../src/secrets.ts';
+import {createReadTools} from '../src/tools.ts';
+import {emptyUsage, type Finding, type Inventory} from '../src/types.ts';
+import {checkExtracts} from '../src/verification.ts';
+
+let root: string;
+let inventory: Inventory;
+
+const INDEX_HTML = [
+    '<html>',
+    '<body>',
+    '<div class="hero"><img src="a.png"></div>',
+    '<p>Hello</p>',
+    '</div>',
+    '</body>'
+];
+
+function makeFinding(overrides: Partial<Finding>): Finding {
+    return {
+        id: 'C1',
+        axis: 'security',
+        status: 'unverified',
+        isExtractFound: null,
+        justification: null,
+        title: 'Title',
+        severity: 'major',
+        file: 'index.html',
+        line: 1,
+        extract: null,
+        rule: 'OWASP A03:2021',
+        description: 'Description.',
+        fix: 'Fix.',
+        ...overrides
+    };
+}
+
+async function callTool(name: string, input: unknown): Promise<string> {
+    const tool = createReadTools(inventory, () => {}).find((candidate) => candidate.name === name);
+    assert.ok(tool, `tool ${name} exists`);
+
+    return String(await tool.run(input, undefined as never));
+}
+
+before(() => {
+    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'audit-test-')));
+    fs.mkdirSync(path.join(root, 'img'));
+    fs.writeFileSync(path.join(root, 'index.html'), INDEX_HTML.join('\n'));
+    fs.writeFileSync(path.join(root, 'img', 'équipe.txt'), 'photo');
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({name: 'fixture', dependencies: {}}));
+    fs.writeFileSync(path.join(root, 'yarn.lock'), '');
+    const git = (...args: string[]) => execFileSync('git', ['-C', root, ...args], {stdio: 'ignore'});
+    git('init', '-q');
+    git('add', '-A');
+    inventory = buildInventory(root, {isNpmAuditEnabled: false});
+});
+
+after(() => {
+    fs.rmSync(root, {recursive: true, force: true});
+});
+
+test('a file with a non-ASCII name is seen as tracked by git', () => {
+    const file = inventory.files.find((candidate) => candidate.path === 'img/équipe.txt');
+    assert.equal(file?.isGitTracked, true);
+});
+
+test('a yarn lockfile is detected', () => {
+    assert.equal(inventory.manifests[0]?.lockfile, 'yarn.lock');
+    assert.match(formatInventory(inventory), /lockfile present \(yarn\.lock\)/);
+});
+
+test('read tools refuse a path outside the inventory', async () => {
+    assert.match(await callTool('read_file', {path: '../../../../etc/passwd'}), /^Error: .* does not exist/);
+    assert.match(await callTool('read_file', {path: 'index.html', end: 2}), /^1\t<html>\n2\t<body>/);
+});
+
+test('a search with catastrophic backtracking is interrupted', async () => {
+    fs.writeFileSync(path.join(root, 'long.txt'), `${'a'.repeat(40)}!`);
+    const withLongFile = buildInventory(root, {isNpmAuditEnabled: false});
+    const tool = createReadTools(withLongFile, () => {}).find((candidate) => candidate.name === 'search');
+    const result = String(await tool?.run({pattern: '^(a+)+$'}, undefined as never));
+    assert.match(result, /^Error: the search was interrupted/);
+});
+
+test('the extract check realigns the line of an exact extract', () => {
+    const finding = makeFinding({line: 6, extract: '  <div class="hero"><img src="a.png"></div>'});
+    checkExtracts(inventory, [finding]);
+    assert.equal(finding.isExtractFound, true);
+    assert.equal(finding.line, 3);
+});
+
+test('an invented extract that merely contains a short line is not found', () => {
+    const finding = makeFinding({line: 4, extract: '<section><img src="invented.png"></div>'});
+    checkExtracts(inventory, [finding]);
+    assert.equal(finding.isExtractFound, false);
+    assert.equal(finding.line, 4);
+});
+
+test('a finding on a missing file is rejected automatically', () => {
+    const finding = makeFinding({file: 'nope.js'});
+    checkExtracts(inventory, [finding]);
+    assert.equal(finding.status, 'rejected');
+});
+
+test('secrets are masked in every usual form', () => {
+    assert.equal(
+        maskSecrets('const SECRET = process.env.JWT_SECRET || "supersecret123";'),
+        'const SECRET = process.env.JWT_SECRET || "sup***********";'
+    );
+    assert.equal(maskSecrets('API_KEY=sk_live_abcdef123456'), 'API_KEY=sk_************');
+    assert.equal(maskSecrets('const title = "Welcome to the club";'), 'const title = "Welcome to the club";');
+    const masked = maskSecretsDeep({events: [{finding: {extract: "password: 'hunter2hunter2'"}}]});
+    assert.equal(masked.events[0]?.finding.extract, "password: 'hun***********'");
+});
+
+test('the report keeps multi-line fixes inside their list item and masks secrets', () => {
+    const confirmed = makeFinding({
+        id: 'C1',
+        status: 'confirmed',
+        justification: 'Seen, duplicate of C2.',
+        extract: 'const SECRET = "supersecret123";',
+        fix: 'Write:\n```js\nconst SECRET = process.env.SECRET;\n```'
+    });
+    const rejected = makeFinding({id: 'C2', status: 'rejected', justification: 'False positive.'});
+    const {retained, rejected: rejectedFindings} = numberFindings([confirmed, rejected]);
+    const report = renderReport({
+        inventory,
+        inventoryText: formatInventory(inventory),
+        config: {
+            model: 'm',
+            effort: 'high',
+            isVerificationEnabled: true,
+            isNpmAuditEnabled: false,
+            maxIterations: 1
+        },
+        retained,
+        rejected: rejectedFindings,
+        summary: null,
+        axisTraces: [],
+        verificationTraces: [],
+        summaryUsage: emptyUsage(),
+        date: new Date('2026-12-04T10:00:00.000Z'),
+        durationMs: 1000
+    });
+    assert.match(report, /### SEC-01 · 🟠 Major · Title/);
+    assert.match(report, /duplicate of REJ-01/);
+    assert.match(report, /\n  ```js\n  const SECRET = process\.env\.SECRET;\n  ```/);
+    assert.doesNotMatch(report, /supersecret123/);
+    assert.match(report, /Generated on 2026-12-04 at 10:00 UTC/);
+});
+
+test('a run directory is named after the date, the time and the release', () => {
+    const date = new Date('2026-12-04T10:32:05.123Z');
+    assert.equal(buildRunDirectoryName(date, null), '2026-12-04_10-32-05Z');
+    assert.equal(buildRunDirectoryName(date, 'release/v1.2.0'), '2026-12-04_10-32-05Z_release-v1.2.0');
+});
+
+test('the release of the audited repository is read from its git tags', () => {
+    assert.equal(inventory.release, null);
+    const git = (...args: string[]) => execFileSync('git', ['-C', root, ...args], {stdio: 'ignore'});
+    git('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'init');
+    git('tag', 'v1.2.0');
+    const tagged = buildInventory(root, {isNpmAuditEnabled: false});
+    assert.equal(tagged.release, 'v1.2.0');
+    assert.match(formatInventory(tagged), /^Repository: .* \(release v1\.2\.0, commit [0-9a-f]+\)/);
+});

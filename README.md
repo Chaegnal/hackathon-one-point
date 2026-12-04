@@ -1,1 +1,98 @@
-# hackaton-one-point
+# hackathon-one-point
+
+Code repository audit agent covering three axes: **accessibility**, **security** and **green IT**.
+Give it the path of a cloned repository; it explores it on its own and writes a Markdown report in which
+every bad practice is sorted by axis, with a severity, the file and line, and a suggested fix.
+
+Built for the Epitech × onepoint hackathon of December 4, 2026.
+
+## Reports
+
+Each audit writes its own directory, `reports/<repository-name>/<date>_<time>[_<release>]/`, for example
+`reports/audit-finale/2026-12-04_10-32-05Z_v1.2.0/`. The date and time are in UTC. The release is the
+`git describe --tags` of the audited repository, and is left out when the repository has no tag. The
+directory contains:
+
+- `REPORT.md`: the audit report;
+- `findings.json`: the retained and rejected findings, as data;
+- `inventory.md`: the inventory given to the agents;
+- `traces/`: for each agent, the prompts sent, all its tool calls and its answers.
+
+## How it works
+
+```
+      cloned repository
+             │
+   1. INVENTORY (code, no model)                        src/inventory.ts
+      file tree, weights, image dimensions,
+      generated code, package.json, gitleaks, npm audit
+             │
+   2. ONE AGENT PER AXIS, in parallel                   src/agents.ts
+      ┌──────────────┬──────────────┬──────────────┐    src/prompts.ts
+      │ Accessibility│   Security   │   Green IT   │    src/tools.ts
+      │ RGAA / WCAG  │    OWASP     │ RGESN / CNUMR│
+      └──────────────┴──────────────┴──────────────┘
+      tools: list_files, read_file, search, report_finding
+             │
+   3. VERIFICATION                                      src/verification.ts
+      a. automatic check: is the quoted extract in the
+         file? the line number is realigned on it
+      b. contradicting agent: reads the code again and
+         confirms, corrects or rejects each finding
+             │
+   4. REPORT                                            src/report.ts
+      sorted by axis and severity, summary, REPORT.md   src/secrets.ts
+```
+
+A few design choices:
+
+- **Measurable facts are not asked of the model.** The weight of an image, the presence of a lockfile, a
+  secret detected by gitleaks or a known CVE come from deterministic tools. Agents start from these facts
+  and check them in the code.
+- **Short, verifiable checklists** per axis, taken from the standards, rather than a vague instruction.
+  They are in [src/prompts.ts](src/prompts.ts).
+- **A finding must quote its proof.** Each finding carries the exact copy of a line of the file. The code
+  looks for it in the file: a missing file causes an automatic rejection, and an extract that cannot be
+  found is flagged to the verifier.
+- **A second agent tries to contradict the first.** It reads the code around each finding again and
+  rejects false positives and duplicates. Rejected findings stay visible at the end of the report.
+- **Agents can only read.** Their tools are limited to the files of the inventory; the content of the
+  audited repository is treated as data, never as an instruction. A regular expression search that does
+  not finish is interrupted after two seconds.
+- **Secrets are not published again.** The value of quoted secrets is masked in the report, in
+  `findings.json` and in the traces. This masking relies on usual patterns: it does not cover every way of
+  writing a secret.
+
+## Running an audit
+
+Requirements: Node.js (tested with version 24), access to the Claude API, and preferably
+[gitleaks](https://github.com/gitleaks/gitleaks) (`brew install gitleaks`). Without gitleaks, the audit
+still runs and the report says so.
+
+```bash
+npm install
+export ANTHROPIC_API_KEY=...        # or: ant auth login
+npm run audit -- ../repos/audit-finale
+```
+
+| Option                 | Effect                                                                            |
+| ---------------------- | --------------------------------------------------------------------------------- |
+| `--output <directory>` | Report directory (default: `reports/<repository-name>/<date>_<time>[_<release>]`) |
+| `--model <id>`         | Claude model (default: `claude-opus-5-5`, or `AUDIT_MODEL` variable)              |
+| `--effort <level>`     | `low`, `medium`, `high` (default), `xhigh` or `max`                               |
+| `--no-verification`    | Do not run the verifier agent                                                     |
+| `--no-npm-audit`       | Do not run `npm audit` (useful offline)                                           |
+
+## Development
+
+```bash
+npm test              # offline tests: everything that does not call the model
+npm run typecheck
+npm run format        # Prettier
+```
+
+## Limits
+
+The audit is static: the code is neither run nor rendered in a browser. Contrasts are computed from the
+colors declared in the CSS, and weights are those of the repository files, not those of a loaded page.
+`npm audit` queries the npm registry and therefore needs the network.
