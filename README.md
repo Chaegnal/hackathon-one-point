@@ -337,6 +337,33 @@ model family.
 **Options:** `--port`, `--reports <directory>`, `--repos <directory>` (where the repositories are cloned,
 default `../repos`).
 
+## Notifications (Discord, Slack)
+
+At the end of an audit, a summary can be posted to a Discord and/or a Slack channel. The summary holds:
+
+- the quality gate, with the reasons when it fails;
+- the A–E grade and the counts of each axis;
+- the priorities of the summary;
+- the path of the report.
+
+A channel is enabled by its incoming webhook URL, in the environment or in `.env`:
+
+```bash
+DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/…   # channel settings > Integrations > Webhooks
+SLACK_WEBHOOK_URL=https://hooks.slack.com/services/…      # a Slack app with Incoming Webhooks
+```
+
+`npm run notify -- reports/<repository>/<run>` posts the notification of a run that is already written, without
+calling the model. `--no-notify` turns notifications off for one audit.
+
+Safety:
+
+- The code sends the summary; the model is given no tool to send anything, since it reads untrusted repositories.
+- Extracts and descriptions of findings are never sent: security findings can quote a secret.
+- Webhook URLs are secrets: they are masked in everything written to disk, and only Discord and Slack webhook hosts
+  are accepted.
+- A failed notification is a warning: it never fails the audit.
+
 ## Development
 
 ```bash

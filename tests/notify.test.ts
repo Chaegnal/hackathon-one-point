@@ -1,0 +1,119 @@
+/**
+ * Offline tests of the Discord / Slack notifications: no network, fetch is replaced.
+ */
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {
+    buildNotification,
+    configuredChannels,
+    discordPayload,
+    sendNotifications,
+    slackPayload
+} from '../src/notify.ts';
+import type {Finding} from '../src/types.ts';
+
+const DISCORD = 'https://discord.com/api/webhooks/123/abcdefghijklmnopqrstuvwxyz';
+const SLACK = 'https://hooks.slack.com/services/T000/B000/abcdefghijklmnopqrstuvwx';
+
+function finding(axis: Finding['axis'], severity: Finding['severity'], extract = 'const x = 1;'): Finding {
+    return {
+        axis,
+        severity,
+        extract,
+        title: 't',
+        description: 'd',
+        file: 'a.js',
+        line: 1
+    } as unknown as Finding;
+}
+
+const notification = buildNotification({
+    repository: 'audit-finale',
+    commit: 'abcdef1234567',
+    model: 'claude-opus-5-5',
+    durationMs: 9 * 60_000,
+    retained: [
+        finding('security', 'critical', 'API_KEY = "sk_live_should_never_leave"'),
+        finding('accessibility', 'major'),
+        finding('accessibility', 'minor'),
+        finding('green-it', 'minor')
+    ],
+    rejected: [],
+    summary: {
+        summary: 'State of the repository.',
+        priorities: ['Remove the key (SEC-01)', 'Add labels (A11Y-02)']
+    },
+    failedAxes: [],
+    reportPath: '/tmp/report/REPORT.html'
+});
+
+test('the notification gives grades, counts, the quality gate and the priorities', () => {
+    assert.equal(notification.axes.accessibility.grade, 'B', 'major 4 + minor 1 = 5');
+    assert.deepEqual(notification.axes.security.counts, {critical: 1, major: 0, minor: 0});
+    assert.equal(notification.gate.passed, false, 'a critical finding fails the gate');
+    assert.equal(notification.retained, 4);
+});
+
+test('Discord and Slack payloads carry the summary but never an extract', () => {
+    for (const payload of [discordPayload(notification), slackPayload(notification)]) {
+        const text = JSON.stringify(payload);
+        assert.ok(text.includes('audit-finale') && text.includes('quality gate failed'));
+        assert.ok(text.includes('Remove the key (SEC-01)'));
+        assert.ok(text.includes('Accessibility: B'));
+        assert.ok(!text.includes('sk_live_should_never_leave'), 'extracts can quote secrets');
+    }
+    const embed = (discordPayload(notification).embeds as Array<{color: number; fields: unknown[]}>)[0];
+    assert.equal(embed.color, 0xc62828, 'red when the gate fails');
+    assert.equal(embed.fields.length, 4, 'three axes and the priorities');
+});
+
+test('channels come from the environment and only accept their own webhook hosts', () => {
+    assert.deepEqual(configuredChannels({}).channels, []);
+    const both = configuredChannels({DISCORD_WEBHOOK_URL: DISCORD, SLACK_WEBHOOK_URL: SLACK});
+    assert.deepEqual(
+        both.channels.map((channel) => channel.name),
+        ['Discord', 'Slack']
+    );
+    const wrong = configuredChannels({DISCORD_WEBHOOK_URL: 'https://evil.example/api/webhooks/1/x'});
+    assert.deepEqual(wrong.channels, []);
+    assert.match(wrong.warnings[0], /not a Discord webhook URL/);
+});
+
+test('sending posts JSON to each webhook, and a failure is reported without throwing or leaking the URL', async () => {
+    const calls: Array<{url: string; body: string}> = [];
+    const fakeFetch = (async (url: string, init: RequestInit) => {
+        calls.push({url, body: String(init.body)});
+        return url.startsWith('https://discord.com')
+            ? new Response(null, {status: 204})
+            : new Response(`bad webhook ${SLACK}`, {status: 404});
+    }) as typeof fetch;
+    const {channels} = configuredChannels({DISCORD_WEBHOOK_URL: DISCORD, SLACK_WEBHOOK_URL: SLACK});
+    const lines = await sendNotifications(notification, channels, fakeFetch);
+    assert.equal(calls.length, 2);
+    assert.ok(JSON.parse(calls[0].body).embeds, 'Discord gets an embed');
+    assert.ok(JSON.parse(calls[1].body).blocks, 'Slack gets blocks');
+    assert.equal(lines[0], 'Discord notification sent');
+    assert.match(lines[1], /^Slack notification failed: HTTP 404/);
+    assert.ok(!lines[1].includes('abcdefghijklmnopqrstuvwx'), 'the webhook URL is masked');
+
+    const offline = (async () => {
+        throw new Error('getaddrinfo ENOTFOUND');
+    }) as typeof fetch;
+    assert.match((await sendNotifications(notification, channels, offline))[0], /failed: getaddrinfo/);
+});
+
+test('a run notified again reads its priorities from REPORT.md', async () => {
+    const {readPriorities} = await import('../src/notify-run.ts');
+    const report = [
+        'The summary.',
+        '',
+        '**Where to start:**',
+        '',
+        '1. Fix A (SEC-01).',
+        '2. Fix B (A11Y-02).',
+        '',
+        '**List of findings:**'
+    ].join('\n');
+    assert.deepEqual(readPriorities(report), ['Fix A (SEC-01).', 'Fix B (A11Y-02).']);
+    assert.deepEqual(readPriorities('no summary'), []);
+});
