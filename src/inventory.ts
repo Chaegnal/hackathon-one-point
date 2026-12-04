@@ -10,9 +10,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {formatAccessibilityScan, scanAccessibility} from './accessibility.ts';
-import {registerKnownSecrets} from './secrets.ts';
+import {collectSecretValues, registerKnownSecrets} from './secrets.ts';
 import type {Inventory, PackageManifest, RepoFile, SecretLeak, ToolResult, Vulnerability} from './types.ts';
 
+const MAX_SECRET_SCAN_BYTES = 2 * 1024 * 1024;
 const IGNORED_DIRECTORIES = new Set(['.git', 'node_modules']);
 const GENERATED_DIRECTORIES = new Set([
     'dist',
@@ -319,6 +320,12 @@ function runNpmAudit(root: string, manifests: PackageManifest[]): ToolResult<Vul
 export function buildInventory(root: string, options: {isNpmAuditEnabled: boolean}): Inventory {
     const files = walk(root);
     const manifests = readManifests(root, files);
+    // Secrets written in the audited files are registered before anything is written to disk.
+    for (const file of files) {
+        if (!file.isBinary && !file.isGenerated && file.bytes <= MAX_SECRET_SCAN_BYTES) {
+            registerKnownSecrets(collectSecretValues(fs.readFileSync(path.join(root, file.path), 'utf8')));
+        }
+    }
 
     return {
         root,

@@ -1,0 +1,1213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Audit report — audit-04-spa-react</title>
+<style>
+:root {
+    color-scheme: light dark;
+    --text: #14161c; --muted: #565b6b; --background: #f4f5f8; --surface: #ffffff; --sunken: #f0f1f5;
+    --border: #dcdfe7; --accent: #3b4cca; --accent-soft: #e8ebfd; --shadow: 0 1px 2px rgb(20 22 28 / 6%), 0 4px 16px rgb(20 22 28 / 5%);
+    --critical: #c8261b; --critical-text: #8c1d18; --critical-soft: #fde7e5;
+    --major: #c2590a; --major-text: #7a3b00; --major-soft: #fdecd8;
+    --minor: #8f7400; --minor-text: #5a4b00; --minor-soft: #f8efc4;
+    --ok-text: #14603a; --ok-soft: #e2f4e9;
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --text: #eceef4; --muted: #a9aebd; --background: #0e1014; --surface: #181b22; --sunken: #10131a;
+        --border: #2c313d; --accent: #a5b4ff; --accent-soft: #232a52; --shadow: 0 1px 2px rgb(0 0 0 / 40%);
+        --critical: #ff6b5e; --critical-text: #ffb4ab; --critical-soft: #451613;
+        --major: #ff9d45; --major-text: #ffcf9e; --major-soft: #40250b;
+        --minor: #e3c64a; --minor-text: #f0df8a; --minor-soft: #383007;
+        --ok-text: #8fe0b0; --ok-soft: #12321f;
+    }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 5.5rem; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+    margin: 0 auto; padding: 2.5rem 1.25rem 5rem; max-width: 68rem;
+    font: 1rem/1.6 system-ui, -apple-system, 'Segoe UI', sans-serif; color: var(--text); background: var(--background);
+}
+a { color: var(--accent); text-underline-offset: 0.15em; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 0.25rem; }
+.skip-link { position: absolute; left: -999rem; }
+.skip-link:focus { position: static; }
+.eyebrow { margin: 0; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); line-height: 1.15; letter-spacing: -0.02em; margin: 0.25rem 0 0.4rem; overflow-wrap: anywhere; }
+h2 { font-size: 1.4rem; letter-spacing: -0.01em; margin: 3rem 0 1rem; }
+h3 { font-size: 1.05rem; margin: 0; }
+.lead { margin: 0 0 1rem; color: var(--muted); }
+.muted { color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.chip { padding: 0.2rem 0.7rem; border: 1px solid var(--border); border-radius: 2rem; background: var(--surface); font-size: 0.875rem; color: var(--muted); }
+.chip strong { color: var(--text); font-weight: 600; }
+code, pre { font: 0.875em/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; }
+code { background: var(--sunken); padding: 0.12em 0.35em; border-radius: 0.3rem; overflow-wrap: anywhere; }
+pre { background: var(--sunken); border: 1px solid var(--border); padding: 0.75rem 0.9rem; border-radius: 0.5rem; overflow-x: auto; margin: 0.4rem 0; }
+pre code { background: none; padding: 0; overflow-wrap: normal; font-size: 1em; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 0.9rem; box-shadow: var(--shadow); }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.9rem; margin: 2rem 0 0.9rem; padding: 0; list-style: none; }
+.tile { padding: 1rem 1.15rem; border-top: 4px solid var(--border); }
+.tile.critical { border-top-color: var(--critical); }
+.tile.major { border-top-color: var(--major); }
+.tile.minor { border-top-color: var(--minor); }
+.tile.total { border-top-color: var(--accent); }
+.tile-value { display: block; font-size: 2.3rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.tile-label { color: var(--muted); font-size: 0.9rem; }
+.axes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.9rem; margin: 0; padding: 0; list-style: none; }
+.axis-card { padding: 1rem 1.15rem; }
+.axis-card a { font-weight: 700; font-size: 1.05rem; }
+.axis-total { float: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bar { display: flex; gap: 2px; height: 0.6rem; margin: 0.75rem 0 0.6rem; border-radius: 1rem; overflow: hidden; background: var(--sunken); }
+.bar span { min-width: 0.4rem; }
+.bar .critical { background: var(--critical); }
+.bar .major { background: var(--major); }
+.bar .minor { background: var(--minor); }
+.axis-detail { margin: 0; font-size: 0.875rem; color: var(--muted); }
+.summary { margin-top: 0.9rem; padding: 1.25rem 1.4rem; }
+.summary p { margin: 0 0 1rem; max-width: 75ch; }
+.summary h3 { margin-bottom: 0.75rem; }
+.summary .eyebrow { margin: 0 0 0.6rem; }
+.priorities { margin: 0; padding: 0; list-style: none; counter-reset: priority; }
+.priorities li { counter-increment: priority; position: relative; padding: 0.55rem 0 0.55rem 2.6rem; border-top: 1px solid var(--border); }
+.priorities li::before {
+    content: counter(priority); position: absolute; left: 0; top: 0.55rem; width: 1.7rem; height: 1.7rem; border-radius: 50%;
+    background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 0.875rem; line-height: 1.7rem; text-align: center;
+}
+.filters {
+    position: sticky; top: 0.6rem; z-index: 1; display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; padding: 0.6rem 0.9rem; margin: 0 0 1rem;
+}
+fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; border: 0; margin: 0; padding: 0; min-width: 0; }
+legend { float: left; padding: 0; margin-right: 0.5rem; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+fieldset label {
+    display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.25rem 0.75rem; border: 1px solid var(--border);
+    border-radius: 2rem; font-size: 0.9rem; cursor: pointer; user-select: none;
+}
+fieldset label:has(input:checked) { background: var(--accent-soft); border-color: var(--accent); }
+fieldset label:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
+fieldset input { accent-color: var(--accent); margin: 0; }
+.table-card { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 0.55rem 0.9rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+thead th { font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: var(--sunken); }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover { background: var(--sunken); }
+td p { margin: 0; }
+caption { text-align: left; font-weight: 700; padding: 0.8rem 0.9rem; }
+.badge { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.1rem 0.6rem; border-radius: 2rem; font-size: 0.8rem; font-weight: 700; white-space: nowrap; }
+.badge::before { content: ''; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: currentColor; }
+.badge.critical { color: var(--critical-text); background: var(--critical-soft); }
+.badge.major { color: var(--major-text); background: var(--major-soft); }
+.badge.minor { color: var(--minor-text); background: var(--minor-soft); }
+.badge.confirmed { color: var(--ok-text); background: var(--ok-soft); }
+.section-count { color: var(--muted); font-weight: 400; }
+.finding { margin: 0 0 1rem; border-left: 5px solid var(--border); overflow: hidden; }
+.finding[data-severity='critical'] { border-left-color: var(--critical); }
+.finding[data-severity='major'] { border-left-color: var(--major); }
+.finding[data-severity='minor'] { border-left-color: var(--minor); }
+.finding:target { outline: 3px solid var(--accent); outline-offset: 2px; }
+.finding-header { padding: 1rem 1.25rem 0.9rem; border-bottom: 1px solid var(--border); }
+.finding-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0 0 0.45rem; font-size: 0.875rem; }
+.finding-id { font: 700 0.875rem ui-monospace, 'SF Mono', Menlo, Consolas, monospace; color: var(--muted); }
+.finding h3 { font-size: 1.15rem; line-height: 1.35; }
+.finding dl { margin: 0; padding: 1rem 1.25rem; display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.75rem 1rem; }
+.finding dt { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding-top: 0.15rem; }
+.finding dd { margin: 0; min-width: 0; }
+.finding dd p { margin: 0 0 0.4rem; max-width: 80ch; }
+.finding dd > :last-child { margin-bottom: 0; }
+.back { margin: 0; padding: 0 1.25rem 0.9rem; font-size: 0.875rem; }
+details { margin: 0.6rem 0; padding: 0.7rem 1rem; }
+summary { cursor: pointer; font-weight: 600; }
+details[open] summary { margin-bottom: 0.5rem; }
+@media (max-width: 46rem) {
+    .tiles { grid-template-columns: repeat(2, 1fr); }
+    .axes { grid-template-columns: 1fr; }
+    .filters { position: static; }
+    .finding dl { grid-template-columns: 1fr; gap: 0.15rem; }
+    .finding dd { margin-bottom: 0.6rem; }
+}
+@media print {
+    body { background: none; max-width: none; padding: 0; }
+    .filters, .back { display: none; }
+    .card { box-shadow: none; }
+    .finding { break-inside: avoid; }
+}
+body:has(#filter-axis-accessibility:not(:checked)) main [data-axis="accessibility"],
+body:has(#filter-axis-security:not(:checked)) main [data-axis="security"],
+body:has(#filter-axis-green-it:not(:checked)) main [data-axis="green-it"],
+body:has(#filter-severity-critical:not(:checked)) main [data-severity="critical"],
+body:has(#filter-severity-major:not(:checked)) main [data-severity="major"],
+body:has(#filter-severity-minor:not(:checked)) main [data-severity="minor"] { display: none; }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#findings">Skip to the findings</a>
+<header>
+<p class="eyebrow">Audit report</p>
+<h1>audit-04-spa-react</h1>
+<p class="lead">Automatic audit on three axes: accessibility, security, green IT.</p>
+<ul class="chips"><li class="chip">Commit <strong>0ffb5e5</strong></li><li class="chip"><strong>40</strong> files</li><li class="chip">Model <strong>claude-haiku-5-5</strong></li><li class="chip"><strong>2026-12-04 at 10:37 UTC</strong></li><li class="chip">Every finding reviewed by a verifier agent</li></ul>
+</header>
+<main>
+<ul class="tiles">
+<li class="tile card total"><span class="tile-value">65</span> <span class="tile-label">findings retained</span></li>
+<li class="tile card critical"><span class="tile-value">8</span> <span class="tile-label">critical</span></li>
+<li class="tile card major"><span class="tile-value">31</span> <span class="tile-label">major</span></li>
+<li class="tile card minor"><span class="tile-value">26</span> <span class="tile-label">minor</span></li>
+</ul>
+<ul class="axes">
+<li class="axis-card card"><span class="axis-total">22</span><a href="#axis-accessibility">Accessibility</a>
+<div class="bar" aria-hidden="true"><span class="critical" style="flex-grow:2"></span><span class="major" style="flex-grow:13"></span><span class="minor" style="flex-grow:7"></span></div>
+<p class="axis-detail">2 critical · 13 major · 7 minor</p></li>
+<li class="axis-card card"><span class="axis-total">22</span><a href="#axis-security">Security</a>
+<div class="bar" aria-hidden="true"><span class="critical" style="flex-grow:4"></span><span class="major" style="flex-grow:12"></span><span class="minor" style="flex-grow:6"></span></div>
+<p class="axis-detail">4 critical · 12 major · 6 minor</p></li>
+<li class="axis-card card"><span class="axis-total">21</span><a href="#axis-green-it">Green IT</a>
+<div class="bar" aria-hidden="true"><span class="critical" style="flex-grow:2"></span><span class="major" style="flex-grow:6"></span><span class="minor" style="flex-grow:13"></span></div>
+<p class="axis-detail">2 critical · 6 major · 13 minor</p></li>
+</ul>
+<section class="summary card" aria-labelledby="summary-title"><h2 id="summary-title" class="eyebrow">Summary</h2><p>The repository is in a critical state on all three axes. Security is the most urgent: a non-expiring admin JWT is hardcoded in src/config.js and shipped in the public bundle, admin access is gated only by a role read from localStorage, and the deploy workflow runs untrusted pull request code with production FTP secrets. Accessibility problems block core features, since the Statistiques and Administration views cannot be reached by keyboard, icon-only buttons have no accessible name, and focus is invisible across the app. On Green IT, an endless request loop on the agenda and about 10.8 MB of uncompressed banner PNGs waste bandwidth and CPU on the main page.</p><h3>Where to start</h3><ol class="priorities"><li>Revoke and rotate the hardcoded admin JWT, remove it from src/config.js and the git history, and stop shipping source maps to production (SEC-04, SEC-02, SEC-16).</li><li>Replace the pull_request_target trigger in deploy.yml and stop passing or echoing FTP credentials so untrusted pull requests cannot reach production secrets (SEC-01, SEC-05, SEC-06).</li><li>Enforce the admin role on the server for every /admin request instead of trusting the localStorage role (SEC-03, SEC-13).</li><li>Add a dependency array to the useEffect in ListeEvenements.jsx so events are fetched once instead of in an endless loop (GREEN-02).</li><li>Rebuild the view navigation with real buttons, aria-current and a visible focus style, since keyboard users cannot reach the statistics and admin views and no focus indicator exists (A11Y-01, A11Y-13).</li><li>Give the scroll-to-top and favourite buttons an accessible name and compress or convert the banner PNGs to a web format (A11Y-02, GREEN-01).</li></ol></section>
+<h2 id="findings">Findings</h2>
+<div class="filters card">
+<fieldset><legend>Axes</legend><label><input type="checkbox" id="filter-axis-accessibility" checked> Accessibility</label><label><input type="checkbox" id="filter-axis-security" checked> Security</label><label><input type="checkbox" id="filter-axis-green-it" checked> Green IT</label></fieldset>
+<fieldset><legend>Severities</legend><label><input type="checkbox" id="filter-severity-critical" checked> Critical</label><label><input type="checkbox" id="filter-severity-major" checked> Major</label><label><input type="checkbox" id="filter-severity-minor" checked> Minor</label></fieldset>
+</div>
+<div class="table-card card"><table>
+<caption>List of findings</caption>
+<thead><tr><th scope="col">Id</th><th scope="col">Severity</th><th scope="col">Finding</th><th scope="col">Location</th></tr></thead>
+<tbody><tr data-axis="accessibility" data-severity="critical"><td><a href="#A11Y-01">A11Y-01</a></td><td><span class="badge critical">Critical</span></td><td>View navigation built from clickable divs: not keyboard accessible, no state exposed</td><td><code>src/App.jsx:28</code></td></tr><tr data-axis="accessibility" data-severity="critical"><td><a href="#A11Y-02">A11Y-02</a></td><td><span class="badge critical">Critical</span></td><td>Icon-only buttons have no accessible name (scroll-to-top and favourite)</td><td><code>src/components/BoutonIcone.jsx:3</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-03">A11Y-03</a></td><td><span class="badge major">Major</span></td><td>Page language missing on the &lt;html&gt; element</td><td><code>index.html:2</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-04">A11Y-04</a></td><td><span class="badge major">Major</span></td><td>No skip link before the header and navigation</td><td><code>src/App.jsx:24</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-05">A11Y-05</a></td><td><span class="badge major">Major</span></td><td>Logo image without alt attribute (meaningful brand image)</td><td><code>src/App.jsx:26</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-06">A11Y-06</a></td><td><span class="badge major">Major</span></td><td>Banner carousel advances automatically with no pause control</td><td><code>src/components/Bandeau.jsx:13</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-07">A11Y-07</a></td><td><span class="badge major">Major</span></td><td>Decorative banner images have no alt attribute</td><td><code>src/components/Bandeau.jsx:20</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-08">A11Y-08</a></td><td><span class="badge major">Major</span></td><td>Login fields labelled only by placeholder; no autocomplete</td><td><code>src/components/Connexion.jsx:37</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-09">A11Y-09</a></td><td><span class="badge major">Major</span></td><td>Login error shown only by a red border, with no message and no announcement</td><td><code>src/components/Connexion.jsx:42</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-10">A11Y-10</a></td><td><span class="badge major">Major</span></td><td>Category filter built from clickable divs: not keyboard accessible</td><td><code>src/components/FiltreCategorie.jsx:14</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-11">A11Y-11</a></td><td><span class="badge major">Major</span></td><td>Statistics chart has no text alternative</td><td><code>src/components/Graphique.jsx:41</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-12">A11Y-12</a></td><td><span class="badge major">Major</span></td><td>Event posters have no alt attribute</td><td><code>src/components/ListeEvenements.jsx:29</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-13">A11Y-13</a></td><td><span class="badge major">Major</span></td><td>Focus indicator removed on every element</td><td><code>src/styles/app.css:15</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-14">A11Y-14</a></td><td><span class="badge major">Major</span></td><td>Event date and place text too light on white cards (2.50:1)</td><td><code>src/styles/app.css:90</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-15">A11Y-15</a></td><td><span class="badge major">Major</span></td><td>Footer text too light on the footer background (1.85:1)</td><td><code>src/styles/app.css:130</code></td></tr><tr data-axis="accessibility" data-severity="minor"><td><a href="#A11Y-16">A11Y-16</a></td><td><span class="badge minor">Minor</span></td><td>Generic page title that does not reflect the active view</td><td><code>index.html:6</code></td></tr><tr data-axis="accessibility" data-severity="minor"><td><a href="#A11Y-17">A11Y-17</a></td><td><span class="badge minor">Minor</span></td><td>No h1 on the Statistiques and Administration views</td><td><code>src/App.jsx:42</code></td></tr><tr data-axis="accessibility" data-severity="minor"><td><a href="#A11Y-18">A11Y-18</a></td><td><span class="badge minor">Minor</span></td><td>External link opens a new tab without warning</td><td><code>src/App.jsx:54</code></td></tr><tr data-axis="accessibility" data-severity="minor"><td><a href="#A11Y-19">A11Y-19</a></td><td><span class="badge minor">Minor</span></td><td>Login inputs lack autocomplete attributes on personal data</td><td><code>src/components/Connexion.jsx:38</code></td></tr><tr data-axis="accessibility" data-severity="minor"><td><a href="#A11Y-20">A11Y-20</a></td><td><span class="badge minor">Minor</span></td><td>Chart bars too light to be distinguished from the white background</td><td><code>src/components/Graphique.jsx:26</code></td></tr><tr data-axis="accessibility" data-severity="minor"><td><a href="#A11Y-21">A11Y-21</a></td><td><span class="badge minor">Minor</span></td><td>Favourite toggle exposes its state only through the icon shape</td><td><code>src/components/ListeEvenements.jsx:35</code></td></tr><tr data-axis="accessibility" data-severity="minor"><td><a href="#A11Y-22">A11Y-22</a></td><td><span class="badge minor">Minor</span></td><td>Infinite pulsing animation with no reduced-motion or pause control</td><td><code>src/styles/app.css:115</code></td></tr><tr data-axis="security" data-severity="critical"><td><a href="#SEC-01">SEC-01</a></td><td><span class="badge critical">Critical</span></td><td>Pull_request_target workflow checks out untrusted PR code and deploys with production secrets</td><td><code>.github/workflows/deploy.yml:4</code></td></tr><tr data-axis="security" data-severity="critical"><td><a href="#SEC-02">SEC-02</a></td><td><span class="badge critical">Critical</span></td><td>Admin API calls authenticated with a static bearer token held by the browser</td><td><code>src/api.js:19</code></td></tr><tr data-axis="security" data-severity="critical"><td><a href="#SEC-03">SEC-03</a></td><td><span class="badge critical">Critical</span></td><td>Administration tab gated only by a role read from localStorage</td><td><code>src/App.jsx:30</code></td></tr><tr data-axis="security" data-severity="critical"><td><a href="#SEC-04">SEC-04</a></td><td><span class="badge critical">Critical</span></td><td>Hardcoded admin JWT committed in source and shipped to every browser</td><td><code>src/config.js:4</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-05">SEC-05</a></td><td><span class="badge major">Major</span></td><td>Deploy step echoes FTP credentials and passes the password on the command line</td><td><code>.github/workflows/deploy.yml:26</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-06">SEC-06</a></td><td><span class="badge major">Major</span></td><td>FTP deployment uses unencrypted FTP, exposing credentials and content</td><td><code>.github/workflows/deploy.yml:28</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-07">SEC-07</a></td><td><span class="badge major">Major</span></td><td>Missing lockfile: dependency versions are not pinned for CI builds</td><td>Repository as a whole</td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-08">SEC-08</a></td><td><span class="badge major">Major</span></td><td>Vite dev server exposed on all interfaces in the container image</td><td><code>Dockerfile:8</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-09">SEC-09</a></td><td><span class="badge major">Major</span></td><td>Container runs as root with no USER directive</td><td><code>Dockerfile:8</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-10">SEC-10</a></td><td><span class="badge major">Major</span></td><td>Third-party scripts loaded without Subresource Integrity</td><td><code>index.html:8</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-11">SEC-11</a></td><td><span class="badge major">Major</span></td><td>axios 0.21.1 has known CSRF, SSRF and credential-leak vulnerabilities</td><td><code>package.json:13</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-12">SEC-12</a></td><td><span class="badge major">Major</span></td><td>vite 5.4.11 (dev server) has known server.fs.deny bypass and file-read advisories</td><td><code>package.json:25</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-13">SEC-13</a></td><td><span class="badge major">Major</span></td><td>Authentication token and user object stored in localStorage</td><td><code>src/components/Connexion.jsx:13</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-14">SEC-14</a></td><td><span class="badge major">Major</span></td><td>Unescaped API HTML rendered with dangerouslySetInnerHTML (stored XSS)</td><td><code>src/components/ListeEvenements.jsx:34</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-15">SEC-15</a></td><td><span class="badge major">Major</span></td><td>API served over plain HTTP, so logins and bearer tokens travel in clear text</td><td><code>src/config.js:1</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-16">SEC-16</a></td><td><span class="badge major">Major</span></td><td>Source maps published to production with the built bundle</td><td><code>vite.config.js:11</code></td></tr><tr data-axis="security" data-severity="minor"><td><a href="#SEC-17">SEC-17</a></td><td><span class="badge minor">Minor</span></td><td>CI actions pinned to mutable tags and workflow has no permissions block</td><td><code>.github/workflows/deploy.yml:13</code></td></tr><tr data-axis="security" data-severity="minor"><td><a href="#SEC-18">SEC-18</a></td><td><span class="badge minor">Minor</span></td><td>Unpinned base image node:latest</td><td><code>Dockerfile:1</code></td></tr><tr data-axis="security" data-severity="minor"><td><a href="#SEC-19">SEC-19</a></td><td><span class="badge minor">Minor</span></td><td>No Content-Security-Policy on a page that loads third-party scripts and renders HTML</td><td><code>index.html:4</code></td></tr><tr data-axis="security" data-severity="minor"><td><a href="#SEC-20">SEC-20</a></td><td><span class="badge minor">Minor</span></td><td>lodash 4.17.20 has known command injection, ReDoS and prototype pollution vulnerabilities</td><td><code>package.json:17</code></td></tr><tr data-axis="security" data-severity="minor"><td><a href="#SEC-21">SEC-21</a></td><td><span class="badge minor">Minor</span></td><td>moment 2.29.1 has a known path traversal and ReDoS advisory</td><td><code>package.json:18</code></td></tr><tr data-axis="security" data-severity="minor"><td><a href="#SEC-22">SEC-22</a></td><td><span class="badge minor">Minor</span></td><td>API responses, including login tokens and registrant data, logged to the browser console</td><td><code>src/api.js:13</code></td></tr><tr data-axis="green-it" data-severity="critical"><td><a href="#GREEN-01">GREEN-01</a></td><td><span class="badge critical">Critical</span></td><td>Banner loads 10.8 MB of uncompressed PNG, two thirds hidden at first paint</td><td><code>src/components/Bandeau.jsx:4</code></td></tr><tr data-axis="green-it" data-severity="critical"><td><a href="#GREEN-02">GREEN-02</a></td><td><span class="badge critical">Critical</span></td><td>Infinite request loop: events fetched after every render</td><td><code>src/components/ListeEvenements.jsx:11</code></td></tr><tr data-axis="green-it" data-severity="major"><td><a href="#GREEN-03">GREEN-03</a></td><td><span class="badge major">Major</span></td><td>Build artefacts and duplicated images committed to the repository</td><td><code>.gitignore:1</code></td></tr><tr data-axis="green-it" data-severity="major"><td><a href="#GREEN-04">GREEN-04</a></td><td><span class="badge major">Major</span></td><td>Heavy image: full node:latest, devDependencies installed, whole repo copied</td><td><code>Dockerfile:1</code></td></tr><tr data-axis="green-it" data-severity="major"><td><a href="#GREEN-05">GREEN-05</a></td><td><span class="badge major">Major</span></td><td>Three third-party trackers loaded synchronously in the head</td><td><code>index.html:8</code></td></tr><tr data-axis="green-it" data-severity="major"><td><a href="#GREEN-06">GREEN-06</a></td><td><span class="badge major">Major</span></td><td>Statistics refreshed every 5 seconds</td><td><code>src/components/Graphique.jsx:16</code></td></tr><tr data-axis="green-it" data-severity="major"><td><a href="#GREEN-07">GREEN-07</a></td><td><span class="badge major">Major</span></td><td>Full Bootstrap CSS and JS loaded for three classes</td><td><code>src/main.jsx:3</code></td></tr><tr data-axis="green-it" data-severity="major"><td><a href="#GREEN-08">GREEN-08</a></td><td><span class="badge major">Major</span></td><td>Entire moment locale set bundled for one French date format</td><td><code>src/main.jsx:6</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-09">GREEN-09</a></td><td><span class="badge minor">Minor</span></td><td>CI reinstalls dependencies on every run with no cache or lockfile</td><td><code>.github/workflows/deploy.yml:21</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-10">GREEN-10</a></td><td><span class="badge minor">Minor</span></td><td>Full Google Fonts request for three families, many unused weights</td><td><code>index.html:7</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-11">GREEN-11</a></td><td><span class="badge minor">Minor</span></td><td>Every API response payload logged to the console</td><td><code>src/api.js:13</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-12">GREEN-12</a></td><td><span class="badge minor">Minor</span></td><td>jQuery (whole library) loaded for a single scroll animation</td><td><code>src/App.jsx:2</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-13">GREEN-13</a></td><td><span class="badge minor">Minor</span></td><td>All registrations loaded without pagination and kept in full</td><td><code>src/components/Administration.jsx:8</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-14">GREEN-14</a></td><td><span class="badge minor">Minor</span></td><td>Banner carousel auto-plays on a 3-second timer</td><td><code>src/components/Bandeau.jsx:13</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-15">GREEN-15</a></td><td><span class="badge minor">Minor</span></td><td>Chart.js registers every chart component for a single bar chart</td><td><code>src/components/Graphique.jsx:7</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-16">GREEN-16</a></td><td><span class="badge minor">Minor</span></td><td>Lodash imported whole for three array helpers</td><td><code>src/components/ListeEvenements.jsx:2</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-17">GREEN-17</a></td><td><span class="badge minor">Minor</span></td><td>Events list fetched in full with no pagination, filtered in memory</td><td><code>src/components/ListeEvenements.jsx:12</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-18">GREEN-18</a></td><td><span class="badge minor">Minor</span></td><td>Event posters loaded eagerly, no lazy loading or dimensions</td><td><code>src/components/ListeEvenements.jsx:29</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-19">GREEN-19</a></td><td><span class="badge minor">Minor</span></td><td>Complete Font Awesome library imported for five icons</td><td><code>src/main.jsx:5</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-20">GREEN-20</a></td><td><span class="badge minor">Minor</span></td><td>Source maps shipped to production (3.78 MB)</td><td><code>vite.config.js:11</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-21">GREEN-21</a></td><td><span class="badge minor">Minor</span></td><td>Chunk size warning disabled to hide an oversized bundle</td><td><code>vite.config.js:12</code></td></tr></tbody>
+</table></div>
+<section data-axis="accessibility"><h2 id="axis-accessibility">Accessibility <span class="section-count">— 22 findings</span></h2>
+<article class="finding card" id="A11Y-01" data-axis="accessibility" data-severity="critical">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-01</span> <span class="badge critical">Critical</span> <code>src/App.jsx:28</code></p>
+<h3>View navigation built from clickable divs: not keyboard accessible, no state exposed</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 7.3; WCAG 2.1.1, 4.1.2</dd>
+<dt>Finding</dt><dd><p>The three navigation items &quot;Agenda&quot;, &quot;Statistiques&quot; (line 29) and &quot;Administration&quot; (line 31) are &lt;div onClick&gt; elements with no role, no tabindex and no key handler. Keyboard and screen reader users cannot reach or activate the Statistiques and Administration views at all, which blocks the statistics and admin features. The active view is shown only by a yellow border (.onglet.actif), with no aria-current. The pre-scan reports lines 28, 29 and 31; this is one problem in the nav block.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;div className={vue === &quot;agenda&quot; ? &quot;onglet actif&quot; : &quot;onglet&quot;} onClick={() =&gt; setVue(&quot;agenda&quot;)}&gt;Agenda&lt;/div&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Use real buttons (or links) inside the nav and expose the state: &lt;button type=&quot;button&quot; className={vue === &quot;agenda&quot; ? &quot;onglet actif&quot; : &quot;onglet&quot;} aria-current={vue === &quot;agenda&quot; ? &quot;page&quot; : undefined} onClick={() =&gt; setVue(&quot;agenda&quot;)}&gt;Agenda&lt;/button&gt;, and the same for the other two items.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The nav items at lines 28, 29 and 31 are plain div elements with onClick only, with no role, tabindex, key handler or aria-current, so the Statistiques and Administration views cannot be reached by keyboard or announced by screen readers.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-02" data-axis="accessibility" data-severity="critical">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-02</span> <span class="badge critical">Critical</span> <code>src/components/BoutonIcone.jsx:3</code></p>
+<h3>Icon-only buttons have no accessible name (scroll-to-top and favourite)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 11.9; WCAG 4.1.2</dd>
+<dt>Finding</dt><dd><p>BoutonIcone renders a button whose only content is a Font Awesome &lt;i&gt; element with no text, no aria-label and no title. It is used for the scroll-to-top button (App.jsx:58) and for the favourite toggle on each event (ListeEvenements.jsx:35). Screen reader users hear an unnamed button and cannot tell what it does, so the favourite feature cannot be used. The pre-scan reports this component (line 3); the other pre-scan items about App.jsx:58 and ListeEvenements.jsx:35 (a &lt;boutonicone&gt; with onclick) are false positives: this is a real &lt;button&gt;, which is keyboard operable.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;button type=&quot;button&quot; className=&quot;bouton-icone&quot; onClick={onClick}&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Add a required label prop and use it: export default function BoutonIcone({ icone, onClick, libelle }) { return &lt;button type=&quot;button&quot; className=&quot;bouton-icone&quot; aria-label={libelle} onClick={onClick}&gt;&lt;i className={&quot;fa &quot; + icone} aria-hidden=&quot;true&quot;&gt;&lt;/i&gt;&lt;/button&gt;; }, and pass libelle=&quot;Remonter en haut de page&quot; in App.jsx and libelle=&quot;Ajouter aux favoris&quot; or &quot;Retirer des favoris&quot; in ListeEvenements.jsx.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>BoutonIcone.jsx renders a &lt;button&gt; whose only content is an empty &lt;i className=&quot;fa ...&quot;&gt; element, with no aria-label, title or visually hidden text; a repository-wide search finds no aria-label, sr-only, visually-hidden or title= anywhere. It is used for the scroll-to-top button (App.jsx:58) and the favourite toggle (ListeEvenements.jsx:35), so the favourite feature, which is essential content, is unnamed for screen reader users. The extract matches line 3 exactly.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-03" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-03</span> <span class="badge major">Major</span> <code>index.html:2</code></p>
+<h3>Page language missing on the &lt;html&gt; element</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 8.3; WCAG 3.1.1</dd>
+<dt>Finding</dt><dd><p>The &lt;html&gt; element has no lang attribute, although the whole interface is in French. Screen readers cannot select the right voice and pronunciation rules, and the page language is not known for translation and text-to-speech. The pre-scan reports the same thing (index.html:2).</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;html&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Write &lt;html lang=&quot;fr&quot;&gt; on the first line of the document.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 2 is a bare &quot;&lt;html&gt;&quot; with no lang attribute, and no other file sets the language, while the interface is in French. The finding is accurate and the major severity is appropriate.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-04" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-04</span> <span class="badge major">Major</span> <code>src/App.jsx:24</code></p>
+<h3>No skip link before the header and navigation</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 12.7; WCAG 2.4.1</dd>
+<dt>Finding</dt><dd><p>The page starts with a header that holds the view navigation and the login form (email, password, submit). No skip link to the main content exists, so keyboard users must tab through all of these controls on every page load. The pre-scan confirms that there is no skip link as the first link.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;div className=&quot;app&quot;&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Add as the first child of the .app div: &lt;a href=&quot;#contenu&quot; className=&quot;lien-evitement&quot;&gt;Aller au contenu&lt;/a&gt;, and set id=&quot;contenu&quot; on &lt;main className=&quot;container&quot; id=&quot;contenu&quot;&gt;. Add a CSS rule that shows the link when it has focus (.lien-evitement:not(:focus) visually hidden).</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The render starts directly with the div.app, header, and nav; a search of src/ finds no &quot;skip&quot; link or anchor to the main content, so keyboard users must tab through the navigation and login form on each load.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-05" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-05</span> <span class="badge major">Major</span> <code>src/App.jsx:26</code></p>
+<h3>Logo image without alt attribute (meaningful brand image)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 1.1; WCAG 1.1.1</dd>
+<dt>Finding</dt><dd><p>The logo is an informative image: public/img/logo.svg contains the text &quot;Assos&quot; and identifies the site. Without an alt attribute, screen readers read the file name (&quot;logo.svg&quot;) or nothing. The pre-scan confirms the missing alt.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;img src=&quot;/img/logo.svg&quot; className=&quot;logo&quot; /&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Write &lt;img src=&quot;/img/logo.svg&quot; className=&quot;logo&quot; alt=&quot;Agenda des assos&quot; /&gt; (or alt=&quot;Assos&quot; if the logo is treated as the site name).</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The img at line 26 has src=&quot;/img/logo.svg&quot; and no alt attribute, and no alt is provided elsewhere for it; the logo is an informative brand image.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-06" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-06</span> <span class="badge major">Major</span> <code>src/components/Bandeau.jsx:13</code></p>
+<h3>Banner carousel advances automatically with no pause control</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 13.1; WCAG 2.2.2</dd>
+<dt>Finding</dt><dd><p>The banner changes its image and its text (p.bandeau-texte) every 3 seconds, starting on its own, for as long as the page is open. There is no button to pause, stop or hide it, and no way to keep one message still long enough to read it. Users with reading or attention difficulties, or who use a screen magnifier, cannot control this moving content.</p></dd>
+<dt>Extract</dt><dd><pre><code>const minuteur = setInterval(() =&gt; setCourant((c) =&gt; (c + 1) % IMAGES.length), 3000);</code></pre></dd>
+<dt>Fix</dt><dd><p>Add a visible pause/play button before the carousel (labelled &quot;Mettre en pause le bandeau&quot; / &quot;Reprendre le défilement&quot;, with aria-pressed or a label change), and stop the interval while paused. Also stop the rotation when the user prefers reduced motion: window.matchMedia(&quot;(prefers-reduced-motion: reduce)&quot;).matches.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The setInterval at line 13 advances the banner every 3 seconds with no start, pause, or stop control anywhere in Bandeau.jsx, and the text paragraph changes with the image. The moving content runs automatically for as long as the page is open, which matches the WCAG 2.2.2 concern as described.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-07" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-07</span> <span class="badge major">Major</span> <code>src/components/Bandeau.jsx:20</code></p>
+<h3>Decorative banner images have no alt attribute</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 1.2; WCAG 1.1.1</dd>
+<dt>Finding</dt><dd><p>The three banner images have no alt attribute. Their message is already given in text in p.bandeau-texte (line 22), so the images should be marked as decorative. As written, screen readers announce the file names (&quot;bandeau-1.png&quot;, etc.) for each of the three images, which are hidden from sight but still in the accessibility tree (.cachee only sets opacity: 0).</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;img key={image.src} src={image.src} className={i === courant ? &quot;visible&quot; : &quot;cachee&quot;} /&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Write &lt;img key={image.src} src={image.src} alt=&quot;&quot; className={i === courant ? &quot;visible&quot; : &quot;cachee&quot;} /&gt;. Optionally add aria-hidden=&quot;true&quot; to the hidden (.cachee) images.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The img element at line 20 has no alt attribute, and the .bandeau img.cachee rule in app.css only sets opacity: 0, so the hidden images remain in the accessibility tree. The message is duplicated in p.bandeau-texte, so the impact is partial, which keeps the major severity.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-08" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-08</span> <span class="badge major">Major</span> <code>src/components/Connexion.jsx:37</code></p>
+<h3>Login fields labelled only by placeholder; no autocomplete</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 11.1; WCAG 1.3.1, 3.3.2</dd>
+<dt>Finding</dt><dd><p>The e-mail (line 37) and password (line 44) inputs have no &lt;label&gt;, aria-label or aria-labelledby. Their only name is the placeholder (&quot;E-mail&quot;, &quot;Mot de passe&quot;), which disappears as soon as the user types and is not a reliable accessible name. This is confirmed by the pre-scan. The login form is the only way to reach the administration view.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;input</code></pre></dd>
+<dt>Fix</dt><dd><p>Add visible labels: &lt;label htmlFor=&quot;con************&quot;&gt;E-mail&lt;/label&gt; with &lt;input id=&quot;con************&quot; type=&quot;email&quot; .../&gt;, and &lt;label htmlFor=&quot;con**********&quot;&gt;Mot de passe&lt;/label&gt; with &lt;input id=&quot;con**********&quot; type=&quot;pas*****&quot; .../&gt;. Keep the placeholders only as examples, if at all.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Both inputs (lines 37-43 and 44-50) have no label, aria-label or aria-labelledby; the only name is the placeholder, and a search of src/ finds no label for them. The admin tab is shown only to logged-in admins (App.jsx:30), so this form is the only entry point to the administration view.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-09" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-09</span> <span class="badge major">Major</span> <code>src/components/Connexion.jsx:42</code></p>
+<h3>Login error shown only by a red border, with no message and no announcement</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 11.10, 3.1; WCAG 3.3.1, 1.4.1</dd>
+<dt>Finding</dt><dd><p>When the login fails, the catch block (line 17) sets erreur to true, and the only signal is the class &quot;champ invalide&quot; which changes the border colour (.champ.invalide, app.css:123). There is no text explaining the error, no aria-invalid, and no role=&quot;alert&quot; or aria-live region, so screen reader users learn nothing and colour-blind users see only a subtle change. The same class is on both fields (line 49 too).</p></dd>
+<dt>Extract</dt><dd><pre><code>className={erreur ? &quot;champ invalide&quot; : &quot;champ&quot;}</code></pre></dd>
+<dt>Fix</dt><dd><p>Add a message element with role=&quot;alert&quot; (for example &lt;p role=&quot;alert&quot; className=&quot;erreur&quot;&gt;Identifiants incorrects : vérifiez votre e-mail et votre mot de passe.&lt;/p&gt;), set aria-invalid={erreur} and aria-describedby=&quot;connexion-erreur&quot; on both inputs, and keep the red border only as an addition to the text.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>On failure, the catch block sets erreur, which only toggles the &quot;champ invalide&quot; class (border colour, app.css:123-125). No error text, aria-invalid, role=&quot;alert&quot; or aria-live exists in the file or elsewhere in src/, so the error is conveyed by colour alone. The same className also appears at line 49.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-10" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-10</span> <span class="badge major">Major</span> <code>src/components/FiltreCategorie.jsx:14</code></p>
+<h3>Category filter built from clickable divs: not keyboard accessible</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 7.3, 7.1; WCAG 2.1.1, 4.1.2</dd>
+<dt>Finding</dt><dd><p>The filter trigger (line 14) and each option (lines 19, 21) are plain divs with onClick, without role, tabindex or key handling. Keyboard users cannot open the category list or pick a category, so the agenda cannot be filtered. The list has no aria-expanded and no listbox or menu role, so the open/closed state is not exposed. The pre-scan lists lines 14, 19 and 21; this is one problem.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;div className=&quot;filtre-bouton&quot; onClick={() =&gt; setOuvert(!ouvert)}&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Use a native select with a visible label (&lt;label htmlFor=&quot;filtre-categorie&quot;&gt;Catégorie&lt;/label&gt; &lt;select id=&quot;filtre-categorie&quot; value={valeur || &quot;&quot;} onChange={(e) =&gt; onChange(e.target.value || null)}&gt;&lt;option value=&quot;&quot;&gt;Toutes les catégories&lt;/option&gt;{CATEGORIES.map(...)}&lt;/select&gt;), or make the trigger a &lt;button aria-expanded={ouvert} aria-haspopup=&quot;listbox&quot;&gt; with each option a &lt;button&gt; and Escape to close.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span> Severity revised from critical to major.</p><p>The trigger (line 14) and options (lines 19 and 21) are plain divs with onClick, with no role, tabIndex, or key handler; a search of the repository finds no keyboard handling for this filter, and the open state is not exposed via aria-expanded. The problem is real, but the agenda content remains visible and reachable without the filter, so the impact is partial rather than blocking; downgraded from critical to major.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-11" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-11</span> <span class="badge major">Major</span> <code>src/components/Graphique.jsx:41</code></p>
+<h3>Statistics chart has no text alternative</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 1.1, 1.6; WCAG 1.1.1</dd>
+<dt>Finding</dt><dd><p>The attendance chart is a canvas rendered by react-chartjs-2. The canvas has no role=&quot;img&quot;, no aria-label, no fallback content and no data table, so the only information it gives (participants per category, lines 21 and 25) is invisible to screen reader users. The section has an h2 but no text description of the figures.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;Bar data={donnees} /&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Give the chart a text alternative: &lt;Bar data={donnees} options={{ plugins: { ... } }} aria-label=&quot;Participants par catégorie&quot; role=&quot;img&quot; /&gt; and add a visually hidden table or a list below it with the same values (categorie, participants) for each period.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 41 renders a bare &lt;Bar /&gt; canvas inside a div with no role, aria-label, fallback text or data table; the only figures (stats.map on lines 21 and 25) are available solely through the canvas. The h2 on line 33 does not describe the values, so the finding holds.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-12" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-12</span> <span class="badge major">Major</span> <code>src/components/ListeEvenements.jsx:29</code></p>
+<h3>Event posters have no alt attribute</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 1.1, 1.2; WCAG 1.1.1</dd>
+<dt>Finding</dt><dd><p>Each event card has a poster image with no alt attribute. Screen readers read the poster&#39;s file name or URL for every card. The event title, date and place are already in text (h3, p.date, p.lieu), so the poster is decorative in this context and should be marked as such. The pre-scan confirms the missing alt.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;img src={evenement.affiche} className=&quot;affiche&quot; /&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Write &lt;img src={evenement.affiche} alt=&quot;&quot; className=&quot;affiche&quot; /&gt;. If the poster carries information not in the text, use alt=&quot;Affiche : {evenement.titre}&quot; with a description of that information.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 29 renders &lt;img src={evenement.affiche} className=&quot;affiche&quot; /&gt; with no alt attribute, and the title, date and place are already present as text in the card. Missing alt on a content image is a clear RGAA/WCAG failure affecting every card.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-13" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-13</span> <span class="badge major">Major</span> <code>src/styles/app.css:15</code></p>
+<h3>Focus indicator removed on every element</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 10.7; WCAG 2.4.7</dd>
+<dt>Finding</dt><dd><p>The universal rule &quot;*:focus&quot; removes the outline with !important and also the box-shadow (line 16). No other focus style is set anywhere in app.css, so the focused element is not visible for any control: the login fields, the submit button, the navigation, the filter and the favourite buttons. The pre-scan confirms this; box-shadow: none is not a replacement. Keyboard users cannot see where they are.</p></dd>
+<dt>Extract</dt><dd><pre><code>outline: none !important;</code></pre></dd>
+<dt>Fix</dt><dd><p>Remove the rule, or replace it with a visible one: *:focus-visible { outline: 3px solid #1d4e89; outline-offset: 2px; } (blue on white: 8.6:1, and on the blue header use outline-color: #ffd23f).</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Lines 14-17 of app.css set &quot;outline: none !important&quot; and &quot;box-shadow: none !important&quot; on *:focus, which also overrides Bootstrap&#39;s focus styles loaded before it (main.jsx imports bootstrap then app.css). No other focus style exists in the repository&#39;s CSS, so keyboard focus is invisible on all controls.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-14" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-14</span> <span class="badge major">Major</span> <code>src/styles/app.css:90</code></p>
+<h3>Event date and place text too light on white cards (2.50:1)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 3.2; WCAG 1.4.3</dd>
+<dt>Finding</dt><dd><p>.date and .lieu (font-size 0.85rem, normal weight) use #9aa5b1 on the card background (.carte-evenement, background #fff, line 79), which the markup confirms (p.date and p.lieu are inside article.carte-evenement &gt; div.corps). The ratio is 2.50:1, against the 4.5:1 required. The date and place of each event, which are essential information, are hard to read.</p></dd>
+<dt>Extract</dt><dd><pre><code>color: #9aa5b1;</code></pre></dd>
+<dt>Fix</dt><dd><p>Use a darker grey, for example color: #5a6470 (about 6.1:1 on white), on lines 90 and the same rule.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>I recomputed the WCAG relative luminance of #9aa5b1 (about 0.37) against #fff, giving a ratio of about 2.50:1. ListeEvenements.jsx lines 32-33 confirm p.date and p.lieu sit inside article.carte-evenement &gt; div.corps, and the text is 0.85rem, so it fails the 4.5:1 threshold.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-15" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-15</span> <span class="badge major">Major</span> <code>src/styles/app.css:130</code></p>
+<h3>Footer text too light on the footer background (1.85:1)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 3.2; WCAG 1.4.3</dd>
+<dt>Finding</dt><dd><p>.pied sets color #b0b8c1 on its own background #f4f6f8 (line 129): 1.85:1, against 4.5:1 required. The footer contains the postal address (App.jsx:52) and the &quot;Annuaire des associations&quot; link (App.jsx:55, which is not blue by default in this design). The pre-scan confirms the ratio.</p></dd>
+<dt>Extract</dt><dd><pre><code>color: #b0b8c1;</code></pre></dd>
+<dt>Fix</dt><dd><p>Use a darker text colour on that background, for example color: #4a5563 (about 7:1 on #f4f6f8).</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>I recomputed the contrast of #b0b8c1 on #f4f6f8 as about 1.85:1, and .pied (lines 127-131) applies this colour to the footer paragraphs containing the address, which are inherited by the text. The claim that the link is &quot;not blue by default&quot; is inaccurate, since Bootstrap (loaded in main.jsx) styles links, but the ratio finding on the address text stands.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-16" data-axis="accessibility" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-16</span> <span class="badge minor">Minor</span> <code>index.html:6</code></p>
+<h3>Generic page title that does not reflect the active view</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 8.5; WCAG 2.4.2</dd>
+<dt>Finding</dt><dd><p>The title is the same whatever the view. Switching to &quot;Statistiques&quot; or &quot;Administration&quot; in App.jsx (state <code>vue</code>, no URL change, no document.title update) leaves the title unchanged, so users of screen readers and tabs cannot tell which view is open.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;title&gt;Agenda des assos&lt;/title&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Update the title when the view changes, for example with a useEffect in App.jsx: document.title = &quot;Agenda des assos – &quot; + { agenda: &quot;Agenda&quot;, stats: &quot;Statistiques&quot;, admin: &quot;Administration&quot; }[vue];</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>App.jsx switches views through the <code>vue</code> state (lines 28-31, 40-48) with no URL change, and no document.title assignment exists anywhere in the repository, so the static title stays &quot;Agenda des assos&quot; in every view. Impact is limited, hence minor.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-17" data-axis="accessibility" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-17</span> <span class="badge minor">Minor</span> <code>src/App.jsx:42</code></p>
+<h3>No h1 on the Statistiques and Administration views</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 9.1; WCAG 1.3.1, 2.4.6</dd>
+<dt>Finding</dt><dd><p>The only h1 of the application is rendered inside the agenda branch (line 42). When vue is &quot;stats&quot; or &quot;admin&quot;, the page has no h1 and starts with an h2 (Graphique.jsx:33, Administration.jsx:17). The pre-scan reports &quot;0 h1&quot; for the page, which is correct for those views. The h1 should be present in every view.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;h1&gt;Agenda des associations&lt;/h1&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Move the h1 out of the agenda branch, for example just above the three views: &lt;h1&gt;{{ agenda: &quot;Agenda des associations&quot;, stats: &quot;Statistiques&quot;, admin: &quot;Administration&quot; }[vue]}&lt;/h1&gt;, and keep h2 for the sections inside each view.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The only h1 is inside the vue === &quot;agenda&quot; branch (line 42); the stats and admin branches render only Graphique (h2 at line 33) or Administration (h2), and Bandeau contains no h1, so those views have no h1.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-18" data-axis="accessibility" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-18</span> <span class="badge minor">Minor</span> <code>src/App.jsx:54</code></p>
+<h3>External link opens a new tab without warning</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 13.2; WCAG 3.2.5</dd>
+<dt>Finding</dt><dd><p>The &quot;Annuaire des associations&quot; link has target=&quot;_blank&quot; and its text does not say that it opens a new window. Users may be disoriented when a new tab opens without warning. The rel attribute is correct.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;a href=&quot;https://www.villebrune.example/associations&quot; target=&quot;_blank&quot; rel=&quot;noopener noreferrer&quot;&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Add the warning to the link text, for example: Annuaire des associations &lt;span className=&quot;visually-hidden&quot;&gt;(nouvelle fenêtre)&lt;/span&gt; (Bootstrap provides the visually-hidden class). Or add a visible &quot;(s&#39;ouvre dans une nouvelle fenêtre)&quot; hint.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The footer link at line 54 has target=&quot;_blank&quot; and its visible text &quot;Annuaire des associations&quot; gives no indication that it opens a new window; rel=&quot;noopener noreferrer&quot; is present as stated.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-19" data-axis="accessibility" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-19</span> <span class="badge minor">Minor</span> <code>src/components/Connexion.jsx:38</code></p>
+<h3>Login inputs lack autocomplete attributes on personal data</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 11.13; WCAG 1.3.5</dd>
+<dt>Finding</dt><dd><p>Neither the e-mail field (line 38) nor the password field (line 45) declares an autocomplete value. Browsers and password managers cannot reliably fill them, which is harder for users with motor or cognitive difficulties.</p></dd>
+<dt>Extract</dt><dd><pre><code>type=&quot;email&quot;</code></pre></dd>
+<dt>Fix</dt><dd><p>Add autocomplete=&quot;email&quot; to the email input and autocomplete=&quot;cur************&quot; to the password input.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The email input (type=&quot;email&quot;, line 38) and password input (type=&quot;pas*****&quot;, line 45) carry no autocomplete attribute, as the file shows. This is a minor deviation from a good practice (input purpose), with limited impact.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-20" data-axis="accessibility" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-20</span> <span class="badge minor">Minor</span> <code>src/components/Graphique.jsx:26</code></p>
+<h3>Chart bars too light to be distinguished from the white background</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 3.3; WCAG 1.4.11</dd>
+<dt>Finding</dt><dd><p>The first bar colour #e8f1fb on the white chart background has a contrast ratio of about 1.14:1 (luminance 0.871 against 1.0), and #d6e6f5 is also very light. Bar length carries the data, so the bars must be distinguishable from the background at 3:1. The colours are only identified by their position, and the first bars nearly disappear.</p></dd>
+<dt>Extract</dt><dd><pre><code>backgroundColor: [&quot;#e8f1fb&quot;, &quot;#d6e6f5&quot;, &quot;#c4dbef&quot;, &quot;#b2d0e9&quot;, &quot;#a0c5e3&quot;],</code></pre></dd>
+<dt>Fix</dt><dd><p>Use darker fills, or add a border to the bars: borderColor: &quot;#1d4e89&quot;, borderWidth: 1, with a palette where each colour reaches 3:1 against white, for example [&quot;#1d4e89&quot;, &quot;#2d6aa8&quot;, &quot;#3f7fbf&quot;, &quot;#5a94cf&quot;, &quot;#7aa9d8&quot;].</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The first colour #e8f1fb has a relative luminance of about 0.87, giving roughly 1.14:1 against white, and no border or outline is set on the bars (no borderColor, and no .graphique background or CSS override in app.css). The bars therefore blend into the background, but the impact is limited because the bars are also positionally ordered and labelled by category.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-21" data-axis="accessibility" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-21</span> <span class="badge minor">Minor</span> <code>src/components/ListeEvenements.jsx:35</code></p>
+<h3>Favourite toggle exposes its state only through the icon shape</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>WCAG 4.1.2; RGAA 11.9</dd>
+<dt>Finding</dt><dd><p>The favourite button changes between a solid and a regular heart (line 36) to show whether the event is saved. Nothing in the markup says so: the button has no pressed state (aria-pressed) and no state-dependent name, so a screen reader user cannot tell whether the event is in favourites. Its missing name is reported on BoutonIcone.jsx:3.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;BoutonIcone</code></pre></dd>
+<dt>Fix</dt><dd><p>Pass a state-dependent label and an aria-pressed value from the component: aria-pressed={favoris.includes(evenement.id)} and libelle={favoris.includes(evenement.id) ? &quot;Retirer des favoris&quot; : &quot;Ajouter aux favoris&quot;}, with the same props forwarded in BoutonIcone.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The BoutonIcone at lines 35-38 receives only an icon class that flips between solid and regular heart, and BoutonIcone.jsx renders a plain button with no aria-pressed or aria-label, so the saved state is not exposed. The missing accessible name itself is the root cause in BoutonIcone.jsx and is not re-counted here.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-22" data-axis="accessibility" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-22</span> <span class="badge minor">Minor</span> <code>src/styles/app.css:115</code></p>
+<h3>Infinite pulsing animation with no reduced-motion or pause control</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 13.1; WCAG 2.2.2, 2.3.3</dd>
+<dt>Finding</dt><dd><p>Every .bouton-icone (scroll-to-top button and each favourite button) scales up and down forever (pulsation, 1.5 s, infinite). This is moving content starting on its own, which cannot be stopped, and it is ignored when the user has asked for reduced motion. It can distract users with attention or vestibular difficulties.</p></dd>
+<dt>Extract</dt><dd><pre><code>animation: pulsation 1.5s infinite;</code></pre></dd>
+<dt>Fix</dt><dd><p>Remove the infinite animation, or disable it for users who prefer reduced motion: @media (prefers-reduced-motion: reduce) { .bouton-icone { animation: none; } }, and limit it to a short run after an action.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 115 applies an infinite 1.5 s pulsation scale animation to .bouton-icone, used by the scroll-to-top button in App.jsx line 58 (BoutonIcone.jsx line 3), with no prefers-reduced-motion rule or pause control anywhere in the CSS. The impact is limited to a small icon, so minor is the right severity.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article></section>
+<section data-axis="security"><h2 id="axis-security">Security <span class="section-count">— 22 findings</span></h2>
+<article class="finding card" id="SEC-01" data-axis="security" data-severity="critical">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-01</span> <span class="badge critical">Critical</span> <code>.github/workflows/deploy.yml:4</code></p>
+<h3>Pull_request_target workflow checks out untrusted PR code and deploys with production secrets</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A08:2021 – Software and Data Integrity Failures; OWASP CI/CD Security Top 10 CICD-SEC-4 (Poisoned Pipeline Execution)</dd>
+<dt>Finding</dt><dd><p>The workflow runs on pull_request_target, checks out the PR head SHA (line 15), then runs npm install, which executes the PR&#39;s lifecycle scripts with access to secrets. The deploy step has no branch condition, so a PR, including one from a fork, can run code that reads FTP_PASSWORD or uploads a modified dist/ to the production FTP host.</p></dd>
+<dt>Extract</dt><dd><pre><code>pull_request_target:</code></pre></dd>
+<dt>Fix</dt><dd><p>Use the &quot;pull_request&quot; trigger for builds without secrets, and restrict deployment to pushes on main with an explicit condition:<br>on:<br>  push:<br>    branches: [main]<br>jobs:<br>  build-deploy:<br>    if: github.event_name == &#39;push&#39;<br>    permissions:<br>      contents: read</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The workflow triggers on pull_request_target (line 4), checks out github.event.pull_request.head.sha (line 15), runs npm install and npm run build (lines 21-22), then runs the FTP upload step with secrets (lines 26-28) with no branch or fork condition. Secrets are exposed to fork-PR code under pull_request_target, so untrusted code can read them or upload a modified dist/.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-02" data-axis="security" data-severity="critical">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-02</span> <span class="badge critical">Critical</span> <code>src/api.js:19</code></p>
+<h3>Admin API calls authenticated with a static bearer token held by the browser</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A01:2021 – Broken Access Control</dd>
+<dt>Finding</dt><dd><p>The administration client sends the embedded admin token on every request to /admin, so privilege comes from a secret any visitor can read rather than from the logged-in user. Through it the page lists all registrants&#39; names, e-mails and phone numbers (Administration.jsx:31-33) and can delete them (Administration.jsx:12). Nothing in the front end ties these requests to the logged-in user.</p></dd>
+<dt>Extract</dt><dd><pre><code>headers: { Authorization: &quot;Bea****&quot; + ADMIN_TOKEN },</code></pre></dd>
+<dt>Fix</dt><dd><p>Do not call /admin with a static token from the client. Send the logged-in user&#39;s own token and enforce the admin role on the server for each /admin route:<br>const adminApi = axios.create({ baseURL: API_URL + &quot;/admin&quot; });<br>adminApi.interceptors.request.use((config) =&gt; {<br>  config.headers.Authorization = &quot;Bea****&quot; + localStorage.getItem(&quot;jeton&quot;);<br>  return config;<br>});</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 19 hardcodes a static ADMIN_TOKEN as a Bearer header on adminApi, and src/config.js line 4 contains the token in clear text, so it ships in the client bundle. Administration.jsx uses adminApi for GET /inscriptions (lists names, e-mails, phones) and DELETE, and the only client-side guard is the role check in App.jsx line 30, which does not protect the endpoint itself.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-03" data-axis="security" data-severity="critical">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-03</span> <span class="badge critical">Critical</span> <code>src/App.jsx:30</code></p>
+<h3>Administration tab gated only by a role read from localStorage</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A01:2021 – Broken Access Control</dd>
+<dt>Finding</dt><dd><p>The admin view is shown when utilisateur.role is &quot;admin&quot;, and that object is restored from localStorage (App.jsx:16). Any user can set localStorage &quot;utilisateur&quot; to {&quot;role&quot;:&quot;admin&quot;} in the browser console and open the Administration view. This is a client-side check only, and the server is not shown to re-check the role on the requests.</p></dd>
+<dt>Extract</dt><dd><pre><code>{utilisateur &amp;&amp; utilisateur.role === &quot;admin&quot; &amp;&amp; (</code></pre></dd>
+<dt>Fix</dt><dd><p>Keep the UI gate as cosmetic only. Enforce the role on the server for every admin endpoint, and do not trust the localStorage role. Re-validate the user with a server call (e.g. GET /auth/moi) on load and use its role for the tab.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span> Severity revised from major to critical.</p><p>The admin tab is gated only by utilisateur.role read from localStorage, but the Administration view calls adminApi, which sends a hardcoded ADMIN_TOKEN (src/config.js line 4, src/api.js line 19) and lists attendee names, emails and phone numbers. Setting the localStorage role therefore exposes personal data, which is a leak and worse than the stated major impact.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-04" data-axis="security" data-severity="critical">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-04</span> <span class="badge critical">Critical</span> <code>src/config.js:4</code></p>
+<h3>Hardcoded admin JWT committed in source and shipped to every browser</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A07:2021 – Identification and Authentication Failures; OWASP A02:2021 – Cryptographic Failures (secret exposure)</dd>
+<dt>Finding</dt><dd><p>A long-lived service-account JWT with role &quot;admin&quot; is hardcoded in a tracked source file. It has no &quot;exp&quot; claim, so it never expires, and it is embedded in the public JS bundle (dist/assets/index-B_TXm7Th.js:234) and in the source map (dist/assets/index-B_TXm7Th.js.map), as gitleaks also reports. Anyone who reads the page source or the git history can call the admin API.</p></dd>
+<dt>Extract</dt><dd><pre><code>export const ADMIN_TOKEN = &quot;eyJ************&quot;;</code></pre></dd>
+<dt>Fix</dt><dd><p>Remove the token from the front end and from git history (rotate it first, since it is already public). Issue short-lived admin tokens only after a real login, and add an &quot;exp&quot; claim. Keep service credentials on the server, never in src/:<br>// src/config.js<br>export const API_URL = import.meta.env.VITE_API_URL;<br>// no ADMIN_TOKEN here</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>src/config.js:4 hardcodes the ADMIN_TOKEN string; its payload decodes to {&quot;sub&quot;:&quot;ser**********&quot;,&quot;role&quot;:&quot;admin&quot;,&quot;iat&quot;:1704067200} with no exp claim. It is imported by src/api.js:19 into adminApi, used by Administration.jsx for admin inscription reads and deletes, and the same token string appears in the built bundle dist/assets/index-B_TXm7Th.js (line 234 match), so any visitor can extract it.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-05" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-05</span> <span class="badge major">Major</span> <code>.github/workflows/deploy.yml:26</code></p>
+<h3>Deploy step echoes FTP credentials and passes the password on the command line</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A09:2021 – Security Logging and Monitoring Failures (secret in logs); OWASP A07:2021</dd>
+<dt>Finding</dt><dd><p>The step prints the FTP user and password to the job log. GitHub masks registered secrets, but the masking depends on exact string matching and fails for transformed or partial values. Line 28 also places the password in the curl arguments, where any local user can read it with ps while the upload runs.</p></dd>
+<dt>Extract</dt><dd><pre><code>echo &quot;Connexion FTP avec ${{ secrets.FTP_USER }} / ${{ secrets.FTP_PASSWORD }}&quot;</code></pre></dd>
+<dt>Fix</dt><dd><p>Remove the echo, and pass the credentials through environment variables rather than the command line:<br>        env:<br>          FTP_USER: ${{ secrets.FTP_USER }}<br>          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}<br>        run: |<br>          for f in $(find dist -type f); do<br>            curl -T &quot;$f&quot; &quot;ftps://ftp.maison-assos.example/www/${f#dist/}&quot; --user &quot;$FTP_USER:$FTP_PASSWORD&quot; --ftp-create-dirs<br>          done</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 26 explicitly echoes both secrets.FTP_USER and secrets.FTP_PASSWORD into the job log, and line 28 passes the password as a curl --user argument visible in the process list. GitHub masking reduces but does not remove the exposure, so the finding stands at major.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-06" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-06</span> <span class="badge major">Major</span> <code>.github/workflows/deploy.yml:28</code></p>
+<h3>FTP deployment uses unencrypted FTP, exposing credentials and content</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A02:2021 – Cryptographic Failures</dd>
+<dt>Finding</dt><dd><p>The upload uses plain ftp://, so the account name and password travel in clear text and the uploaded files can be altered in transit. An attacker on the network path can capture the production credentials.</p></dd>
+<dt>Extract</dt><dd><pre><code>curl -T &quot;$f&quot; &quot;ftp://ftp.maison-assos.example/www/${f#dist/}&quot; --user &quot;${{ secrets.FTP_USER }}:${{ secrets.FTP_PASSWORD }}&quot; --ftp-create-dirs</code></pre></dd>
+<dt>Fix</dt><dd><p>Use FTP over TLS (ftps://, with --ssl-reqd) or SFTP, and ideally key-based authentication:<br>curl -T &quot;$f&quot; &quot;ftps://ftp.maison-assos.example/www/${f#dist/}&quot; --ssl-reqd --user &quot;$FTP_USER:$FTP_PASSWORD&quot; --ftp-create-dirs</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 28 uploads with curl to ftp://ftp.maison-assos.example/..., a plaintext protocol, with no ftps:// or sftp alternative in the file. Credentials and uploaded content can therefore be intercepted or altered on the network path; the impact requires a network-position attacker, so major is appropriate.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-07" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-07</span> <span class="badge major">Major</span> Repository as a whole</p>
+<h3>Missing lockfile: dependency versions are not pinned for CI builds</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A08:2021 – Software and Data Integrity Failures; OWASP A06:2021 – Vulnerable and Outdated Components</dd>
+<dt>Finding</dt><dd><p>No package-lock.json is committed, and both the CI workflow (deploy.yml:21) and the Dockerfile (line 5) run npm install. Each build resolves the dependency tree afresh, so the transitive packages that are published (including malicious or vulnerable releases) reach production without review, and the build is not reproducible.</p></dd>
+
+<dt>Fix</dt><dd><p>Generate and commit the lockfile, then install with npm ci in CI and in the Dockerfile:<br>npm install --package-lock-only &amp;&amp; git add package-lock.json<br># Dockerfile: RUN npm ci<br># deploy.yml: - run: npm ci</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The file listing shows no package-lock.json (or yarn/pnpm lockfile) anywhere in the repository, and .gitignore does not exclude one. The CI workflow (deploy.yml line 21, which deploys to production over FTP) and the Dockerfile (line 5) both run <code>npm install</code>, which resolves transitive dependencies afresh on each build. Direct dependencies are pinned to exact versions in package.json, which only partly mitigates the transitive resolution issue.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-08" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-08</span> <span class="badge major">Major</span> <code>Dockerfile:8</code></p>
+<h3>Vite dev server exposed on all interfaces in the container image</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A05:2021 – Security Misconfiguration</dd>
+<dt>Finding</dt><dd><p>The image runs the Vite development server on 0.0.0.0:5173 with the source tree copied in (COPY . .). The dev server is not hardened for production, and vite 5.4.11 has a known server.fs.deny bypass (see package.json:25), which can expose arbitrary project files, including any secrets, to the network.</p></dd>
+<dt>Extract</dt><dd><pre><code>CMD [&quot;npm&quot;, &quot;run&quot;, &quot;dev&quot;, &quot;--&quot;, &quot;--host&quot;, &quot;0.0.0.0&quot;]</code></pre></dd>
+<dt>Fix</dt><dd><p>Build the app and serve the static dist/ with a production web server, not the dev server:<br>FROM node:20-alpine AS build<br>WORKDIR /app<br>COPY package*.json ./<br>RUN npm ci<br>COPY . .<br>RUN npm run build</p><p>FROM nginx:1.27-alpine<br>COPY --from=build /app/dist /usr/share/nginx/html<br>EXPOSE 8080</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The CMD starts the Vite dev server with --host 0.0.0.0 (vite.config.js also sets host: true), EXPOSE 5173 is declared, and COPY . . puts the source tree in the image. package.json pins vite 5.4.11, which predates the published server.fs bypass fix, so the exposure is real; the exploit detail comes from outside the repo.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-09" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-09</span> <span class="badge major">Major</span> <code>Dockerfile:8</code></p>
+<h3>Container runs as root with no USER directive</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP Docker Security Cheat Sheet – Rule #2 (run as non-root user)</dd>
+<dt>Finding</dt><dd><p>No USER instruction is set, so the process runs as root in the container. Any code execution through the exposed dev server or a dependency then runs with root privileges inside the container, and the copied source tree is writable by root.</p></dd>
+<dt>Extract</dt><dd><pre><code>CMD [&quot;npm&quot;, &quot;run&quot;, &quot;dev&quot;, &quot;--&quot;, &quot;--host&quot;, &quot;0.0.0.0&quot;]</code></pre></dd>
+<dt>Fix</dt><dd><p>Add a non-root user before CMD (the official node image provides a &quot;node&quot; user):<br>USER node<br>CMD [&quot;npx&quot;, &quot;vite&quot;, &quot;preview&quot;, &quot;--host&quot;, &quot;0.0.0.0&quot;, &quot;--port&quot;, &quot;8080&quot;]</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The Dockerfile has no USER instruction (only FROM, WORKDIR, COPY, RUN, EXPOSE, CMD), so the dev server runs as root by default. Impact is conditional on a prior code execution, which keeps it at major.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-10" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-10</span> <span class="badge major">Major</span> <code>index.html:8</code></p>
+<h3>Third-party scripts loaded without Subresource Integrity</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A08:2021 – Software and Data Integrity Failures (SRI); OWASP Third Party JavaScript Management Cheat Sheet</dd>
+<dt>Finding</dt><dd><p>Three external scripts (Google Tag Manager, Hotjar, Facebook pixel; lines 8-10) run in the application origin with no integrity attribute. If a third-party host is compromised or the file changes, arbitrary code runs with access to localStorage (the JWT) and to the admin page. The same scripts are repeated in dist/index.html.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;script src=&quot;https://www.googletagmanager.com/gtag/js?id=G-4KD82LQZ1M&quot;&gt;&lt;/script&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Add integrity and crossorigin attributes with the hash of the pinned file, or drop the scripts. Better, self-host them after review. Example:<br>&lt;script src=&quot;https://www.googletagmanager.com/gtag/js?id=G-4KD82LQZ1M&quot; integrity=&quot;sha384-&lt;hash&gt;&quot; crossorigin=&quot;anonymous&quot;&gt;&lt;/script&gt;</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Lines 8-10 load three third-party scripts with no integrity attribute, and dist/index.html repeats them (lines 8-10). The JWT is stored in localStorage (Connexion.jsx:13, api.js:7), so a compromised third-party host would reach it; the impact needs a third-party compromise, which fits major.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-11" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-11</span> <span class="badge major">Major</span> <code>package.json:13</code></p>
+<h3>axios 0.21.1 has known CSRF, SSRF and credential-leak vulnerabilities</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A06:2021 – Vulnerable and Outdated Components</dd>
+<dt>Finding</dt><dd><p>npm audit flags axios &lt;=0.32.0 for CSRF, SSRF with credential leakage through absolute URLs, a ReDoS, and a NO_PROXY bypass. The app sends bearer tokens and login data through axios (api.js:4, api.js:17), so the credential-leak issue applies directly.</p></dd>
+<dt>Extract</dt><dd><pre><code>&quot;axios&quot;: &quot;0.21.1&quot;,</code></pre></dd>
+<dt>Fix</dt><dd><p>Upgrade to a patched release (the audit suggests axios@0.21.4 at minimum, and the current 1.x line is preferable):<br>&quot;axios&quot;: &quot;^1.7.9&quot;,</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>package.json line 13 pins axios 0.21.1, a 2021 release with published advisories. The description overstates the exposure: all calls in src/api.js, Connexion.jsx, Administration.jsx and Graphique.jsx use relative paths on a constant baseURL, so the absolute-URL credential-leak path is not reachable with attacker input. Impact is therefore partial, which matches major.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-12" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-12</span> <span class="badge major">Major</span> <code>package.json:25</code></p>
+<h3>vite 5.4.11 (dev server) has known server.fs.deny bypass and file-read advisories</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A06:2021 – Vulnerable and Outdated Components</dd>
+<dt>Finding</dt><dd><p>npm audit flags vite &lt;=6.4.3 for server.fs.deny bypasses (including ?raw?? and an invalid request-target), and for cross-origin requests that can read dev-server responses. These allow reading files outside the allowed scope. The Dockerfile runs this dev server on 0.0.0.0 (Dockerfile:8), which makes the bypass reachable from the network.</p></dd>
+<dt>Extract</dt><dd><pre><code>&quot;vite&quot;: &quot;5.4.11&quot;</code></pre></dd>
+<dt>Fix</dt><dd><p>Upgrade Vite to a patched release (the audit suggests vite@5.4.21 or later), and do not run the dev server in production:<br>&quot;vite&quot;: &quot;^5.4.21&quot;</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>package.json line 25 pins vite 5.4.11, which predates the server.fs.deny bypass advisories. Dockerfile line 8 runs &quot;npm run dev&quot; with &quot;--host 0.0.0.0&quot; (and vite.config.js sets host: true), so the dev server listens on all interfaces inside the container. The issue is limited to the dev container, not the production build, so major (conditional) fits.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-13" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-13</span> <span class="badge major">Major</span> <code>src/components/Connexion.jsx:13</code></p>
+<h3>Authentication token and user object stored in localStorage</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A07:2021 – Identification and Authentication Failures; OWASP HTML5 Security Cheat Sheet (web storage)</dd>
+<dt>Finding</dt><dd><p>The JWT is kept in localStorage, where any script running on the origin can read it. Combined with the stored XSS (ListeEvenements.jsx:34) and the unsecured third-party scripts loaded in index.html, a single injected script can steal the session. The token also outlives the tab, as nothing expires it client-side.</p></dd>
+<dt>Extract</dt><dd><pre><code>localStorage.setItem(&quot;jeton&quot;, data.jeton);</code></pre></dd>
+<dt>Fix</dt><dd><p>Use an HttpOnly, Secure, SameSite=Strict cookie set by the server, so the page script cannot read it. Keep only non-sensitive display data (such as the first name) in the front end, and do not store the role there.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The token is written to localStorage at line 13 and read back in src/api.js:7 for the Authorization header, so any script on the origin can read it. The context claims also hold: ListeEvenements.jsx:34 injects unsanitised HTML via dangerouslySetInnerHTML, and index.html loads third-party scripts (lines 8-10). Major rather than critical, since exploitation needs an XSS vector to be present.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-14" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-14</span> <span class="badge major">Major</span> <code>src/components/ListeEvenements.jsx:34</code></p>
+<h3>Unescaped API HTML rendered with dangerouslySetInnerHTML (stored XSS)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A03:2021 – Injection (Cross-Site Scripting); OWASP XSS Prevention Cheat Sheet</dd>
+<dt>Finding</dt><dd><p>The event description from the API is injected as raw HTML without sanitization. Any stored HTML/JS in an event description runs in the application origin, where it can read the JWT in localStorage (Connexion.jsx:13) and the admin token bundled in the JS. This is the only dangerouslySetInnerHTML in the repository.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;div className=&quot;description&quot; dangerouslySetInnerHTML={{ __html: evenement.description }} /&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Render the description as text, or sanitize it with DOMPurify before injecting it:<br>import DOMPurify from &quot;dompurify&quot;;<br>&lt;div className=&quot;description&quot; dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(evenement.description) }} /&gt;<br>Preferably store plain text and render it as &lt;p&gt;{evenement.description}&lt;/p&gt;.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 34 injects evenement.description via dangerouslySetInnerHTML with no sanitization, and a repository-wide search finds no DOMPurify or sanitize call. Exploitation requires an attacker able to write event descriptions through the external API (no event-creation UI exists in the repo), so the impact is conditional, but the sink is real and the JWT is stored in localStorage.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-15" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-15</span> <span class="badge major">Major</span> <code>src/config.js:1</code></p>
+<h3>API served over plain HTTP, so logins and bearer tokens travel in clear text</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A02:2021 – Cryptographic Failures; OWASP Transport Layer Security Cheat Sheet</dd>
+<dt>Finding</dt><dd><p>The API base URL uses http://, so the login e-mail and password (Connexion.jsx:12) and the JWT sent in the Authorization header (api.js:8, api.js:19) are not encrypted. Anyone on the network can capture them and reuse the session.</p></dd>
+<dt>Extract</dt><dd><pre><code>export const API_URL = &quot;http://api.maison-assos.example/v1&quot;;</code></pre></dd>
+<dt>Fix</dt><dd><p>Use HTTPS only, and make the endpoint configurable per build:<br>export const API_URL = import.meta.env.VITE_API_URL ?? &quot;https://api.maison-assos.example/v1&quot;;<br>Also enable HSTS on the API host.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>src/config.js:1 sets API_URL to http://api.maison-assos.example/v1, and api.js uses it as baseURL for both the public and admin clients. Connexion.jsx:12 posts the email and password to /auth/connexion and api.js:8 and :19 send Bearer tokens, all over unencrypted HTTP; no HTTPS redirect or override exists in src, so the finding holds, though it requires a network-level attacker (hence major, not critical).</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-16" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-16</span> <span class="badge major">Major</span> <code>vite.config.js:11</code></p>
+<h3>Source maps published to production with the built bundle</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A05:2021 – Security Misconfiguration</dd>
+<dt>Finding</dt><dd><p>The build emits full source maps (dist/assets/index-B_TXm7Th.js.map, 3.78 MB). The CI then uploads every file in dist/ to the public FTP web root, so the original sources, including src/config.js with the admin token, can be downloaded by anyone. The dist/ folder is also committed (it is not in .gitignore).</p></dd>
+<dt>Extract</dt><dd><pre><code>sourcemap: true,</code></pre></dd>
+<dt>Fix</dt><dd><p>Disable source maps for production builds, and keep dist/ out of git:<br>build: { sourcemap: false }<br># .gitignore<br>dist/</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>vite.config.js line 11 sets sourcemap: true; deploy.yml uploads every file from <code>find dist -type f</code> (including the .js.map) to the public FTP www root, and src/config.js is in the sources. The admin token is also embedded as a literal in the minified bundle, so the source-map leak adds source exposure rather than a new secret exposure; severity kept at major.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-17" data-axis="security" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-17</span> <span class="badge minor">Minor</span> <code>.github/workflows/deploy.yml:13</code></p>
+<h3>CI actions pinned to mutable tags and workflow has no permissions block</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A08:2021 – Software and Data Integrity Failures; OWASP CI/CD Security Top 10 CICD-SEC-6 (Insufficient credential hygiene)</dd>
+<dt>Finding</dt><dd><p>Actions are referenced by mutable tags (checkout@v3, setup-node@v3), so a compromised tag can run code with the job&#39;s secrets. The workflow also sets no permissions: block, so the GITHUB_TOKEN keeps the repository default scope, which may be write access.</p></dd>
+<dt>Extract</dt><dd><pre><code>- uses: actions/checkout@v3</code></pre></dd>
+<dt>Fix</dt><dd><p>Pin actions to a full commit SHA and restrict the token:<br>permissions:<br>  contents: read<br>steps:<br>  - uses: actions/checkout@&lt;full-commit-sha&gt;  # v4.x</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The workflow uses actions/checkout@v3 and actions/setup-node@v3, which are mutable tags rather than commit SHAs, and contains no top-level or job-level permissions: block. This is a hardening deviation with a low-to-moderate impact, so minor is retained.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-18" data-axis="security" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-18</span> <span class="badge minor">Minor</span> <code>Dockerfile:1</code></p>
+<h3>Unpinned base image node:latest</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP Docker Security Cheat Sheet – Rule #1 (use trusted, pinned base images); OWASP A06:2021</dd>
+<dt>Finding</dt><dd><p>The base image follows whatever the latest Node.js major version is. Each rebuild can pull a different OS and runtime, which breaks reproducibility and can silently introduce unpatched or incompatible components. Combined with npm install and no lockfile, builds are not reproducible.</p></dd>
+<dt>Extract</dt><dd><pre><code>FROM node:latest</code></pre></dd>
+<dt>Fix</dt><dd><p>Pin the image to a specific version (ideally a digest):<br>FROM node:20.11-alpine3.19</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 1 is &quot;FROM node:latest&quot;, an unpinned tag, and no package-lock.json exists in the repository, so npm install is not reproducible. This is a best-practice deviation with moderate impact, hence minor.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-19" data-axis="security" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-19</span> <span class="badge minor">Minor</span> <code>index.html:4</code></p>
+<h3>No Content-Security-Policy on a page that loads third-party scripts and renders HTML</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A05:2021 – Security Misconfiguration; OWASP Content Security Policy Cheat Sheet</dd>
+<dt>Finding</dt><dd><p>The page sets no CSP, either as a meta tag or in the hosting headers (no server config is present in the repository). The page renders API HTML (ListeEvenements.jsx:34) and loads three third-party scripts, so a CSP would limit the impact of an XSS. Whether the FTP host sends a CSP header cannot be verified from the repository.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;meta charset=&quot;UTF-8&quot; /&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Add a restrictive policy, or send it as an HTTP header from the host:<br>&lt;meta http-equiv=&quot;Content-Security-Policy&quot; content=&quot;default-src &#39;self&#39;; script-src &#39;self&#39; https://www.googletagmanager.com https://static.hotjar.example https://connect.facebook.net; style-src &#39;self&#39; https://fonts.googleapis.com; img-src &#39;self&#39; data:; object-src &#39;none&#39;; base-uri &#39;self&#39;&quot; /&gt;</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>No CSP meta tag exists in index.html or dist/index.html, and no header configuration appears in the repository (the Dockerfile only runs the Vite dev server). ListeEvenements.jsx:34 renders API HTML via dangerouslySetInnerHTML, so a CSP would be a useful defense-in-depth measure; minor is right since the hosting headers cannot be checked.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-20" data-axis="security" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-20</span> <span class="badge minor">Minor</span> <code>package.json:17</code></p>
+<h3>lodash 4.17.20 has known command injection, ReDoS and prototype pollution vulnerabilities</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A06:2021 – Vulnerable and Outdated Components</dd>
+<dt>Finding</dt><dd><p>npm audit flags lodash &lt;=4.17.23 for command injection, ReDoS, code injection through _.template imports and prototype pollution in _.unset, _.omit and _.pullAt. Lodash is used for filtering and sorting event data (ListeEvenements.jsx:2, 15-19), so the exposure depends on which functions receive untrusted input. Patching it is still required.</p></dd>
+<dt>Extract</dt><dd><pre><code>&quot;lodash&quot;: &quot;4.17.20&quot;,</code></pre></dd>
+<dt>Fix</dt><dd><p>Upgrade to the patched release suggested by the audit, or drop lodash and use native Array methods for the orderBy/filter calls:<br>&quot;lodash&quot;: &quot;^4.18.1&quot;,</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span> Severity revised from major to minor.</p><p>package.json line 17 pins lodash 4.17.20, which is affected by known advisories. In ListeEvenements.jsx lodash is only used for _.orderBy, _.filter and _.xor; the vulnerable functions named in the finding (_.template, _.unset, _.omit, _.pullAt, and the ReDoS-prone helpers) are never called, so practical exposure is negligible and the severity should be lowered to minor, though the outdated version should still be bumped.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-21" data-axis="security" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-21</span> <span class="badge minor">Minor</span> <code>package.json:18</code></p>
+<h3>moment 2.29.1 has a known path traversal and ReDoS advisory</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A06:2021 – Vulnerable and Outdated Components</dd>
+<dt>Finding</dt><dd><p>npm audit flags moment &lt;=2.29.3 for a path traversal in moment.locale and an inefficient regular expression. The app calls moment.locale(&quot;fr&quot;) with a constant (App.jsx:12), so the traversal needs an attacker-controlled locale name, which this app never passes. The version is still outdated and should be bumped.</p></dd>
+<dt>Extract</dt><dd><pre><code>&quot;moment&quot;: &quot;2.29.1&quot;,</code></pre></dd>
+<dt>Fix</dt><dd><p>Upgrade the dependency (the audit suggests moment@2.31.0 or later):<br>&quot;moment&quot;: &quot;^2.30.1&quot;,</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>package.json line 18 pins moment 2.29.1, which predates known advisories. The app calls moment.locale(&quot;fr&quot;) with a constant in App.jsx line 12, so the path traversal needs input the app never supplies; the ReDoS is only marginally relevant to backend-provided dates. Minor severity is correct.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-22" data-axis="security" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-22</span> <span class="badge minor">Minor</span> <code>src/api.js:13</code></p>
+<h3>API responses, including login tokens and registrant data, logged to the browser console</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A09:2021 – Security Logging and Monitoring Failures (sensitive data in logs)</dd>
+<dt>Finding</dt><dd><p>Every API response is logged in full, including the login response, which carries the JWT (Connexion.jsx:13), and the admin registrant list (names, e-mails, phone numbers). The logs remain visible in the browser console and in any error reporting tool that captures console output, such as the third-party analytics scripts.</p></dd>
+<dt>Extract</dt><dd><pre><code>console.log(&quot;API&quot;, reponse.config.url, reponse.data);</code></pre></dd>
+<dt>Fix</dt><dd><p>Remove the interceptor in production, or log only the URL and status:<br>api.interceptors.response.use((r) =&gt; {<br>  if (import.meta.env.DEV) console.log(&quot;API&quot;, r.config.url, r.status);<br>  return r;<br>});</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>placeholder</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article></section>
+<section data-axis="green-it"><h2 id="axis-green-it">Green IT <span class="section-count">— 21 findings</span></h2>
+<article class="finding card" id="GREEN-01" data-axis="green-it" data-severity="critical">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-01</span> <span class="badge critical">Critical</span> <code>src/components/Bandeau.jsx:4</code></p>
+<h3>Banner loads 10.8 MB of uncompressed PNG, two thirds hidden at first paint</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (Contenus : images, format et poids adaptés) ; CNUMR BP on image formats (WebP/AVIF) and resizing to display size</dd>
+<dt>Finding</dt><dd><p>The three banner images referenced here are PNG files of 3.12 MB, 3.84 MB and 3.81 MB (public/img, 1920×800 px), i.e. about 10.8 MB, all rendered in the DOM by the component (Bandeau.jsx line 20). They are displayed in a 360 px-tall box (app.css line 48), so most of this data is never seen: two of the three images are hidden (opacity 0) at first paint, yet are downloaded on every visit. A PNG is also a poor format for these photographic banners.</p></dd>
+<dt>Extract</dt><dd><pre><code>{ src: &quot;/img/bandeau-1.png&quot;, texte: &quot;Forum des associations — samedi 6 septembre&quot; },</code></pre></dd>
+<dt>Fix</dt><dd><p>Convert the banners to WebP (or AVIF) with a quality setting, provide several widths and let the browser choose, and load only the visible one eagerly:<br>&lt;img src=&quot;/img/bandeau-1-960.webp&quot; srcset=&quot;/img/bandeau-1-960.webp 960w, /img/bandeau-1-1920.webp 1920w&quot; sizes=&quot;100vw&quot; width=&quot;1920&quot; height=&quot;800&quot; loading={i === 0 ? &quot;eager&quot; : &quot;lazy&quot;} /&gt;<br>Remove the three PNG originals from public/ and dist/.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The repository listing confirms bandeau-1/2/3.png at 3.12, 3.84 and 3.81 MB (about 10.8 MB, 1920×800). All three img elements are rendered at once with no lazy loading, and the box is 360px tall (app.css line 48), so all of this is downloaded on every visit, which meets the critical threshold for several useless megabytes per visit.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-02" data-axis="green-it" data-severity="critical">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-02</span> <span class="badge critical">Critical</span> <code>src/components/ListeEvenements.jsx:11</code></p>
+<h3>Infinite request loop: events fetched after every render</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (Architecture / requêtes réseau : limiter les requêtes) ; CNUMR BP on avoiding redundant and repeated requests</dd>
+<dt>Finding</dt><dd><p>The useEffect at line 11 has no dependency array, so it runs after every render and calls GET /evenements. Each response is a new array, so setEvenements triggers a re-render, which runs the effect again: the agenda sends requests in an endless loop for as long as the list is displayed (also re-triggered by every favourite click). This is massive, systematic network and CPU waste on the main page.</p></dd>
+<dt>Extract</dt><dd><pre><code>});</code></pre></dd>
+<dt>Fix</dt><dd><p>Pass an empty dependency array so the request runs once on mount, and ignore responses after unmount:<br>useEffect(() =&gt; {<br>  let actif = true;<br>  api.get(&quot;/evenements&quot;).then((reponse) =&gt; { if (actif) setEvenements(reponse.data); });<br>  return () =&gt; { actif = false; };<br>}, []);</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The useEffect starting at line 11 has no dependency array (closing at line 13), so it runs after every render and calls api.get(&quot;/evenements&quot;) each time. Each response sets a new array reference, which forces a re-render and another request, producing an endless fetch loop on the main page.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-03" data-axis="green-it" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-03</span> <span class="badge major">Major</span> <code>.gitignore:1</code></p>
+<h3>Build artefacts and duplicated images committed to the repository</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (Hébergement / livraison : ne pas versionner les artefacts générés) ; CNUMR BP on not versioning build outputs</dd>
+<dt>Finding</dt><dd><p>dist/ is not excluded, so the generated build is versioned: the three 1920×800 PNG banners appear twice (public/img and dist/img, about 21.6 MB in total), along with the 3.78 MB source map and all the font files. Every rebuild adds another copy of this weight to the git history, and the committed dist/ can drift from the source.</p></dd>
+<dt>Extract</dt><dd><pre><code>node_modules/</code></pre></dd>
+<dt>Fix</dt><dd><p>Add dist/ and the maps to .gitignore, and remove the committed build output from the index:<br>dist/<br>*.map<br>git rm -r --cached dist</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>.gitignore only excludes node_modules/ and .DS_Store, so dist/ is not ignored, and dist/ is present in the repository tree with the duplicated banners (3.12, 3.84, 3.81 MB, same as public/img), the 3.78 MB source map and the font files. The deploy workflow rebuilds dist/ in CI (npm run build), so the committed copy is redundant and can drift; the issue is the missing ignore entry rather than line 1, which is correctly ignoring node_modules.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-04" data-axis="green-it" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-04</span> <span class="badge major">Major</span> <code>Dockerfile:1</code></p>
+<h3>Heavy image: full node:latest, devDependencies installed, whole repo copied</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (Hébergement : image légère et reproductible) ; CNUMR BP on lightweight containers and multi-stage builds</dd>
+<dt>Finding</dt><dd><p>The image is based on the full, unpinned node:latest (the largest Node variant, changing over time). There is no multi-stage build, so devDependencies (vite, @vitejs/plugin-react) are installed and kept in the final image, and COPY . . with no .dockerignore also copies dist/, public/ (10.8 MB of PNG), the 3.78 MB source map and the .git folder. Without a lockfile (none in the repo), npm install resolves different versions on each build.</p></dd>
+<dt>Extract</dt><dd><pre><code>FROM node:latest</code></pre></dd>
+<dt>Fix</dt><dd><p>Use a pinned slim or alpine base, a multi-stage build (see the Dockerfile fix above) and a .dockerignore:<br>node_modules<br>.git<br>dist<br>*.map<br>Use npm ci with a committed package-lock.json.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The Dockerfile uses the full unpinned node:latest with no multi-stage build, and no .dockerignore exists, so COPY . . brings dist/ (including the 3.78 MB source map) and public/ (about 10.8 MB of PNG) into the image; no package-lock.json exists, and npm install keeps devDependencies. The .git folder claim could not be verified because hidden directories are not listed, but the rest holds.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-05" data-axis="green-it" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-05</span> <span class="badge major">Major</span> <code>index.html:8</code></p>
+<h3>Three third-party trackers loaded synchronously in the head</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (Fonctionnalités / ressources tierces : limiter les scripts tiers) ; CNUMR BP on third-party scripts and trackers</dd>
+<dt>Finding</dt><dd><p>Google Analytics (gtag), Hotjar and the Facebook pixel are loaded from three external domains (also lines 9 and 10) with no async or defer attribute, so each one can block HTML parsing before the app starts. They add network requests and data flows that serve no functional need of a local agenda, and each script&#39;s weight is paid on every visit.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;script src=&quot;https://www.googletagmanager.com/gtag/js?id=G-4KD82LQZ1M&quot;&gt;&lt;/script&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Remove the tracking scripts unless they are strictly needed and consented to. If they stay, load them after the page is interactive with async and only after consent, for example:<br>&lt;script async src=&quot;https://www.googletagmanager.com/gtag/js?id=G-4KD82LQZ1M&quot;&gt;&lt;/script&gt;  (and inject Hotjar/Facebook only after consent)</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Lines 8-10 are classic synchronous script tags in the head with no async or defer, so they block HTML parsing and load on every visit. The finding is accurate; it is a distinct green IT issue from the security SRI finding on the same line, so it is kept separately.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-06" data-axis="green-it" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-06</span> <span class="badge major">Major</span> <code>src/components/Graphique.jsx:16</code></p>
+<h3>Statistics refreshed every 5 seconds</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (Fonctionnalités : requêtes réseau limitées) ; CNUMR BP on polling frequency and background requests</dd>
+<dt>Finding</dt><dd><p>The attendance chart calls /stats/frequentation every RAFRAICHISSEMENT_MS = 5000 ms (src/config.js line 8) while it is open, even though it aggregates 7, 30 or 365 days of data. The polling continues whether or not the tab is visible, and nothing is sent to the browser when data has not changed. This generates about 720 requests per hour per open tab for data that changes slowly.</p></dd>
+<dt>Extract</dt><dd><pre><code>const minuteur = setInterval(charger, RAFRAICHISSEMENT_MS);</code></pre></dd>
+<dt>Fix</dt><dd><p>Load the statistics once when the period changes, and refresh them at a realistic interval (e.g. 5 minutes), paused while the document is hidden:<br>useEffect(() =&gt; {<br>  charger();<br>  const minuteur = setInterval(() =&gt; { if (!document.hidden) charger(); }, 5 * 60 * 1000);<br>  return () =&gt; clearInterval(minuteur);<br>}, [periode]);</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>setInterval(charger, 5000) runs on line 16 with 5000 ms from config.js line 8, and there is no visibilitychange or document.hidden check anywhere in src. Polling does stop when the user leaves the stats tab (App.jsx line 47 unmounts the component and the cleanup clears the interval), but while the tab is open it repeatedly requests the aggregated stats, so the finding holds.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-07" data-axis="green-it" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-07</span> <span class="badge major">Major</span> <code>src/main.jsx:3</code></p>
+<h3>Full Bootstrap CSS and JS loaded for three classes</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (Fonctionnalités / CSS et JS inutilisés) ; CNUMR BP on removing unused CSS and JavaScript</dd>
+<dt>Finding</dt><dd><p>The complete Bootstrap stylesheet is imported, but the app only uses the classes container, table, btn, btn-sm and btn-danger (App.jsx line 39, Administration.jsx lines 18 and 36). Line 4 also imports the whole Bootstrap JavaScript (import &quot;bootstrap&quot;), while no Bootstrap JS component is used (no data-bs-* attributes, no modal, dropdown or tooltip). The compiled CSS of 335.1 kB includes this unused code, and the JS bundle includes Bootstrap&#39;s runtime.</p></dd>
+<dt>Extract</dt><dd><pre><code>import &quot;bootstrap/dist/css/bootstrap.css&quot;;</code></pre></dd>
+<dt>Fix</dt><dd><p>Remove the import &quot;bootstrap&quot;; line from main.jsx, and either drop Bootstrap or import only what is used. Write the 5 classes in app.css, or use a purged build (PurgeCSS or Vite CSS purge) so that the output contains only the used rules.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The repository uses only the Bootstrap classes container, table, btn, btn-sm and btn-danger (App.jsx line 39, Administration.jsx lines 18 and 36), while main.jsx imports the full bootstrap.css on line 3 and the whole Bootstrap JS on line 4. A search for data-bs-*, carousel, collapse, dropdown, modal, tooltip or navbar found no Bootstrap JS component in use, so the JS import is unused.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-08" data-axis="green-it" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-08</span> <span class="badge major">Major</span> <code>src/main.jsx:6</code></p>
+<h3>Entire moment locale set bundled for one French date format</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (Fonctionnalités / dépendances : bibliothèque adaptée au besoin) ; CNUMR BP on importing only what is used</dd>
+<dt>Finding</dt><dd><p>This import loads every moment locale, while the app only formats dates in French (moment.locale(&quot;fr&quot;) in App.jsx line 12, and one format call in ListeEvenements.jsx line 32). Moment itself is also deprecated and listed in package.json (2.29.1, with known vulnerabilities). The locale data inflates the bundle for no benefit.</p></dd>
+<dt>Extract</dt><dd><pre><code>import &quot;moment/min/locales&quot;;</code></pre></dd>
+<dt>Fix</dt><dd><p>Drop moment and use the native Intl API, which needs no bundled locale data:<br>new Intl.DateTimeFormat(&quot;fr-FR&quot;, { weekday: &quot;long&quot;, day: &quot;numeric&quot;, month: &quot;long&quot;, year: &quot;numeric&quot;, hour: &quot;2-digit&quot;, minute: &quot;2-digit&quot; }).format(new Date(evenement.date))<br>Then remove moment from package.json, App.jsx line 3 and main.jsx line 6.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>main.jsx line 6 imports &quot;moment/min/locales&quot;, and the only locale used is &quot;fr&quot; (App.jsx line 12 moment.locale(&quot;fr&quot;), one format call in ListeEvenements.jsx line 32). Importing only moment/locale/fr would avoid shipping the other locales; the moment deprecation/vulnerability remark is outside the Green IT axis and was not verified here.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-09" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-09</span> <span class="badge minor">Minor</span> <code>.github/workflows/deploy.yml:21</code></p>
+<h3>CI reinstalls dependencies on every run with no cache or lockfile</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (Hébergement / intégration continue : éviter de refaire les traitements inutiles) ; CNUMR BP on caching CI dependencies</dd>
+<dt>Finding</dt><dd><p>Each run downloads the full dependency tree with npm install, since setup-node (lines 17-19) has no cache: &#39;npm&#39; option. There is no package-lock.json in the repository (inventory: lockfile MISSING), so the cache cannot work and the resolved versions can differ between runs. The build is also repeated for each push and pull request.</p></dd>
+<dt>Extract</dt><dd><pre><code>- run: npm install</code></pre></dd>
+<dt>Fix</dt><dd><p>Commit package-lock.json, enable the cache and use a clean install:<br>- uses: actions/setup-node@v4<br>  with:<br>    node-version: 20<br>    cache: npm<br>- run: npm ci</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 21 runs npm install and setup-node (lines 17-19) has no cache: &#39;npm&#39; option. The repository listing has package.json but no package-lock.json, so the cache could not work and resolved versions may vary; the waste is limited to CI runs, so minor is appropriate.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-10" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-10</span> <span class="badge minor">Minor</span> <code>index.html:7</code></p>
+<h3>Full Google Fonts request for three families, many unused weights</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (Contenus / polices : limiter le nombre et les variantes de polices) ; CNUMR BP on web fonts</dd>
+<dt>Finding</dt><dd><p>Three external font families are requested from a third-party CDN, with nine Poppins weights (100 to 900) and four Merriweather weights. The stylesheets only use regular, medium and bold text (body font in app.css line 7, headings in line 11, one Caveat style in line 69). Unused weights add to the CSS request, and each family costs a separate third-party connection. The browser only downloads the weights it actually renders, so the main cost is the extra third-party domain.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;link rel=&quot;stylesheet&quot; href=&quot;https://fonts.googleapis.com/css2?family=Poppins:wght@100;200;300;400;500;600;700;800;900&amp;family=Merriweather:wght@300;400;700;900&amp;family=Caveat&amp;display=swap&quot; /&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Keep only the weights used, or self-host one subset with the exact weights needed:<br>https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;700&amp;family=Merriweather:wght@700&amp;display=swap  (or self-host the woff2 files in public/)</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 7 requests nine Poppins weights and four Merriweather weights, and app.css uses only Poppins and Merriweather in body and heading rules (lines 7, 11, 69) with no explicit font-weight. The finding wrongly says &quot;medium&quot; text is used (no 500 weight appears anywhere), but the conclusion that most weights are unused and the impact is low still holds.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-11" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-11</span> <span class="badge minor">Minor</span> <code>src/api.js:13</code></p>
+<h3>Every API response payload logged to the console</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (Fonctionnalités : code de débogage retiré en production) ; CNUMR BP on removing dead and debug code</dd>
+<dt>Finding</dt><dd><p>A debugging interceptor logs the URL and full data of every API response, in production too. This is leftover debug code: it costs processing on each response, keeps data in the console and exposes personal data (registrations, sessions) to anyone with devtools open.</p></dd>
+<dt>Extract</dt><dd><pre><code>console.log(&quot;API&quot;, reponse.config.url, reponse.data);</code></pre></dd>
+<dt>Fix</dt><dd><p>Remove the line, or make it conditional on development:<br>if (import.meta.env.DEV) console.log(&quot;API&quot;, reponse.config.url, reponse.data);</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 13 is an unconditional console.log of URL and full response data in the response interceptor, with no environment check, so it runs in production. It is leftover debug code with a small, cosmetic-to-minor green impact, consistent with a minor severity; it is a distinct Green IT concern from the Security finding SEC-22 on the same line.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-12" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-12</span> <span class="badge minor">Minor</span> <code>src/App.jsx:2</code></p>
+<h3>jQuery (whole library) loaded for a single scroll animation</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (Fonctionnalités / dépendances : bibliothèque adaptée au besoin) ; CNUMR BP on avoiding heavy libraries for a single function</dd>
+<dt>Finding</dt><dd><p>jQuery 3.6.0 (declared in package.json line 16) is imported in the whole app and used only once, at App.jsx line 20, for $(&quot;html, body&quot;).animate({ scrollTop: 0 }, 600). The complete library is bundled into index-B_TXm7Th.js (949.9 kB) for this one call. Modern browsers do the same with a native API.</p></dd>
+<dt>Extract</dt><dd><pre><code>import $ from &quot;jquery&quot;;</code></pre></dd>
+<dt>Fix</dt><dd><p>Remove jquery from package.json and replace the call with a native scroll:<br>window.scrollTo({ top: 0, behavior: &quot;smooth&quot; });</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span> Severity revised from major to minor.</p><p>The import at line 2 and the single $(&quot;html, body&quot;).animate call at line 20 are confirmed, and jquery 3.6.0 is in package.json. jQuery is roughly 90 kB minified within a 950 kB bundle, so the waste is real but limited, which makes it a minor rather than major issue.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-13" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-13</span> <span class="badge minor">Minor</span> <code>src/components/Administration.jsx:8</code></p>
+<h3>All registrations loaded without pagination and kept in full</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (Architecture / données : pagination, durée de conservation limitée) ; CNUMR BP on pagination and data retention</dd>
+<dt>Finding</dt><dd><p>The administration table downloads every registration (name, e-mail, phone, event) at once, with no page size or limit. The whole history is transferred and rendered on each visit, which also keeps personal data in the browser memory longer than the task requires.</p></dd>
+<dt>Extract</dt><dd><pre><code>adminApi.get(&quot;/inscriptions&quot;).then((r) =&gt; setInscrits(r.data));</code></pre></dd>
+<dt>Fix</dt><dd><p>Paginate on the server and fetch one page at a time:<br>adminApi.get(&quot;/inscriptions&quot;, { params: { page, taille: 25 } }).then((r) =&gt; setInscrits(r.data));</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>placeholder</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-14" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-14</span> <span class="badge minor">Minor</span> <code>src/components/Bandeau.jsx:13</code></p>
+<h3>Banner carousel auto-plays on a 3-second timer</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (Fonctionnalités : animations et carrousels non automatiques) ; CNUMR BP on avoiding autoplay carousels</dd>
+<dt>Finding</dt><dd><p>The banner rotates automatically every 3 seconds for as long as the page is open, re-rendering the component and forcing a repaint with a 1 s opacity transition, even when the tab is in the background. Each rotation reveals an image that is already downloaded, which is the autoplay pattern the eco-design practices advise against.</p></dd>
+<dt>Extract</dt><dd><pre><code>const minuteur = setInterval(() =&gt; setCourant((c) =&gt; (c + 1) % IMAGES.length), 3000);</code></pre></dd>
+<dt>Fix</dt><dd><p>Stop the carousel when the tab is hidden, or give the user control and stop by default. At minimum pause on document.hidden and keep a single static image for users who prefer reduced motion:<br>if (document.hidden) return;   // inside the interval callback</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The 3-second setInterval at line 13 auto-rotates the banner with no non-autoplay alternative, a deviation from eco-design carousel practice. Its environmental impact is small (one small re-render and a 1 s opacity transition every 3 seconds), so it stays minor and is a separate Green IT problem from the accessibility finding A11Y-06 on the same line.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-15" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-15</span> <span class="badge minor">Minor</span> <code>src/components/Graphique.jsx:7</code></p>
+<h3>Chart.js registers every chart component for a single bar chart</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (Fonctionnalités : gadgets et bibliothèques limités au besoin) ; CNUMR BP on importing only the modules used</dd>
+<dt>Finding</dt><dd><p>All Chart.js controllers, elements, scales and plugins are registered, although the page only draws one bar chart (line 41). This defeats tree-shaking of chart.js 4.4.0 and adds unused code to the bundle that is loaded when the statistics tab is opened.</p></dd>
+<dt>Extract</dt><dd><pre><code>Chart.register(...registerables);</code></pre></dd>
+<dt>Fix</dt><dd><p>Register only what is used:<br>import { Chart, BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend } from &quot;chart.js&quot;;<br>Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip, Legend);</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 7 calls Chart.register(...registerables), which registers every Chart.js component although only a bar chart is drawn. The description is inaccurate in one respect: App.jsx line 7 imports Graphique statically (no lazy import), so the code is in the main bundle at startup rather than loaded when the statistics tab opens. The unused-code waste itself is real, so the finding is kept at minor.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-16" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-16</span> <span class="badge minor">Minor</span> <code>src/components/ListeEvenements.jsx:2</code></p>
+<h3>Lodash imported whole for three array helpers</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (Fonctionnalités / dépendances : bibliothèque adaptée au besoin) ; CNUMR BP on importing only the functions used</dd>
+<dt>Finding</dt><dd><p>lodash (4.17.20) is imported with its default CommonJS export, which prevents tree-shaking, so the whole library goes into the bundle. It is used only for _.filter, _.orderBy and _.xor (lines 15-22), which have native equivalents. The dependency is also listed in package.json line 17.</p></dd>
+<dt>Extract</dt><dd><pre><code>import _ from &quot;lodash&quot;;</code></pre></dd>
+<dt>Fix</dt><dd><p>Replace with native array methods and remove lodash from package.json:<br>const visibles = evenements<br>  .filter((e) =&gt; !categorie || e.categorie === categorie)<br>  .sort((a, b) =&gt; new Date(a.date) - new Date(b.date));<br>const basculerFavori = (id) =&gt; setFavoris((f) =&gt; (f.includes(id) ? f.filter((x) =&gt; x !== id) : [...f, id]));</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 2 uses the default import import _ from &quot;lodash&quot;, and package.json line 17 pins lodash 4.17.20; the file only uses _.filter, _.orderBy and _.xor, which have native equivalents. The default import of the CommonJS build limits tree-shaking, so the impact is a low-severity bundle-size deviation.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-17" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-17</span> <span class="badge minor">Minor</span> <code>src/components/ListeEvenements.jsx:12</code></p>
+<h3>Events list fetched in full with no pagination, filtered in memory</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (Architecture / données : pagination et limitation des données transférées) ; CNUMR BP on pagination of lists</dd>
+<dt>Finding</dt><dd><p>The client requests every event with no limit or date range, then filters by category (line 16) and sorts (lines 15-19) in JavaScript. Transfer and memory grow with the total history of the association, while the user only sees a few upcoming events in one category.</p></dd>
+<dt>Extract</dt><dd><pre><code>api.get(&quot;/evenements&quot;).then((reponse) =&gt; setEvenements(reponse.data));</code></pre></dd>
+<dt>Fix</dt><dd><p>Ask the server for what is shown, and paginate or filter by date and category:<br>api.get(&quot;/evenements&quot;, { params: { categorie, depuis: new Date().toISOString().slice(0, 10), limite: 20, page } })<br>Keep the sort on the server (ORDER BY date) as well.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span> Severity revised from major to minor.</p><p>The client does request the whole /evenements collection without parameters and filters/sorts in memory (lines 15-19), but the backend is not in the repo, so whether the API paginates or the data volume is significant cannot be determined. The impact is real but its magnitude is unquantified, so the major severity is downgraded to minor.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-18" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-18</span> <span class="badge minor">Minor</span> <code>src/components/ListeEvenements.jsx:29</code></p>
+<h3>Event posters loaded eagerly, no lazy loading or dimensions</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (Contenus : images, chargement différé) ; CNUMR BP on lazy loading of images below the fold</dd>
+<dt>Finding</dt><dd><p>Every event poster is requested as soon as the list renders, including those far below the fold, with no loading=&quot;lazy&quot;, no width/height and no srcset. Posters are displayed at 160 px wide (app.css line 84), so a full-size original is wasted for each card. The poster sizes are not in the inventory, so the weight cannot be quantified here.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;img src={evenement.affiche} className=&quot;affiche&quot; /&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Declare the displayed size and let the browser defer off-screen images:<br>&lt;img src={evenement.affiche} className=&quot;affiche&quot; width=&quot;160&quot; loading=&quot;lazy&quot; decoding=&quot;async&quot; alt=&quot;&quot; /&gt;<br>Serve a resized version (around 320 px wide) when the API provides one.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The img at line 29 has no loading=&quot;lazy&quot;, width or height, and app.css lines 83-86 display .affiche at 160px wide, so full-size posters are fetched for every card. Impact depends on unknown poster sizes, which fits the minor severity.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-19" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-19</span> <span class="badge minor">Minor</span> <code>src/main.jsx:5</code></p>
+<h3>Complete Font Awesome library imported for five icons</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (Contenus / polices : icônes et polices limitées au besoin) ; CNUMR BP on icon libraries and web fonts</dd>
+<dt>Finding</dt><dd><p>all.css imports the whole Font Awesome catalogue (solid, regular, brands and v4 compatibility) for five icons used in the app: fa-arrow-up, fa-heart (solid and regular), fa-chevron-down and fa-trash. The dist build ships the complete set of fonts (fa-solid-900 woff2 152.8 kB, fa-brands ttf 203.1 kB, fa-solid ttf 409.9 kB, and others) and a 335.1 kB CSS file with bootstrap.</p></dd>
+<dt>Extract</dt><dd><pre><code>import &quot;@fortawesome/fontawesome-free/css/all.css&quot;;</code></pre></dd>
+<dt>Fix</dt><dd><p>Import only the styles that are needed (solid.css and regular.css, not all.css), or replace the five icons with inline SVGs:<br>import &quot;@fortawesome/fontawesome-free/css/solid.css&quot;;<br>import &quot;@fortawesome/fontawesome-free/css/regular.css&quot;;</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span> Severity revised from major to minor.</p><p>The app uses only five Font Awesome icons (fa-arrow-up, fa-solid/fa-regular fa-heart, fa-chevron-down, fa-solid fa-trash), so importing all.css is unnecessary. However, the unused brands and v4 font files are emitted in dist but only fetched by browsers when a glyph needs them (woff2 is preferred over ttf), so the per-visit waste is mainly the extra CSS rather than the several hundred kB of fonts the finding stresses; severity lowered to minor.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-20" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-20</span> <span class="badge minor">Minor</span> <code>vite.config.js:11</code></p>
+<h3>Source maps shipped to production (3.78 MB)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (Hébergement / livraison : livrer uniquement le nécessaire) ; CNUMR BP on minification and not shipping build artefacts</dd>
+<dt>Finding</dt><dd><p>The build produces dist/assets/index-B_TXm7Th.js.map of 3.78 MB, which the CI uploads to the production host with every other file in dist/ (deploy.yml line 27-29). The map is not needed to run the app, adds storage and transfer, and exposes the full source code. Note the bundle itself is 949.9 kB minified.</p></dd>
+<dt>Extract</dt><dd><pre><code>sourcemap: true,</code></pre></dd>
+<dt>Fix</dt><dd><p>Disable source maps for production builds, or generate them without publishing them:<br>build: { sourcemap: false }   // or &quot;hidden&quot; and upload them only to an error tracker</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span> Severity revised from major to minor.</p><p>The 3.78 MB dist/assets/index-B_TXm7Th.js.map exists and is uploaded by the CI with all of dist/, as stated. However the map is only downloaded when developer tools are open, not on every visit, so the Green IT impact is a storage/deployment waste rather than a massive per-visit waste; downgraded from major to minor. Its security aspect is covered by SEC-16, but the waste angle is distinct, so it is not a duplicate.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-21" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-21</span> <span class="badge minor">Minor</span> <code>vite.config.js:12</code></p>
+<h3>Chunk size warning disabled to hide an oversized bundle</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (Hébergement / livraison : taille des ressources maîtrisée) ; CNUMR BP on keeping JavaScript bundles small</dd>
+<dt>Finding</dt><dd><p>The warning limit is raised from its default 500 kB to 5000 kB, so the build no longer reports a 949.9 kB JavaScript bundle. The warning is the signal that would have flagged the unused libraries (jQuery, moment locales, lodash, Bootstrap JS) described above.</p></dd>
+<dt>Extract</dt><dd><pre><code>chunkSizeWarningLimit: 5000,</code></pre></dd>
+<dt>Fix</dt><dd><p>Remove the override, and split the heavy dependencies into a lazily loaded chunk (for example the chart, loaded only with the statistics tab):<br>const Graphique = React.lazy(() =&gt; import(&quot;./components/Graphique&quot;));</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>vite.config.js line 12 indeed sets chunkSizeWarningLimit: 5000, and the built dist/assets/index-B_TXm7Th.js is 949.9 kB, which would otherwise exceed the 500 kB default warning. The claim that the warning would have flagged unused libraries is an inference, but the suppression of the size signal is real; minor is the right severity.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article></section>
+<h2>Findings rejected by the verification</h2>
+<p>These findings were proposed by an axis agent then rejected by the review. They are listed for transparency: they do not count in the summary.</p>
+<div class="table-card card"><table>
+<thead><tr><th scope="col">Id</th><th scope="col">Axis</th><th scope="col">Proposed finding</th><th scope="col">Location</th><th scope="col">Reason for rejection</th></tr></thead>
+<tbody><tr><td>REJ-01</td><td>Accessibility</td><td>Banner caption (white on image without overlay) may fail contrast</td><td><code>src/styles/app.css:68</code></td><td><p>The finding itself admits the contrast was not measured and depends on unknown pixels of the banner photos (public/img/bandeau-1..3.png, 1920x800 PNG); no evidence of an actual failure is provided, so the issue is speculative. The pre-scan&#39;s &quot;white background&quot; premise is indeed wrong, but that does not establish a violation.</p></td></tr><tr><td>REJ-02</td><td>Green IT</td><td>Docker container runs the Vite dev server in production</td><td><code>Dockerfile:8</code></td><td><p>The claim that the container serves production visitors is speculative: the CI workflow (deploy.yml) only builds and uploads dist/ over FTP without using Docker, and README.md states &quot;Projet pédagogique : ne pas déployer&quot;, so the image has no production deployment path in the repo. The dev-server choice is a dev-environment concern, not a demonstrated production waste.</p></td></tr></tbody>
+</table></div>
+<h2>Method and limits</h2>
+<ol>
+<li><strong>Inventory</strong> (code, no model): file tree, weight and dimensions of the files, detection of generated code, npm manifests, <code>gitleaks</code> and <code>npm audit</code>.</li>
+<li><strong>One agent per axis</strong>: each one explores the repository on its own with read tools and a checklist taken from the standards (RGAA/WCAG, OWASP, RGESN/CNUMR).</li>
+<li><strong>Verification</strong>: an automatic check finds each quoted extract in its file and realigns the line number; then a contradicting agent reads the code again and confirms, corrects or rejects each finding.</li>
+<li><strong>Report</strong>: sorted by axis and severity, with a summary written from the retained findings only.</li>
+</ol>
+<p>The audit is static: the code is neither run nor rendered in a browser. Contrasts are computed from the colors declared in the CSS, and weights are those of the repository files, not those of a loaded page. The values of the quoted secrets are masked.</p>
+
+<details class="card"><summary>Accessibility agent summary</summary><p>## Accessibility audit: summary</p><p>I recorded 23 findings. I read every source file for this axis in full: <code>index.html</code>, <code>src/App.jsx</code>, the six components in <code>src/components/</code>, <code>src/styles/app.css</code>, and the entry points <code>src/main.jsx</code> and <code>src/config.js</code>. I also checked <code>public/img/logo.svg</code> (it contains the word &quot;Assos&quot;, which is why its missing alt is reported) and the generated <code>dist/index.html</code>. I did not read the minified JS bundle or the source map, since they are generated. A final search for ARIA, tabindex, keyboard handlers, viewport zoom locks and media found nothing beyond the already-reviewed <code>aria-hidden</code> in <code>Administration.jsx</code>.</p><p>**Findings by severity**<br>- **Critical (3):** the view navigation in <code>App.jsx</code> is built from clickable divs, so the Statistiques and Administration views cannot be reached by keyboard. The category filter in <code>FiltreCategorie.jsx</code> has the same problem. The icon-only buttons in <code>BoutonIcone.jsx</code> have no accessible name.<br>- **Major (12):** missing <code>lang</code>, missing skip link, logo and event posters without alt, banner images without alt, carousel that cannot be paused, login fields labelled only by placeholder, login error shown only by colour, chart with no text alternative, global focus outline removed, and contrast failures on the event date/place text (2.50:1) and footer text (1.85:1). The banner caption (white on the photos) is also major, but see the caveat below.<br>- **Minor (8):** generic page title, missing h1 on two views, new-tab link not announced, missing autocomplete, favourite toggle without pressed state, light chart bars (1.14:1), infinite pulsation with no reduced-motion handling, and a duplicate-free set of smaller items already listed in the findings.</p><p>**Corrections to the automatic pre-scan**<br>- The pre-scan reports no landmarks and no headings on <code>index.html</code>. That is because it does not include <code>App.jsx</code>: the rendered app does have <code>&lt;header&gt;</code>, <code>&lt;nav&gt;</code>, <code>&lt;main&gt;</code> and <code>&lt;footer&gt;</code>, and one h1 in the agenda view.<br>- The <code>&lt;boutonicone onclick&gt;</code> items at <code>App.jsx:58</code> and <code>ListeEvenements.jsx:35</code> are false positives. <code>BoutonIcone</code> renders a real <code>&lt;button&gt;</code>, which is keyboard operable. Its real problem (no name) is reported once, on <code>BoutonIcone.jsx:3</code>.<br>- The <code>.bandeau-texte</code> ratio (1.00:1) uses the browser&#39;s default white, not the real background. The text sits on the banner photos with no overlay, so I reported it. The actual ratio depends on the pixels under the text.</p><p>**Correction to one of my own findings**<br>- The footer finding (<code>app.css:130</code>) says the &quot;Annuaire des associations&quot; link is not blue by default. That is wrong. The link has no colour in the CSS, so it keeps the browser&#39;s default link colour, which passes contrast. The finding itself is about the footer paragraphs, which do fail at 1.85:1, so it stands; the parenthetical remark about the link should be disregarded.</p><p>**What I could not verify without running the code or a browser**<br>- The real contrast of the white banner caption over each of the three PNG images (binary, not measurable here). Run axe or a colour picker on each image.<br>- Actual rendering of the focus state after removing the outline, and the real behaviour of the carousel, the chart and the login error message.<br>- Contrast of Bootstrap&#39;s <code>btn-danger</code> button in the admin table, which depends on the Bootstrap version actually loaded. I did not check it.<br>- <code>dist/index.html</code> is generated and has the same missing <code>lang</code>; I did not report it separately.</p><p>**Outside my axis (not reported)**<br>- <code>src/config.js</code> contains a hard-coded admin JWT (gitleaks finding), which belongs to the security axis.<br>- <code>index.html</code> loads three third-party trackers (Google Tag Manager, Hotjar, Facebook), which is a privacy and performance question.<br>- <code>ListeEvenements.jsx</code> calls <code>useEffect</code> without a dependency array, so the events request runs on every render. This is a performance issue.</p></details><details class="card"><summary>Security agent summary</summary><p>The security audit is complete. I reported 21 findings: 3 critical, 12 major and 6 minor.</p><p>**What I examined**<br>- Every source file in <code>src/</code> (config, API client, auth, admin, event list, filters, chart, banner, entry point), plus <code>index.html</code>, <code>package.json</code>, <code>vite.config.js</code>, <code>Dockerfile</code>, <code>.github/workflows/deploy.yml</code>, <code>.gitignore</code>, <code>.gitattributes</code> and the README.<br>- The gitleaks results. The token in <code>src/config.js:4</code> is confirmed in the source and found by gitleaks in the bundle and source map too. I searched the bundle and map for the token and did not read the 950 kB bundle or the 3.78 MB map line by line.<br>- The npm audit results: I reported one finding per vulnerable direct dependency (axios, lodash, moment, vite). I did not run <code>npm audit</code> myself, so these rest on the inventory.<br>- Greps for <code>innerHTML</code>, <code>dangerouslySetInnerHTML</code>, <code>eval</code>, <code>exec</code>, <code>localStorage</code>, <code>Math.random</code>, weak hashes and <code>http://</code>/<code>ftp://</code> URLs. Only one <code>dangerouslySetInnerHTML</code> exists.</p><p>**Main risks**<br>- A non-expiring admin JWT is hardcoded in the source and shipped in the public bundle and source map. The admin API is called from the browser with it.<br>- The deploy workflow runs on <code>pull_request_target</code>, checks out PR code and holds the production FTP secrets.<br>- Event descriptions are rendered as raw HTML (stored XSS), and the JWT sits in localStorage next to unsecured third-party scripts.</p><p>**What I could not verify from the repository**<br>- Server-side checks: the role check, brute-force protection, token expiry and revocation, and the handling of the <code>/admin</code> routes all live in a backend that is not in this repo. The client-side and token findings are established, but whether the server enforces the role cannot be confirmed here.<br>- HTTP response headers of the FTP-hosted site (CSP, HSTS, TLS settings) and whether the live API actually accepts <code>http://</code>.<br>- Whether the <code>dist/</code> directory is actually tracked by git: it is not in <code>.gitignore</code>, but I did not run <code>git ls-files</code>.</p><p>**Outside my axis (for the other agents)**<br>- <code>ListeEvenements.jsx:12-13</code>: the <code>useEffect</code> has no dependency array, so the event list is re-fetched on every render. It may loop indefinitely against the API.<br>- The README says &quot;ne pas déployer&quot; while the CI deploys to production on every push to main.<br>- The accessibility pre-scan items are not covered here.</p></details><details class="card"><summary>Green IT agent summary</summary><p>The audit of the Green IT axis is complete. I recorded 22 findings: 2 critical, 8 major and 12 minor.</p><p>**What I examined:** every source file relevant to the axis (<code>src/</code> components, <code>api.js</code>, <code>config.js</code>, <code>main.jsx</code>, <code>App.jsx</code>, <code>app.css</code>), <code>index.html</code>, <code>vite.config.js</code>, <code>package.json</code>, <code>Dockerfile</code>, <code>.github/workflows/deploy.yml</code>, <code>.gitignore</code>, and the generated <code>dist/index.html</code>. I used the inventory&#39;s sizes and dimensions for the weight figures and checked dependency usage with targeted searches. The generated bundle and map were not read line by line, only assessed by presence and weight.</p><p>**Main findings:**<br>- **Critical:** the events list in <code>ListeEvenements.jsx</code> has a <code>useEffect</code> with no dependency array, so it re-requests <code>/evenements</code> after every render, in an endless loop.<br>- **Critical:** the banner loads three PNGs totalling about 10.8 MB, two of which are hidden at first paint. It needs WebP or AVIF, responsive sizes and lazy loading.<br>- **Major:** the statistics chart polls every 5 seconds, whether or not the tab is visible.<br>- **Major:** Google Analytics, Hotjar and the Facebook pixel are loaded synchronously in <code>index.html</code>.<br>- **Major:** the 3.78 MB source map is published with every build.<br>- **Major:** jQuery serves one scroll animation, the moment locales bundle all languages for one French format, and the full Bootstrap CSS and JS and the full Font Awesome library are loaded for a handful of classes and icons.<br>- **Major:** the Docker image runs the Vite dev server, uses unpinned <code>node:latest</code> with no multi-stage build, and <code>dist/</code> and its duplicated images are committed to git.</p><p>**What I could not verify from the repository:**<br>- Whether the hosting sends gzip or brotli compression and HTTP cache headers. No server or hosting configuration exists in the repo.<br>- The real weight of event posters and API payloads, which are not in the inventory.<br>- The actual request loop and the number of requests per minute, which need a browser session to measure.<br>- The exact weight saved by WebP conversion and by removing unused libraries. These are estimates until measured with a build.</p><p>**Observed outside my axis, passed on:**<br>- A hardcoded admin token in <code>src/config.js</code> (line 4), which gitleaks also flagged.<br>- <code>deploy.yml</code> line 26 prints the FTP user and password to the log.<br>- The CI uses <code>pull_request_target</code> and checks out the pull request head.<br>- <code>axios</code>, <code>lodash</code>, <code>moment</code>, <code>vite</code> and <code>esbuild</code> have known vulnerabilities.<br>- The accessibility pre-scan items.</p></details>
+<p class="muted">Cost of the audit: 110 model requests in 245 s, 1,167,395 input tokens (including 829,123 read from the cache) and 153,936 output tokens.</p>
+<details class="card"><summary>Inventory given to the agents</summary><pre><code>Repository: audit-04-spa-react (commit 0ffb5e5)
+40 files, 27.53 MB in total (excluding .git and node_modules).
+
+## Files
+- .gitattributes — 60 B, 5 lines
+- .github/workflows/deploy.yml — 750 B, 30 lines
+- .gitignore — 24 B, 3 lines
+- dist/assets/fa-brands-400-C99Yv4gD.woff2 — 114.6 kB, binary, GENERATED
+- dist/assets/fa-brands-400-DtZKBM2a.ttf — 203.1 kB, binary, GENERATED
+- dist/assets/fa-regular-400-BMFokQJ2.ttf — 66.4 kB, binary, GENERATED
+- dist/assets/fa-regular-400-OOsPf1xj.woff2 — 24.9 kB, binary, GENERATED
+- dist/assets/fa-solid-900-DAI24fNt.woff2 — 152.8 kB, binary, GENERATED
+- dist/assets/fa-solid-900-DM0teJdg.ttf — 409.9 kB, binary, GENERATED
+- dist/assets/fa-v4compatibility-aR9vOKaP.woff2 — 4.7 kB, binary, GENERATED
+- dist/assets/fa-v4compatibility-F0dlVTLQ.ttf — 10.6 kB, binary, GENERATED
+- dist/assets/index-B_TXm7Th.js — 949.9 kB, 253 lines, GENERATED
+- dist/assets/index-B_TXm7Th.js.map — 3.78 MB, 1 lines, GENERATED
+- dist/assets/index-DgmLivYl.css — 335.1 kB, 10 lines, GENERATED
+- dist/img/bandeau-1.png — 3.12 MB, binary, image 1920×800 px, GENERATED
+- dist/img/bandeau-2.png — 3.84 MB, binary, image 1920×800 px, GENERATED
+- dist/img/bandeau-3.png — 3.81 MB, binary, image 1920×800 px, GENERATED
+- dist/img/logo.svg — 271 B, 2 lines, GENERATED
+- dist/index.html — 829 B, 18 lines, GENERATED
+- Dockerfile — 122 B, 9 lines
+- index.html — 731 B, 17 lines
+- package.json — 570 B, 28 lines
+- public/img/bandeau-1.png — 3.12 MB, binary, image 1920×800 px
+- public/img/bandeau-2.png — 3.84 MB, binary, image 1920×800 px
+- public/img/bandeau-3.png — 3.81 MB, binary, image 1920×800 px
+- public/img/logo.svg — 271 B, 2 lines
+- README.md — 408 B, 22 lines
+- src/api.js — 575 B, 23 lines
+- src/App.jsx — 2.2 kB, 63 lines
+- src/components/Administration.jsx — 1.3 kB, 47 lines
+- src/components/Bandeau.jsx — 840 B, 26 lines
+- src/components/BoutonIcone.jsx — 200 B, 8 lines
+- src/components/Connexion.jsx — 1.4 kB, 55 lines
+- src/components/FiltreCategorie.jsx — 824 B, 28 lines
+- src/components/Graphique.jsx — 1.4 kB, 46 lines
+- src/components/ListeEvenements.jsx — 1.4 kB, 45 lines
+- src/config.js — 452 B, 9 lines
+- src/main.jsx — 384 B, 15 lines
+- src/styles/app.css — 1.7 kB, 132 lines
+- vite.config.js — 255 B, 15 lines
+
+## npm manifests
+- package.json (agenda-assos) — lockfile MISSING
+  - dependencies: @fortawesome/fontawesome-free@6.5.1, axios@0.21.1, bootstrap@5.3.2, chart.js@4.4.0, jquery@3.6.0, lodash@4.17.20, moment@2.29.1, react@18.2.0, react-chartjs-2@5.2.0, react-dom@18.2.0
+  - devDependencies: @vitejs/plugin-react@4.3.4, vite@5.4.11
+
+## gitleaks (secret detection)
+- src/config.js:4 — jwt — Uncovered a JSON Web Token, which may lead to unauthorized access to web applications and sensitive user data.
+- dist/assets/index-B_TXm7Th.js:234 — jwt — Uncovered a JSON Web Token, which may lead to unauthorized access to web applications and sensitive user data.
+- dist/assets/index-B_TXm7Th.js.map:1 — jwt — Uncovered a JSON Web Token, which may lead to unauthorized access to web applications and sensitive user data.
+
+## npm audit (known vulnerabilities of the dependencies)
+Direct dependencies (declared in the package.json):
+- axios &lt;=0.32.0 — high — Axios Cross-Site Request Forgery Vulnerability; axios Inefficient Regular Expression Complexity vulnerability; axios Requests Vulnerable To Possible SSRF and Credential Leakage via Absolute URL; Axios has a NO_PROXY Hostname Normalization Bypass that Leads to SSRF — fix: axios@0.21.4 [package.json]
+- lodash &lt;=4.17.23 — high — Command Injection in lodash; Regular Expression Denial of Service (ReDoS) in lodash; lodash vulnerable to Code Injection via `_.template` imports key names; Lodash has Prototype Pollution Vulnerability in `_.unset`, `_.omit`, and `_.pullAt` functions — fix: lodash@4.18.1 [package.json]
+- moment &lt;=2.29.3 — high — Path Traversal: &#39;dir/../../filename&#39; in moment.locale; Moment.js vulnerable to Inefficient Regular Expression Complexity — fix: moment@2.31.0 [package.json]
+- vite &lt;=6.4.3 — high — Websites were able to send any requests to the development server and read the response in vite; Vite bypasses server.fs.deny when using ?raw??; Vite has an `server.fs.deny` bypass with an invalid `request-target`; Vite&#39;s server.fs.deny bypassed with /. for files under project root — fix: vite@5.4.21 [package.json]
+Vulnerable transitive dependencies (pulled by the previous ones): esbuild (moderate).
+
+## Accessibility pre-scan
+Static pre-scan computed by code, for the accessibility agent. These are starting points: check each one in the file before reporting it, and look for what a static scan cannot see. Headings inside a template loop are counted once.
+
+### Pages (templates assembled with their includes)
+- index.html
+  - &lt;html lang&gt;: MISSING (index.html:2)
+  - &lt;title&gt;: &quot;Agenda des assos&quot;
+  - landmarks: none (no &lt;main&gt;)
+  - headings: none; 0 h1
+  - skip link as first link: no
+
+### Elements and focus
+- src/App.jsx:26 — img without alt — &lt;img src=&quot;/img/logo.svg&quot;&gt; has no alt attribute
+- src/App.jsx:28 — clickable non-interactive element — &lt;div onclick&gt; without role and tabindex: not reachable or usable with the keyboard
+- src/App.jsx:29 — clickable non-interactive element — &lt;div onclick&gt; without role and tabindex: not reachable or usable with the keyboard
+- src/App.jsx:31 — clickable non-interactive element — &lt;div onclick&gt; without role and tabindex: not reachable or usable with the keyboard
+- src/App.jsx:58 — clickable non-interactive element — &lt;boutonicone onclick&gt; without role and tabindex: not reachable or usable with the keyboard
+- src/components/Bandeau.jsx:20 — img without alt — &lt;img src=&quot;image.src&quot;&gt; has no alt attribute
+- src/components/BoutonIcone.jsx:3 — button without accessible name — &lt;button&gt; has no text, no image alt and no aria-label
+- src/components/Connexion.jsx:37 — form field without label — &lt;input type=&quot;email&quot; name=&quot;?&quot;&gt; has no &lt;label for&gt;, wrapping label, aria-label or aria-labelledby (only a placeholder: &quot;E-mail&quot;)
+- src/components/Connexion.jsx:44 — form field without label — &lt;input type=&quot;password&quot; name=&quot;?&quot;&gt; has no &lt;label for&gt;, wrapping label, aria-label or aria-labelledby (only a placeholder: &quot;Mot de passe&quot;)
+- src/components/FiltreCategorie.jsx:14 — clickable non-interactive element — &lt;div onclick&gt; without role and tabindex: not reachable or usable with the keyboard
+- src/components/FiltreCategorie.jsx:19 — clickable non-interactive element — &lt;div onclick&gt; without role and tabindex: not reachable or usable with the keyboard
+- src/components/FiltreCategorie.jsx:21 — clickable non-interactive element — &lt;div onclick&gt; without role and tabindex: not reachable or usable with the keyboard
+- src/components/ListeEvenements.jsx:29 — img without alt — &lt;img src=&quot;evenement.affiche&quot;&gt; has no alt attribute
+- src/components/ListeEvenements.jsx:35 — clickable non-interactive element — &lt;boutonicone onclick&gt; without role and tabindex: not reachable or usable with the keyboard
+- src/styles/app.css:15 — focus indicator removed — &quot;*:focus&quot; sets outline: none !important (the same rule declares another style: check it is a visible replacement)
+
+### Contrast (WCAG 1.4.3, computed from the declared CSS colors: 4 text/background pair(s) checked)
+Failing, background declared in the CSS (reliable):
+- src/styles/app.css:130 — &quot;.pied&quot; — text #b0b8c1 on #f4f6f8 (background of the same rule) — 1.85:1, required 4.5:1
+Failing if the background is the assumed one: the element has no background of its own, so find in the markup the element it sits on (parent with a background color or an image) before reporting:
+- src/styles/app.css:68 — &quot;.bandeau-texte&quot; — text #ffffff on #ffffff (no background declared, browser white) — 1.00:1, required 3:1
+- src/styles/app.css:90 — &quot;.date, .lieu&quot; — text #9aa5b1 on #ffffff (no background declared, browser white) — 2.50:1, required 4.5:1</code></pre></details>
+</main>
+</body>
+</html>

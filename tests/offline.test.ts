@@ -8,10 +8,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {after, before, test} from 'node:test';
+import {stripToolResidue} from '../src/agents.ts';
 import {renderHtmlReport, renderRichText} from '../src/html.ts';
 import {buildInventory, formatInventory} from '../src/inventory.ts';
 import {buildRunDirectoryName, numberFindings, renderReport} from '../src/report.ts';
-import {maskSecrets, maskSecretsDeep, registerKnownSecrets} from '../src/secrets.ts';
+import {collectSecretValues, maskSecrets, maskSecretsDeep, registerKnownSecrets} from '../src/secrets.ts';
 import {createReadTools} from '../src/tools.ts';
 import {emptyUsage, type Finding, type Inventory} from '../src/types.ts';
 import {checkExtracts} from '../src/verification.ts';
@@ -232,4 +233,37 @@ test('the HTML report escapes repository content, masks secrets and needs no scr
 test('rich text keeps code blocks and inline code, and escapes the rest', () => {
     assert.equal(renderRichText('Use `<b>` here.'), '<p>Use <code>&lt;b&gt;</code> here.</p>');
     assert.equal(renderRichText('A\n\nB'), '<p>A</p><p>B</p>');
+});
+
+test('the end of a tool call left in a text field is removed, quoted tags are kept', () => {
+    assert.equal(
+        stripToolResidue('Line 40 is a plain div.\n</justification>\n</invoke>'),
+        'Line 40 is a plain div.'
+    );
+    assert.equal(
+        stripToolResidue('Replace it with <button>Order</button>'),
+        'Replace it with <button>Order</button>'
+    );
+    assert.equal(stripToolResidue('The list is closed by </ul>'), 'The list is closed by </ul>');
+});
+
+test('values assigned to a sensitive name are collected, plain words and markup are not', () => {
+    const source = [
+        'const SECRET = process.env.JWT_SECRET || "fixture-secret-01";',
+        'motDePasseBenevoles: "Fixture93!",',
+        'SMTP_PASSWORD=Fixture-Smtp-2023!',
+        '<input type="password" class="form-control" name="motdepasse">',
+        'const passwordLabel = "Password";',
+        'TOKEN_URL=https://example.org/token'
+    ].join('\n');
+    assert.deepEqual(collectSecretValues(source).sort(), [
+        'Fixture-Smtp-2023!',
+        'Fixture93!',
+        'fixture-secret-01'
+    ]);
+    registerKnownSecrets(collectSecretValues(source));
+    assert.equal(
+        maskSecrets('Line 9 holds the plain-text password "Fixture93!" for volunteers.'),
+        'Line 9 holds the plain-text password "Fix*******" for volunteers.'
+    );
 });
