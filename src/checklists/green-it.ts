@@ -13,4 +13,16 @@ Checklist:
 - Delivery: no compression (gzip/brotli); no HTTP cache (Cache-Control, ETag) on static files; no minification in production; source maps or build files committed to the repository; heavy Docker image (full base image, no multi-stage build, devDependencies in production); CI that redoes everything without a cache.
 - Functional sobriety: costly gadget feature (interactive map, chart, carousel) for a simple need; data collected or kept without a limit.
 
-Back every weight-related finding with the figures of the inventory (size in kB/MB, dimensions).`;
+Back every weight-related finding with the figures of the inventory (size in kB/MB, dimensions).
+
+Using the "Green IT facts" section of the inventory:
+- It is computed by code: each line is a lead, not a finding. Open the file, check the line, then decide. Go through every lead; the facts do not replace reading the files.
+- Dependency usage: a large library (moment, axios, lodash, jQuery, request…) imported for 1 or 2 uses is a finding: name the native replacement (Intl.DateTimeFormat, fetch, Array methods, querySelector). A package "never imported" may still be used indirectly (view engine such as ejs, CLI such as eslint, config): check before reporting it.
+- Third-party resources marked "shared template" are loaded on every page. Check whether the pages actually need them: a library whose container is hidden (display: none) or used on one page only is loaded for nothing; an icon library loaded in full for a few icons is a finding.
+- A network, database or await call inside a loop of a request handler is repeated for every item on every request (N+1): critical when it calls an external API without a cache.
+- Polling: compare the delay with how often the data really changes, and check whether it stops (clearInterval, document.hidden / visibilitychange).
+
+Calibration:
+- Report what is wasteful in this repository, not the absence of every possible optimization. A good practice already in place (compression, HTTP cache with maxAge, pagination with LIMIT, native APIs, light SVG images) is not a finding: mention it in your final summary.
+- A repository that is mostly clean has few Green IT findings, mostly minor. Do not inflate severities to fill the report.
+- Critical is for systematic waste: assets of several MB on a page, an external call per item on every request, polling every few seconds without end. A single missing attribute or a 60 s polling interval is minor.`;
