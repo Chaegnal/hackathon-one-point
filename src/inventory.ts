@@ -9,6 +9,7 @@ import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {registerKnownSecrets} from './secrets.ts';
 import type {Inventory, PackageManifest, RepoFile, SecretLeak, ToolResult, Vulnerability} from './types.ts';
 
 const IGNORED_DIRECTORIES = new Set(['.git', 'node_modules']);
@@ -184,7 +185,9 @@ function runGitleaks(root: string): ToolResult<SecretLeak> {
             {stdio: 'ignore', timeout: EXTERNAL_TOOL_TIMEOUT_MS}
         );
         const rawLeaks = JSON.parse(fs.readFileSync(reportPath, 'utf8')) as Array<Record<string, unknown>>;
-        // `Secret` and `Match` are dropped on purpose: the report must not copy the secrets.
+        // `Secret` is only kept in memory, to mask it in everything the audit writes: the report must not
+        // copy the secrets.
+        registerKnownSecrets(rawLeaks.map((leak) => String(leak.Secret ?? '')));
         const results = rawLeaks
             .map((leak) => ({
                 file: path.relative(root, String(leak.File)).split(path.sep).join('/'),
