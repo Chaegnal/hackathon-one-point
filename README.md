@@ -18,6 +18,13 @@ directory contains:
 - `inventory.md`: the inventory given to the agents;
 - `traces/`: for each agent, the prompts sent, all its tool calls and its answers.
 
+Test runs on the warm-up repository (the evaluated repositories are not audited yet):
+
+| Repository | Model | Report |
+|---|---|---|
+| `audit-00-echauffement` | `claude-opus-5-5` | [REPORT.md](reports/audit-00-echauffement/2026-12-04_09-30-22Z/REPORT.md) |
+| `audit-00-echauffement` | `claude-haiku-5-5` | [REPORT.md](reports/audit-00-echauffement/2026-12-04_09-41-39Z/REPORT.md) |
+
 ## How it works
 
 ```
