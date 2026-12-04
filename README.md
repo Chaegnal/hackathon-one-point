@@ -138,8 +138,7 @@ no violation). Two runs of a repository can be compared (fixed, new, still there
 from the page with its log streamed live.
 It has no dependency and nothing leaves the machine except the calls the audit itself makes to the model.
 The server only listens on `127.0.0.1` and answers only requests addressed to it, and audits can only be
-launched from the Studio page itself, so another web site cannot spend the API credits. To show it to teammates on the same network, `npm run studio -- --share` also listens on the local
-network, read-only (no audit can be launched from another machine). Options: `--port`,
+launched from the Studio page itself, so another web site cannot spend the API credits. Options: `--port`,
 `--reports <directory>`, `--repos <directory>` (where the repositories are cloned, default `../repos`).
 
 Grades come from a penalty per axis (critical 10, major 4, minor 1): A ≤ 2, B ≤ 8, C ≤ 20, D ≤ 40, E above.
