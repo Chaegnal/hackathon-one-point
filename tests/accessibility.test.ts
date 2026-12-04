@@ -132,3 +132,46 @@ test('the pre-scan text does not quote URL query strings', () => {
     assert.ok(!text.includes('SECRET123'));
     assert.ok(text.includes('MISSING (views/partials/header.ejs:2)'));
 });
+
+test('content replaced by a script without aria-live, and motion without reduced motion, are listed', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-dynamic-'));
+    try {
+        const files: Record<string, string> = {
+            'index.html': [
+                '<html lang="en"><body><main>',
+                '<p id="results"></p>',
+                '<p id="status" role="status"></p>',
+                '<div id="live" aria-live="polite"></div>',
+                '</main></body></html>'
+            ].join('\n'),
+            'app.js': [
+                'document.getElementById("results").innerHTML = html;',
+                'document.getElementById("status").textContent = "Saved";',
+                '$("#live").text("Updated");',
+                'window.addEventListener("scroll", function () { card.style.opacity = 0.3; });'
+            ].join('\n'),
+            'style.css': '.card { transition: transform 0.2s; }'
+        };
+        for (const [filePath, content] of Object.entries(files)) {
+            fs.writeFileSync(path.join(directory, filePath), content);
+        }
+        const repoFiles = Object.entries(files).map(([filePath, content]) => ({
+            path: filePath,
+            bytes: Buffer.byteLength(content),
+            isBinary: false,
+            lineCount: content.split('\n').length,
+            isGenerated: false,
+            isGitTracked: true
+        }));
+        const found = scanAccessibility(directory, repoFiles).facts.map(
+            (fact) => `${fact.file}:${fact.line} ${fact.check}`
+        );
+        assert.ok(found.includes('index.html:2 dynamic content not announced'));
+        assert.ok(!found.some((fact) => fact.startsWith('index.html:3 ')), 'role="status" is announced');
+        assert.ok(!found.some((fact) => fact.startsWith('index.html:4 ')), 'aria-live is announced');
+        assert.ok(found.includes('style.css:1 motion without prefers-reduced-motion'));
+        assert.ok(found.includes('app.js:4 motion without prefers-reduced-motion'));
+    } finally {
+        fs.rmSync(directory, {recursive: true, force: true});
+    }
+});
