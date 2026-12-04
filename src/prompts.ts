@@ -62,6 +62,8 @@ For each finding of the list:
 
 The "extract_check" field of each finding says whether the quoted extract was found as is in the file by an automatic check. If it is "not found", be especially careful: the finding may have been invented.
 
+A finding with a "git_history" field was not written by an agent: gitleaks found a secret in a past commit, in a file deleted since, so read_file cannot open it. Read it with read_history_file instead. The value of the secret is masked: judge from the context. Confirm it when the line gives a value to a real credential of the project (a key, a token, a password, a connection string). Reject it when the value is an example, a placeholder, a test fixture, a public identifier or a hash, not something that grants access. Do not lower its severity only because the file was deleted: the history stays readable.
+
 A finding that is exact but has the wrong severity is confirmed with the corrected severity: it is not rejected. Two findings on the same line but on two different axes are not duplicates if they describe two different problems.
 
 Give a verdict for every finding of the list, without exception, then finish with one summary sentence.

@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import Anthropic from '@anthropic-ai/sdk';
 import {AgentRunError, AXIS_FACTS, AXIS_RETRY_DELAY_MS, runAxisAgentWithRetry} from './agents.ts';
+import {historyLeakFindings} from './history.ts';
 import {renderHtmlReport} from './html.ts';
 import {buildInventory, formatInventory} from './inventory.ts';
 import {
@@ -111,7 +112,7 @@ async function main(): Promise<void> {
     const inventory = buildInventory(root, {isNpmAuditEnabled: config.isNpmAuditEnabled});
     const inventoryText = formatInventory(inventory);
     console.log(
-        `  ${inventory.files.length} files, ${inventory.gitleaks.results.length} gitleaks secret(s), ${inventory.npmAudit.results.length} vulnerable dependencies`
+        `  ${inventory.files.length} files, ${inventory.gitleaks.results.length} gitleaks secret(s) + ${inventory.gitleaksHistory.results.length} removed but still in the git history, ${inventory.npmAudit.results.length} vulnerable dependencies`
     );
 
     const outputDirectory = path.resolve(
@@ -159,7 +160,11 @@ async function main(): Promise<void> {
             return result;
         })
     );
-    const findings: Finding[] = axisResults.flatMap((result) => result.findings);
+    // The secrets of the git history are findings built by code: they are verified and graded like the others.
+    const findings: Finding[] = [
+        ...axisResults.flatMap((result) => result.findings),
+        ...historyLeakFindings(inventory)
+    ];
     findings.forEach((finding, index) => (finding.id = `C${index + 1}`));
     const axisTraces: Trace[] = axisResults.map((result) => result.trace);
 

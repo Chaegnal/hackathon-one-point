@@ -52,7 +52,8 @@ demanding. The delivered reports will be generated with `claude-opus-5-5`:
              │
    1. INVENTORY (code, no model)                        src/inventory.ts
       file tree, weights, image dimensions,
-      generated code, package.json, gitleaks, npm audit
+      generated code, package.json, npm audit,
+      gitleaks on the files and on the git history
       accessibility pre-scan: page outlines with their   src/accessibility.ts
       includes, unnamed elements, focus, contrast ratios
       facts for one agent only, leads to check:
@@ -104,6 +105,13 @@ A few design choices:
 - **Secrets are not published again.** The value of quoted secrets is masked in the report, in
   `findings.json` and in the traces. This masking relies on usual patterns: it does not cover every way of
   writing a secret.
+- **A deleted secret is still leaked.** gitleaks also scans the history of the audited commit
+  (`gitleaks git`). A secret committed then deleted is no longer in the committed files, so no agent can
+  quote it: the code turns it into a critical Security finding, with the commit that added it. It counts in
+  the grade and the quality gate like any finding, and the contradicting agent reads the deleted file as it
+  was in that commit (secret masked) to reject a false positive. "Deleted" means absent from every committed
+  file of the repository, not only of the audited folder; a local copy in an untracked file (a `.env` taken
+  out of git) does not hide it.
 
 ## Running an audit
 
