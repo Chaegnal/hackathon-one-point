@@ -81,7 +81,7 @@ before(() => {
     const git = (...args: string[]) => execFileSync('git', ['-C', root, ...args], {stdio: 'ignore'});
     git('init', '-q');
     git('add', '-A');
-    inventory = buildInventory(root, {isNpmAuditEnabled: false});
+    inventory = buildInventory(root, {isNpmAuditEnabled: false, isSemgrepEnabled: false});
 });
 
 after(() => {
@@ -105,7 +105,7 @@ test('read tools refuse a path outside the inventory', async () => {
 
 test('a search with catastrophic backtracking is interrupted', async () => {
     fs.writeFileSync(path.join(root, 'long.txt'), `${'a'.repeat(40)}!`);
-    const withLongFile = buildInventory(root, {isNpmAuditEnabled: false});
+    const withLongFile = buildInventory(root, {isNpmAuditEnabled: false, isSemgrepEnabled: false});
     const tool = createReadTools(withLongFile, () => {}).find((candidate) => candidate.name === 'search');
     const result = String(await tool?.run({pattern: '^(a+)+$'}, undefined as never));
     assert.match(result, /^Error: the search was interrupted/);
@@ -165,6 +165,7 @@ test('the report keeps multi-line fixes inside their list item and masks secrets
             effort: 'high',
             isVerificationEnabled: true,
             isNpmAuditEnabled: false,
+            isSemgrepEnabled: false,
             maxIterations: 1
         },
         retained,
@@ -187,7 +188,8 @@ test('the report keeps multi-line fixes inside their list item and masks secrets
         report,
         /- \*\*Extract\*\* · `index\.html:1`\n\n  ```html\n[^\n]+\n  ```\n- \*\*Finding:\*\*[^\n]+\n- \*\*Fix:\*\*/
     );
-    assert.match(report, /\n- \*\*Rule:\*\* OWASP A03:2021\n- \*\*Verification:\*\*/);
+    assert.match(report, /\n- \*\*Rule:\*\* OWASP A03:2021\n- \*\*Why it holds:\*\* Seen, duplicate of /);
+    assert.doesNotMatch(report, /confirmed by review/i);
     assert.doesNotMatch(report, /supersecret123/);
     assert.match(report, /Generated on 2026-12-04 at 10:00 UTC/);
 });
@@ -203,7 +205,7 @@ test('the release of the audited repository is read from its git tags', () => {
     const git = (...args: string[]) => execFileSync('git', ['-C', root, ...args], {stdio: 'ignore'});
     git('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'init');
     git('tag', 'v1.2.0');
-    const tagged = buildInventory(root, {isNpmAuditEnabled: false});
+    const tagged = buildInventory(root, {isNpmAuditEnabled: false, isSemgrepEnabled: false});
     assert.equal(tagged.release, 'v1.2.0');
     assert.match(formatInventory(tagged), /^Repository: .* \(release v1\.2\.0, commit [0-9a-f]+\)/);
 });
@@ -235,6 +237,7 @@ test('the HTML report escapes repository content, masks secrets and needs no scr
             effort: 'high',
             isVerificationEnabled: true,
             isNpmAuditEnabled: false,
+            isSemgrepEnabled: false,
             maxIterations: 1
         },
         retained,
@@ -256,15 +259,30 @@ test('the HTML report escapes repository content, masks secrets and needs no scr
     assert.doesNotMatch(html, /<script|<img|onerror="|supersecret123|https?:\/\//);
     assert.match(
         html,
-        /<pre><code>element\.textContent = value;<\/code><\/pre><p>Keep <code>innerHTML<\/code> out\.<\/p>/
+        /How to fix<\/span><div class="rich"><p>Keep <code>innerHTML<\/code> out\.<\/p><\/div><div class="code"><div class="name">Suggested code for <code>[^<]+<\/code><\/div><pre[^>]*><code>element\.textContent = value;<\/code><\/pre>/
     );
     assert.match(html, /New dependency:<\/strong> this fix adds <code>dompurify<\/code>/);
     assert.match(html, /id="filter-axis-security" checked/);
+    assert.match(html, /<input type="checkbox" id="theme-dark">/, 'light by default, dark on demand');
+    assert.doesNotMatch(html, /prefers-color-scheme/);
+    assert.match(html, /10 for a critical one, 4 for a major one, 1 for a minor one/);
+    assert.match(
+        html,
+        /<td>0 to 2<\/td>.*<td>3 to 8<\/td>.*<td>9 to 20<\/td>.*<td>21 to 40<\/td>.*<td>more than 40<\/td>/,
+        'the grade help states the scale that grade() applies'
+    );
 });
 
 test('rich text keeps code blocks and inline code, and escapes the rest', () => {
     assert.equal(renderRichText('Use `<b>` here.'), '<p>Use <code>&lt;b&gt;</code> here.</p>');
     assert.equal(renderRichText('A\n\nB'), '<p>A</p><p>B</p>');
+});
+
+test('rich text shows unquoted HTML tags, calls and file names as code', () => {
+    assert.equal(
+        renderRichText('Give <div class="x"> a role, call init() in src/app.js.'),
+        '<p>Give <code>&lt;div class=&quot;x&quot;&gt;</code> a role, call <code>init()</code> in <code>src/app.js</code>.</p>'
+    );
 });
 
 test('the end of a tool call left in a text field is removed, quoted tags are kept', () => {
@@ -385,6 +403,7 @@ test('an axis agent that failed is flagged in the Markdown and HTML reports', ()
             effort: 'high' as const,
             isVerificationEnabled: true,
             isNpmAuditEnabled: false,
+            isSemgrepEnabled: false,
             maxIterations: 1
         },
         retained: [],
@@ -580,4 +599,15 @@ test('the verifier receives the npm audit results of a package.json, and only th
     // A manifest that was not audited is not presented as clean.
     assert.equal(describeNpmAuditFacts(audited, 'api/package.json'), '');
     assert.equal(describeNpmAuditFacts(inventory, 'package.json'), '');
+});
+
+test('no pause control and an update not announced are two accessibility findings for the agent and the verifier', () => {
+    const rule = 'Distinct problems, never duplicates of each other';
+    assert.ok(buildAxisSystemPrompt('accessibility').includes(rule));
+    assert.ok(VERIFIER_SYSTEM_PROMPT.includes(rule));
+    assert.ok(
+        buildAxisSystemPrompt('accessibility').includes(
+            '"content updated automatically" fact of the pre-scan gets its own finding'
+        )
+    );
 });

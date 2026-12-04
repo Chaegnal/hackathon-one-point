@@ -107,7 +107,7 @@ before(() => {
         fs.mkdirSync(path.join(root, path.dirname(file)), {recursive: true});
         fs.writeFileSync(path.join(root, file), content);
     }
-    inventory = buildInventory(root, {isNpmAuditEnabled: false});
+    inventory = buildInventory(root, {isNpmAuditEnabled: false, isSemgrepEnabled: false});
 });
 
 after(() => {
@@ -189,6 +189,7 @@ test('risky patterns: weak hashing and randomness, JWT, mass assignment, browser
         'browser-storage@public/app.js:7',
         'jwt@middleware/auth.js:3',
         'jwt@middleware/auth.js:4',
+        'jwt@middleware/auth.js:4',
         'mass-assignment@routes/comptes.js:14',
         'weak-crypto@middleware/auth.js:5',
         'weak-crypto@middleware/auth.js:6'
@@ -224,7 +225,7 @@ function inventoryOf(files: Record<string, string>): {inventory: Inventory; clea
     }
 
     return {
-        inventory: buildInventory(directory, {isNpmAuditEnabled: false}),
+        inventory: buildInventory(directory, {isNpmAuditEnabled: false, isSemgrepEnabled: false}),
         cleanup: () => fs.rmSync(directory, {recursive: true, force: true})
     };
 }

@@ -67,7 +67,8 @@ export function collectSecretValues(text: string): string[] {
     );
 }
 
-function maskValue(value: string): string {
+/** Keeps the first characters of a secret and hides the rest, whatever its length. */
+export function maskValue(value: string): string {
     const maskLength = Math.min(value.length - VISIBLE_CHARACTERS, MAX_MASK_LENGTH);
 
     return `${value.slice(0, VISIBLE_CHARACTERS)}${'*'.repeat(maskLength)}`;

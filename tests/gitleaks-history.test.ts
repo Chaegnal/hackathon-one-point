@@ -88,6 +88,7 @@ function reportData(inventory: Inventory, retained: Finding[] = []): ReportData 
             effort: 'high',
             isVerificationEnabled: true,
             isNpmAuditEnabled: false,
+            isSemgrepEnabled: false,
             maxIterations: 1
         },
         retained,
@@ -190,7 +191,7 @@ test('without a commit, the history is not scanned and the report says so', () =
     const root = makeDirectory();
     fs.writeFileSync(path.join(root, 'index.js'), 'console.log(1);\n');
     git(root, 'init', '-q');
-    const inventory = buildInventory(root, {isNpmAuditEnabled: false});
+    const inventory = buildInventory(root, {isNpmAuditEnabled: false, isSemgrepEnabled: false});
     assert.equal(inventory.gitleaksHistory.isAvailable, false);
     assert.equal(inventory.gitleaksHistory.note, 'no git history: the history was not scanned');
     assert.match(formatInventory(inventory), /## gitleaks on the git history[^\n]*\nNot run: no git history/);
@@ -200,7 +201,7 @@ test('without a commit, the history is not scanned and the report says so', () =
 test('outside a git repository, the history is not scanned', () => {
     const root = makeDirectory();
     fs.writeFileSync(path.join(root, 'index.js'), 'console.log(1);\n');
-    const inventory = buildInventory(root, {isNpmAuditEnabled: false});
+    const inventory = buildInventory(root, {isNpmAuditEnabled: false, isSemgrepEnabled: false});
     assert.equal(inventory.gitleaksHistory.isAvailable, false);
     assert.deepEqual(inventory.gitleaksHistory.results, []);
 });
@@ -210,7 +211,7 @@ test('a history without removed secret gives no finding', () => {
     fs.writeFileSync(path.join(root, 'index.js'), 'console.log(1);\n');
     git(root, 'init', '-q');
     commitAll(root, 'init', '2026-01-01T00:00:00Z');
-    const inventory = buildInventory(root, {isNpmAuditEnabled: false});
+    const inventory = buildInventory(root, {isNpmAuditEnabled: false, isSemgrepEnabled: false});
     assert.deepEqual(historyLeakFindings(inventory), []);
 });
 
@@ -225,7 +226,7 @@ test(
         const addingCommit = commitAll(root, 'add config', '2026-01-15T10:00:00Z');
         fs.rmSync(path.join(root, 'old-config.js'));
         commitAll(root, 'remove the key', '2026-02-01T10:00:00Z');
-        const inventory = buildInventory(root, {isNpmAuditEnabled: false});
+        const inventory = buildInventory(root, {isNpmAuditEnabled: false, isSemgrepEnabled: false});
 
         // The secret still in the files comes from the scan of the files only.
         assert.deepEqual(
@@ -353,7 +354,7 @@ test(
         git(root, 'rm', '-q', '--cached', '.env');
         fs.writeFileSync(path.join(root, '.gitignore'), '.env\n');
         commitAll(root, 'untrack env', '2026-02-01T10:00:00Z');
-        const inventory = buildInventory(root, {isNpmAuditEnabled: false});
+        const inventory = buildInventory(root, {isNpmAuditEnabled: false, isSemgrepEnabled: false});
 
         // The local copy is still reported as a current file...
         assert.deepEqual(
@@ -383,7 +384,7 @@ test(
         fs.writeFileSync(path.join(root, 'wip.js'), `const awsKey = "${CURRENT_SECRET}";\n`);
         git(root, 'add', 'wip.js');
         git(root, 'stash', '-q');
-        const inventory = buildInventory(root, {isNpmAuditEnabled: false});
+        const inventory = buildInventory(root, {isNpmAuditEnabled: false, isSemgrepEnabled: false});
         assert.equal(inventory.gitleaksHistory.isAvailable, true);
         assert.deepEqual(inventory.gitleaksHistory.results, []);
     }
@@ -404,7 +405,10 @@ test(
         commitAll(top, 'move the key out of app', '2026-02-01T10:00:00Z');
 
         // Audit of app/ only: the key is still committed in shared/, it was not removed.
-        const inventory = buildInventory(path.join(top, 'app'), {isNpmAuditEnabled: false});
+        const inventory = buildInventory(path.join(top, 'app'), {
+            isNpmAuditEnabled: false,
+            isSemgrepEnabled: false
+        });
         assert.equal(inventory.gitleaksHistory.isAvailable, true);
         assert.deepEqual(inventory.gitleaksHistory.results, []);
     }

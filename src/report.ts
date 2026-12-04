@@ -231,16 +231,26 @@ const escapeTableCell = (text: string): string => text.replace(/\|/g, '\\|').rep
 const formatListItemText = (text: string): string =>
     maskSecrets(text).replace(/\n/g, `\n${LIST_ITEM_INDENT}`);
 
-function describeVerification(finding: Finding): string {
+/**
+ * The review lines of a finding. A confirmed finding shows only what differs from one finding to the next: a
+ * revised severity and the justification. That every finding was reviewed is said once, at the top of the
+ * report. Empty when a confirmed finding has neither.
+ */
+function renderVerification(finding: Finding): string[] {
     if (finding.status !== 'confirmed') {
-        return 'not verified (the review gave no verdict on this finding)';
+        return ['- **Review:** not verified (the review gave no verdict on this finding)'];
     }
-    const severityChange = finding.initialSeverity
-        ? ` (severity revised: ${SEVERITY_LABELS[finding.initialSeverity]} → ${SEVERITY_LABELS[finding.severity]})`
-        : '';
-    const justification = finding.justification ? ` — ${formatListItemText(finding.justification)}` : '';
+    const lines: string[] = [];
+    if (finding.initialSeverity) {
+        lines.push(
+            `- **Severity revised by the review:** ${SEVERITY_LABELS[finding.initialSeverity]} → ${SEVERITY_LABELS[finding.severity]}`
+        );
+    }
+    if (finding.justification?.trim()) {
+        lines.push(`- **Why it holds:** ${formatListItemText(finding.justification)}`);
+    }
 
-    return `confirmed by review${severityChange}${justification}`;
+    return lines;
 }
 
 /**
@@ -319,7 +329,7 @@ function renderFinding(finding: Finding, inventory: Inventory): string {
         `- **Finding:** ${formatListItemText(finding.description)}`,
         ...renderFix(finding),
         `- **Rule:** ${finding.rule}`,
-        `- **Verification:** ${describeVerification(finding)}`
+        ...renderVerification(finding)
     );
 
     return lines.join('\n');
@@ -421,7 +431,7 @@ function renderMethodSection(inventory: Inventory, axisTraces: Trace[]): string[
     const lines: string[] = [
         '## Method and limits',
         '',
-        '1. **Inventory** (code, no model): file tree, weight and dimensions of the files, detection of generated code, npm manifests, `gitleaks` (current files and git history) and `npm audit`.',
+        '1. **Inventory** (code, no model): file tree, weight and dimensions of the files, detection of generated code, npm manifests, `gitleaks` (current files and git history), `semgrep` (static analysis) and `npm audit`.',
         '2. **One agent per axis**: each one explores the repository on its own with read tools (`list_files`, `read_file`, `search`) and a checklist taken from the standards (RGAA/WCAG, OWASP, RGESN/CNUMR).',
         '3. **Verification**: an automatic check finds each quoted extract in its file and realigns the line number; then a contradicting agent reads the code again and confirms, corrects or rejects each finding.',
         '4. **Report**: sorted by axis and severity, with a summary written from the retained findings only.',
@@ -435,6 +445,9 @@ function renderMethodSection(inventory: Inventory, axisTraces: Trace[]): string[
     // When gitleaks is missing, both scans fail for the same reason: the line above already says it.
     if (inventory.gitleaksHistory.note && inventory.gitleaksHistory.note !== inventory.gitleaks.note) {
         lines.push(`- gitleaks on the git history: ${inventory.gitleaksHistory.note}.`);
+    }
+    if (inventory.semgrep.note) {
+        lines.push(`- ${inventory.semgrep.note}.`);
     }
     if (inventory.npmAudit.note) {
         lines.push(`- ${inventory.npmAudit.note}.`);
