@@ -525,11 +525,29 @@ test('personal data fields without autocomplete and links that open a new window
                 '</form>'
             ].join('\n'),
             'contact.html': '<input type="text" id="contact-nom" name="contact-nom">',
+            'inscription.html': '<input type="password" name="mdp">',
+            'login.html': '<input type="password" name="password">\n<input name="userName">',
+            'account.html': [
+                '<input type="password" name="old_password">',
+                '<input type="password" name="password">',
+                '<input type="password" name="password_confirm">',
+                '<input name="user_prenom">',
+                '<input name="user_nom">',
+                '<textarea name="adresse"></textarea>'
+            ].join('\n'),
+            'product.html': [
+                '<input name="company_name">',
+                '<input name="file-name">',
+                '<input name="search-name">'
+            ].join('\n'),
+            'App.jsx': 'export default () => <a href="https://f.example" target={"_blank"}>F</a>;',
             'links.html': [
                 '<a href="https://a.example" target="_blank">Partners</a>',
                 '<a href="https://b.example" target="_blank">Bus 21<span class="sr-only"> (nouvelle fenêtre)</span></a>',
                 '<a href="https://c.example" target="_blank" aria-label="Map (opens in a new tab)"><i class="icon"></i></a>',
-                '<a href="/about">About</a>'
+                '<a href="/about">About</a>',
+                '<a href="https://d.example" target="_blank">Découvre une sélection</a>',
+                '<a href="https://e.example" target="_blank"><abbr title="Portable Document Format">PDF</abbr> (new tab)</a>'
             ].join('\n')
         };
         for (const [filePath, content] of Object.entries(files)) {
@@ -559,10 +577,27 @@ test('personal data fields without autocomplete and links that open a new window
         assert.ok(!autocomplete.has('signup.html:6'), 'a search criterion is not personal data');
         assert.ok(!autocomplete.has('signup.html:7'));
         assert.equal(autocomplete.get('contact.html:1'), 'name', 'nom alone is the full name');
+        assert.equal(autocomplete.get('inscription.html:1'), 'new-password', 'a sign-up page');
+        assert.equal(autocomplete.get('login.html:1'), 'current-password');
+        assert.equal(autocomplete.get('login.html:2'), 'username');
+        assert.equal(autocomplete.get('account.html:1'), 'current-password', 'the old password');
+        assert.equal(autocomplete.get('account.html:2'), 'new-password', 'several password fields');
+        assert.equal(autocomplete.get('account.html:3'), 'new-password');
+        assert.equal(autocomplete.get('account.html:4'), 'given-name');
+        assert.equal(autocomplete.get('account.html:5'), 'family-name', 'prefixed nom next to prenom');
+        assert.equal(autocomplete.get('account.html:6'), 'street-address', 'a textarea');
+        assert.ok(
+            ![...autocomplete.keys()].some((key) => key.startsWith('product.html')),
+            'a name that is not a person name'
+        );
         const newWindow = facts
             .filter((fact) => fact.check === 'new window not announced')
             .map((fact) => `${fact.file}:${fact.line}`);
-        assert.deepEqual(newWindow, ['links.html:1'], 'warned in hidden text or aria-label');
+        assert.deepEqual(
+            newWindow.sort(),
+            ['App.jsx:1', 'links.html:1', 'links.html:5'],
+            'warned in hidden text or aria-label'
+        );
     } finally {
         fs.rmSync(directory, {recursive: true, force: true});
     }

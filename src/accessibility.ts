@@ -65,7 +65,7 @@ const STYLE_FILES = /\.css$/i;
 const SCRIPT_FILES = /\.(js|mjs|cjs|ts|jsx|tsx|vue|svelte)$/i;
 // Text that warns that a link opens a new window or tab (French and English).
 const NEW_WINDOW_WARNING =
-    /nouvelle\s+fen[eê]tre|nouvel\s+onglet|new\s+(window|tab)|external\s+(link|site)|lien\s+externe|ouvre\s+(un|une)/i;
+    /nouvelle\s+fen[eê]tre|nouvel\s+onglet|new\s+(window|tab)|external\s+(link|site)|lien\s+externe|\bouvre\s+(dans\s+)?une?\s+(nouvelle|autre)\b/i;
 // Personal data fields and the autocomplete value they need (WCAG 1.3.5).
 const PERSONAL_DATA: Array<[RegExp, string]> = [
     [/^(e-?mail|mail|courriel)$/, 'email'],
@@ -76,11 +76,18 @@ const PERSONAL_DATA: Array<[RegExp, string]> = [
     [/^(adresse|address|street|rue)$/, 'street-address'],
     [/^(code-?postal|cp|postal-?code|zip)$/, 'postal-code'],
     [/^(naissance|date-?de-?naissance|birth-?date|birthday|bday|dob)$/, 'bday'],
-    [/^(username|login|identifiant|pseudo)$/, 'username'],
+    [/^(user-?name|login|identifiant|pseudo)$/, 'username'],
     [/^(password|mot-?de-?passe|mdp|pass)$/, 'current-password']
 ];
-const FIRST_NAME_FIELD =
-    /\b(name|id)\s*=\s*["'{]?\s*["']?(prenom|pr[eé]nom|first-?name|firstName|given-?name)\b/i;
+// "name" and "nom" also name things (company_name, file-name): after another word, only these keep them personal.
+const PERSON_WORDS =
+    /^(contact|user|utilisateur|client|customer|member|membre|billing|shipping|facturation|livraison|passager|passenger|conducteur|driver|input|field|form|your|votre)$/;
+const PERSON_NAME_PURPOSES = ['name', 'family-name'];
+const FORM_FIELDS = ['input', 'textarea', 'select'];
+// A password that is being chosen, not the one already known: its field, or the page it is on.
+const NEW_PASSWORD_FIELD = /new|nouveau|confirm|repeat|retype|verif/i;
+const KNOWN_PASSWORD_FIELD = /old|current|ancien|actuel/i;
+const SIGN_UP_FILE = /sign-?up|regist|inscription|create-?account/i;
 const COMPONENT_FILES = /\.(jsx|tsx|vue|svelte)$/i;
 /** At or below this period, a timer that changes the page is reported as auto-updating content (WCAG 2.2.2). */
 const AUTO_UPDATE_MAX_MS = 10_000;
@@ -202,8 +209,8 @@ function fieldName(attributes: string): string {
     return name ? `name="${name}"` : `type="${getAttribute(attributes, 'type') ?? 'text'}"`;
 }
 
-/** The autocomplete value a field needs when it asks for personal data, from its type, name or id. */
-function personalDataPurpose(attributes: string, hasFirstNameField: boolean): string | null {
+/** The personal data a field asks for, as an autocomplete value, from its type, name or id. */
+function personalDataPurpose(attributes: string): string | null {
     const type = (getAttribute(attributes, 'type') ?? 'text').toLowerCase();
     if (type === 'email') {
         return 'email';
@@ -223,18 +230,50 @@ function personalDataPurpose(attributes: string, hasFirstNameField: boolean): st
             .replace(/([a-z])([A-Z])/g, '$1-$2')
             .toLowerCase()
             .normalize('NFD')
-            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[̀-ͯ]/g, '')
             .split(/[-_\s]+/);
-        for (const candidate of [words.join('-'), words[words.length - 1]]) {
-            const purpose = PERSONAL_DATA.find(([pattern]) => pattern.test(candidate));
-            if (purpose) {
-                // "nom" alone usually holds the full name; next to a "prenom" field, it is the family name.
-                return purpose[1] === 'family-name' && !hasFirstNameField ? 'name' : purpose[1];
-            }
+        const whole = PERSONAL_DATA.find(([pattern]) => pattern.test(words.join('-')));
+        if (whole) {
+            return whole[1];
+        }
+        const last = PERSONAL_DATA.find(([pattern]) => pattern.test(words[words.length - 1]));
+        if (
+            last &&
+            (!PERSON_NAME_PURPOSES.includes(last[1]) ||
+                words.slice(0, -1).every((word) => PERSON_WORDS.test(word)))
+        ) {
+            return last[1];
         }
     }
 
     return null;
+}
+
+/** What the page tells about a purpose: "nom" next to a "prenom" field, a password that is being chosen. */
+interface FormContext {
+    hasFirstNameField: boolean;
+    passwordFieldCount: number;
+    isSignUpFile: boolean;
+}
+
+/** The autocomplete value a personal data field needs, null when the field asks for none. */
+function autocompleteValue(attributes: string, context: FormContext): string | null {
+    const purpose = personalDataPurpose(attributes);
+    if (purpose === 'family-name' && !context.hasFirstNameField) {
+        // "nom" alone usually holds the full name; next to a "prenom" field, it is the family name.
+        return 'name';
+    }
+    if (purpose === 'current-password') {
+        const field = `${getAttribute(attributes, 'name') ?? ''} ${getAttribute(attributes, 'id') ?? ''}`;
+        if (KNOWN_PASSWORD_FIELD.test(field)) {
+            return purpose;
+        }
+        if (NEW_PASSWORD_FIELD.test(field) || context.passwordFieldCount > 1 || context.isSignUpFile) {
+            return 'new-password';
+        }
+    }
+
+    return purpose;
 }
 
 function scanMarkupFile(file: string, source: string): AccessibilityFact[] {
@@ -252,6 +291,14 @@ function scanMarkupFile(file: string, source: string): AccessibilityFact[] {
     const ids = new Map<string, number[]>();
 
     const isComponentFile = COMPONENT_FILES.test(file);
+    const fieldPurposes = tags
+        .filter((tag) => FORM_FIELDS.includes(tag.name))
+        .map((tag) => personalDataPurpose(tag.attributes));
+    const formContext: FormContext = {
+        hasFirstNameField: fieldPurposes.includes('given-name'),
+        passwordFieldCount: fieldPurposes.filter((purpose) => purpose === 'current-password').length,
+        isSignUpFile: SIGN_UP_FILE.test(file)
+    };
     for (const tag of tags) {
         const {name, attributes, offset} = tag;
         // <BoutonIcone onClick> is a component, not an element: what it renders is checked in its own file.
@@ -303,19 +350,22 @@ function scanMarkupFile(file: string, source: string): AccessibilityFact[] {
                 );
             }
         }
-        if (name === 'input') {
-            const purpose = personalDataPurpose(attributes, FIRST_NAME_FIELD.test(text));
+        if (FORM_FIELDS.includes(name)) {
+            const purpose = autocompleteValue(attributes, formContext);
             if (purpose && getAttribute(attributes, 'autocomplete') === null) {
                 add(
                     offset,
                     'personal data field without autocomplete',
-                    `<input ${fieldName(attributes)}> asks for personal data but has no autocomplete attribute: add autocomplete="${purpose}" so that it can be filled in automatically`
+                    `<${name} ${fieldName(attributes)}> asks for personal data but has no autocomplete attribute: add autocomplete="${purpose}" so that it can be filled in automatically`
                 );
             }
         }
-        if (name === 'a' && (getAttribute(attributes, 'target') ?? '').toLowerCase() === '_blank') {
-            const close = text.indexOf('</a', tag.end);
-            const content = close >= 0 ? text.slice(tag.end, close) : '';
+        // target="_blank", and target={"_blank"} in JSX.
+        const target = (getAttribute(attributes, 'target') ?? '').replace(/["'`\s]/g, '').toLowerCase();
+        if (name === 'a' && target === '_blank') {
+            const rest = text.slice(tag.end, tag.end + MAX_TAG_LENGTH);
+            const close = rest.search(/<\/a\s*>/i);
+            const content = close >= 0 ? rest.slice(0, close) : '';
             const warning = [
                 content,
                 getAttribute(attributes, 'aria-label') ?? '',
