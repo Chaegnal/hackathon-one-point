@@ -11,7 +11,8 @@ import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import {betaZodTool} from '@anthropic-ai/sdk/helpers/beta/zod';
 import {cleanToolInput, runAgent} from './agents.ts';
-import {findFile, formatNpmAuditSection, readLines} from './inventory.ts';
+import {createHistoryTools} from './history.ts';
+import {findFile, formatNpmAuditSection, readLines, shortCommit} from './inventory.ts';
 import {VERIFIER_SYSTEM_PROMPT} from './prompts.ts';
 import {createReadTools} from './tools.ts';
 import {
@@ -34,6 +35,8 @@ const MIN_EXTRACT_LENGTH = 4;
 const MIN_LINE_COVERAGE = 0.5;
 const VERIFICATION_CONCURRENCY = 4;
 const REPOSITORY_GROUP = '(repository)';
+/** The findings of the git history are verified together, by one agent that can read past commits. */
+const HISTORY_GROUP = '(git history)';
 
 const normalizeWhitespace = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
@@ -51,7 +54,8 @@ function isExtractOnLine(extract: string, line: string): boolean {
 /** Deterministic check: mutates the findings in place. */
 export function checkExtracts(inventory: Inventory, findings: Finding[]): void {
     for (const finding of findings) {
-        if (finding.file === null) {
+        // A finding of the git history quotes a file that no longer exists: there is nothing to check here.
+        if (finding.file === null || finding.history) {
             continue;
         }
         const file = findFile(inventory, finding.file);
@@ -183,13 +187,24 @@ async function verifyGroup(
         line: finding.line,
         extract: finding.extract,
         extract_check: describeExtractCheck(finding),
+        ...(finding.history
+            ? {
+                  git_history: `file deleted since, added in commit ${shortCommit(finding.history.commit)}: use read_history_file`
+              }
+            : {}),
         rule: finding.rule,
         description: finding.description,
         fix_code: finding.fix_code,
         fix_note: finding.fix_note,
         new_dependency: finding.new_dependency
     }));
-    const scope = group[0]?.file ? `about the file "${group[0].file}"` : 'about the repository as a whole';
+    const isHistoryGroup = group.some((finding) => finding.history);
+    let scope = 'about the repository as a whole';
+    if (isHistoryGroup) {
+        scope = 'about secrets found in the git history, in files deleted since';
+    } else if (group[0]?.file) {
+        scope = `about the file "${group[0].file}"`;
+    }
 
     return runAgent(client, config, {
         agent: agentName,
@@ -197,6 +212,7 @@ async function verifyGroup(
         instruction: `Verify the following ${group.length} findings ${scope}.\n\n<findings>\n${JSON.stringify(list, null, 2)}\n</findings>${describeNpmAuditFacts(inventory, group[0]?.file ?? null)}`,
         tools: (journal) => [
             ...createReadTools(inventory, journal),
+            ...(isHistoryGroup ? createHistoryTools(inventory, group, journal) : []),
             betaZodTool({
                 name: 'submit_verdict',
                 description:
@@ -271,7 +287,7 @@ export async function verifyFindings(
         if (finding.status === 'rejected') {
             continue;
         }
-        const key = finding.file ?? REPOSITORY_GROUP;
+        const key = finding.history ? HISTORY_GROUP : (finding.file ?? REPOSITORY_GROUP);
         groups.set(key, [...(groups.get(key) ?? []), finding]);
     }
 

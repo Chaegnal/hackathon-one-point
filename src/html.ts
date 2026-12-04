@@ -355,6 +355,10 @@ function renderMethod(data: ReportData): string {
     if (!inventory.gitleaks.isAvailable) {
         notes.push(`gitleaks did not run: ${inventory.gitleaks.note}.`);
     }
+    // When gitleaks is missing, both scans fail for the same reason: the line above already says it.
+    if (inventory.gitleaksHistory.note && inventory.gitleaksHistory.note !== inventory.gitleaks.note) {
+        notes.push(`gitleaks on the git history: ${inventory.gitleaksHistory.note}.`);
+    }
     if (inventory.npmAudit.note) {
         notes.push(`${inventory.npmAudit.note}.`);
     }
@@ -392,7 +396,7 @@ function renderMethod(data: ReportData): string {
 
     return `<h2>Method and limits</h2>
 <ol>
-<li><strong>Inventory</strong> (code, no model): file tree, weight and dimensions of the files, detection of generated code, npm manifests, <code>gitleaks</code> and <code>npm audit</code>.</li>
+<li><strong>Inventory</strong> (code, no model): file tree, weight and dimensions of the files, detection of generated code, npm manifests, <code>gitleaks</code> (current files and git history) and <code>npm audit</code>.</li>
 <li><strong>One agent per axis</strong>: each one explores the repository on its own with read tools and a checklist taken from the standards (RGAA/WCAG, OWASP, RGESN/CNUMR).</li>
 <li><strong>Verification</strong>: an automatic check finds each quoted extract in its file and realigns the line number; then a contradicting agent reads the code again and confirms, corrects or rejects each finding.</li>
 <li><strong>Report</strong>: sorted by axis and severity, with a summary written from the retained findings only.</li>
