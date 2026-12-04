@@ -123,7 +123,7 @@ pre code { font-size: 1em; padding: 0; border: 0; background: none; overflow-wra
 .sev.none { color: var(--muted); }
 .sev.none::before { background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
 .sev.critical { color: var(--critical); } .sev.major { color: var(--major); } .sev.minor { color: var(--minor); }
-.confirmed { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--pass); font-weight: 600; }
+.revised { padding: 0.4rem 0.75rem; border-left: 3px solid var(--muted); font-weight: 600; }
 .gate { display: flex; align-items: center; gap: 0.9rem; padding: 1rem 1.25rem; border-radius: 14px; margin: 0 0 1.25rem; }
 .gate.pass { background: var(--pass-soft); color: var(--pass); }
 .gate.fail { background: var(--fail-soft); color: var(--fail); }
@@ -287,15 +287,23 @@ function renderFix(finding: Finding): string {
     return `<div class="fix"><span class="label">${icon('wrench')}How to fix</span>${note || code || dependency ? `${note}${code}${dependency}` : '<p>No fix given.</p>'}</div>`;
 }
 
-function describeVerification(finding: Finding): string {
+/**
+ * The review block of a finding card. A confirmed finding shows only what differs from one card to the next:
+ * the justification and a revised severity. That every finding was reviewed is said once, in the report
+ * header. Empty when a confirmed finding has neither.
+ */
+function renderVerification(finding: Finding): string {
     if (finding.status !== 'confirmed') {
-        return '<p>Not verified (the review gave no verdict on this finding).</p>';
+        return '<div><p class="label">Review</p><div class="rich"><p>Not verified (the review gave no verdict on this finding).</p></div></div>';
     }
     const severityChange = finding.initialSeverity
-        ? ` Severity revised from ${finding.initialSeverity} to ${finding.severity}.`
+        ? `<p class="revised">Severity revised from ${finding.initialSeverity} to ${finding.severity} by the review.</p>`
         : '';
+    const justification = finding.justification?.trim() ? renderRichText(finding.justification) : '';
 
-    return `<p><span class="confirmed">${icon('check')}Confirmed by review.</span>${severityChange}</p>${renderRichText(finding.justification ?? '')}`;
+    return severityChange || justification
+        ? `<div><p class="label">Why it holds</p><div class="rich">${severityChange}${justification}</div></div>`
+        : '';
 }
 
 function renderFinding(finding: Finding, inventory: Inventory): string {
@@ -314,7 +322,7 @@ function renderFinding(finding: Finding, inventory: Inventory): string {
 <div><p class="label">Problem</p><div class="rich">${renderRichText(finding.description)}</div></div>
 ${extract}
 ${renderFix(finding)}
-<div><p class="label">Review</p><div class="rich">${describeVerification(finding)}</div></div>
+${renderVerification(finding)}
 <p class="links"><span>${escapeHtml(finding.rule)}</span><a class="back" href="#findings">Back to the list</a></p>
 </div>
 </article>`;

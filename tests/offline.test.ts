@@ -188,7 +188,8 @@ test('the report keeps multi-line fixes inside their list item and masks secrets
         report,
         /- \*\*Extract\*\* · `index\.html:1`\n\n  ```html\n[^\n]+\n  ```\n- \*\*Finding:\*\*[^\n]+\n- \*\*Fix:\*\*/
     );
-    assert.match(report, /\n- \*\*Rule:\*\* OWASP A03:2021\n- \*\*Verification:\*\*/);
+    assert.match(report, /\n- \*\*Rule:\*\* OWASP A03:2021\n- \*\*Why it holds:\*\* Seen, duplicate of /);
+    assert.doesNotMatch(report, /confirmed by review/i);
     assert.doesNotMatch(report, /supersecret123/);
     assert.match(report, /Generated on 2026-12-04 at 10:00 UTC/);
 });

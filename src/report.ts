@@ -231,16 +231,26 @@ const escapeTableCell = (text: string): string => text.replace(/\|/g, '\\|').rep
 const formatListItemText = (text: string): string =>
     maskSecrets(text).replace(/\n/g, `\n${LIST_ITEM_INDENT}`);
 
-function describeVerification(finding: Finding): string {
+/**
+ * The review lines of a finding. A confirmed finding shows only what differs from one finding to the next: a
+ * revised severity and the justification. That every finding was reviewed is said once, at the top of the
+ * report. Empty when a confirmed finding has neither.
+ */
+function renderVerification(finding: Finding): string[] {
     if (finding.status !== 'confirmed') {
-        return 'not verified (the review gave no verdict on this finding)';
+        return ['- **Review:** not verified (the review gave no verdict on this finding)'];
     }
-    const severityChange = finding.initialSeverity
-        ? ` (severity revised: ${SEVERITY_LABELS[finding.initialSeverity]} → ${SEVERITY_LABELS[finding.severity]})`
-        : '';
-    const justification = finding.justification ? ` — ${formatListItemText(finding.justification)}` : '';
+    const lines: string[] = [];
+    if (finding.initialSeverity) {
+        lines.push(
+            `- **Severity revised by the review:** ${SEVERITY_LABELS[finding.initialSeverity]} → ${SEVERITY_LABELS[finding.severity]}`
+        );
+    }
+    if (finding.justification?.trim()) {
+        lines.push(`- **Why it holds:** ${formatListItemText(finding.justification)}`);
+    }
 
-    return `confirmed by review${severityChange}${justification}`;
+    return lines;
 }
 
 /**
@@ -319,7 +329,7 @@ function renderFinding(finding: Finding, inventory: Inventory): string {
         `- **Finding:** ${formatListItemText(finding.description)}`,
         ...renderFix(finding),
         `- **Rule:** ${finding.rule}`,
-        `- **Verification:** ${describeVerification(finding)}`
+        ...renderVerification(finding)
     );
 
     return lines.join('\n');
