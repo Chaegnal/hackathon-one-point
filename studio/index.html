@@ -1016,6 +1016,256 @@
                 display: none;
             }
 
+            /* Activity: audits running in the Studio, shown like CI jobs */
+            .top nav .activity-count {
+                display: inline-flex;
+                align-items: center;
+                gap: 0.35rem;
+                margin-left: 0.4rem;
+                padding: 0 0.45rem;
+                border-radius: 999px;
+                background: var(--accent-soft);
+                color: var(--accent);
+                font-size: 0.8rem;
+                font-weight: 700;
+                font-variant-numeric: tabular-nums;
+            }
+            .top nav .activity-count.unseen {
+                background: var(--pass-soft);
+                color: var(--pass);
+            }
+            .top nav .activity-count.unseen.failed {
+                background: var(--fail-soft);
+                color: var(--fail);
+            }
+            .spinner {
+                display: inline-block;
+                width: 0.85em;
+                height: 0.85em;
+                border-radius: 50%;
+                border: 2px solid currentColor;
+                border-right-color: transparent;
+                animation: spin 0.9s linear infinite;
+                flex: none;
+            }
+            @keyframes spin {
+                to {
+                    transform: rotate(360deg);
+                }
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .spinner {
+                    animation: none;
+                    border-right-color: currentColor;
+                    opacity: 0.6;
+                }
+            }
+            .status.running {
+                background: var(--accent-soft);
+                color: var(--accent);
+            }
+            .run-slot:empty {
+                display: none;
+            }
+            .run-slot a {
+                display: inline-flex;
+                align-items: center;
+                gap: 0.4rem;
+                color: var(--accent);
+                font-weight: 600;
+            }
+            .jobs {
+                display: flex;
+                flex-direction: column;
+                gap: 0.75rem;
+            }
+            .job {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) auto;
+                gap: 0.75rem 1rem;
+                align-items: center;
+                padding: 1rem 1.1rem;
+            }
+            .job h2 {
+                font-size: 1.05rem;
+                margin: 0;
+            }
+            .job h2 a {
+                color: inherit;
+                text-decoration: none;
+            }
+            .job h2 a:hover {
+                text-decoration: underline;
+            }
+            .job .meta {
+                margin-top: 0.15rem;
+                font-size: 0.88rem;
+            }
+            .job .pipeline {
+                grid-column: 1 / -1;
+            }
+            .pipeline {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.4rem;
+                margin: 0;
+                padding: 0;
+                list-style: none;
+            }
+            .pipeline li {
+                display: inline-flex;
+                align-items: center;
+                gap: 0.4rem;
+                padding: 0.2rem 0.65rem 0.2rem 0.45rem;
+                border: 1px solid var(--border);
+                border-radius: 999px;
+                font-size: 0.85rem;
+                color: var(--muted);
+                background: var(--surface);
+            }
+            .step-icon {
+                display: inline-grid;
+                place-items: center;
+                width: 1.25rem;
+                height: 1.25rem;
+                border-radius: 50%;
+                flex: none;
+                font-size: 0.75rem;
+            }
+            .step-pending .step-icon,
+            .step-skipped .step-icon {
+                border: 1.5px dashed var(--strong-border);
+                color: var(--muted);
+            }
+            .step-running .step-icon {
+                color: var(--accent);
+            }
+            .step-done .step-icon {
+                background: var(--pass);
+                color: var(--surface);
+            }
+            .step-failed .step-icon {
+                background: var(--fail);
+                color: var(--surface);
+            }
+            .pipeline li.step-running {
+                color: var(--accent);
+                border-color: var(--accent);
+            }
+            .pipeline li.step-done {
+                color: var(--text);
+            }
+            .pipeline li.step-failed {
+                color: var(--fail);
+                border-color: var(--fail);
+            }
+            /* The full pipeline of one audit: one card per step, like the jobs of a CI run */
+            .stages {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
+                gap: 0.75rem;
+                margin: 0 0 1.5rem;
+                padding: 0;
+                list-style: none;
+            }
+            .stage {
+                display: flex;
+                gap: 0.7rem;
+                align-items: flex-start;
+                padding: 0.85rem 1rem;
+                border-top: 3px solid var(--border);
+            }
+            .stage .step-icon {
+                width: 1.6rem;
+                height: 1.6rem;
+                font-size: 0.95rem;
+                margin-top: 0.1rem;
+            }
+            .stage b {
+                display: block;
+            }
+            .stage .detail {
+                display: block;
+                color: var(--muted);
+                font-size: 0.88rem;
+                font-variant-numeric: tabular-nums;
+            }
+            .stage.step-running {
+                border-top-color: var(--accent);
+            }
+            .stage.step-done {
+                border-top-color: var(--pass);
+            }
+            .stage.step-failed {
+                border-top-color: var(--fail);
+            }
+            .stage.step-pending,
+            .stage.step-skipped {
+                color: var(--muted);
+            }
+            details.log-box > summary {
+                cursor: pointer;
+                color: var(--accent);
+                width: fit-content;
+                margin-bottom: 0.75rem;
+            }
+            .actions {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.75rem;
+                align-items: center;
+                margin: 0 0 1.5rem;
+            }
+            /* Toasts: only the end of an audit, grouped, one at a time */
+            .toasts {
+                position: fixed;
+                right: 1rem;
+                bottom: 1rem;
+                z-index: 30;
+                display: flex;
+                flex-direction: column;
+                gap: 0.5rem;
+                width: min(24rem, calc(100vw - 2rem));
+            }
+            .toast {
+                display: flex;
+                gap: 0.75rem;
+                align-items: flex-start;
+                padding: 0.85rem 0.9rem 0.85rem 1rem;
+                border-left: 4px solid var(--pass);
+                box-shadow: 0 8px 24px rgba(16, 24, 40, 0.18);
+            }
+            .toast.failed {
+                border-left-color: var(--fail);
+            }
+            .toast .icon-svg {
+                margin-top: 0.25rem;
+                color: var(--pass);
+            }
+            .toast.failed .icon-svg {
+                color: var(--fail);
+            }
+            .toast p {
+                margin: 0;
+                flex: 1;
+            }
+            .toast a {
+                font-weight: 600;
+            }
+            .toast .close {
+                border: 0;
+                background: none;
+                padding: 0.25rem;
+                margin: -0.25rem -0.25rem 0 0;
+                color: var(--muted);
+                cursor: pointer;
+                border-radius: 6px;
+            }
+            .toast .close:hover {
+                color: var(--text);
+                background: var(--sunken);
+            }
+
             /* New audit */
             form.launch {
                 display: grid;
@@ -1105,12 +1355,16 @@
                     ><span class="brand-text">Audit Studio</span><span class="sr-only"> home</span></a
                 >
                 <nav aria-label="Main">
-                    <a href="#/" data-nav="home">Projects</a><a href="#/new" data-nav="new">New audit</a>
+                    <a href="#/" data-nav="home">Projects</a><a href="#/new" data-nav="new">New audit</a
+                    ><a href="#/audits" data-nav="audits" id="activity-link"
+                        >Activity<span id="activity-count"></span
+                    ></a>
                 </nav>
                 <button type="button" class="icon-button" id="theme"></button>
             </div>
         </header>
         <p class="sr-only" role="status" id="announce"></p>
+        <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
         <main id="view" tabindex="-1"><p class="muted">Loading…</p></main>
         <script>
             'use strict';
@@ -1294,7 +1548,7 @@
                         (run) => `<article class="card project">
     <div class="row"><h2><a href="#/project/${enc(run.repository)}">${esc(run.repository)}</a></h2>${gateStatus(run)}</div>
     <div class="grades">${AXES.map((a) => `<span><span class="grade sm grade-${run.axes[a.key].grade}" aria-hidden="true">${run.axes[a.key].grade}</span><span><span class="sr-only">${a.label}: grade ${run.axes[a.key].grade}</span><span aria-hidden="true">${a.label}</span></span></span>`).join('')}</div>
-    <div class="foot">${countsLine(totals(run.axes))}<span>${ago(run.date)}</span></div>
+    <div class="foot">${countsLine(totals(run.axes))}<span>${ago(run.date)}</span><span class="run-slot" data-repository="${esc(run.repository)}">${runningLink(run.repository)}</span></div>
 </article>`
                     )
                     .join('')}</div>
@@ -1706,6 +1960,7 @@ ${gradeHelp()}`;
         <option value="claude-opus-5-5">Opus: most thorough</option></select>
         <p class="hint" id="model-hint">Haiku costs about $0.05 to $0.10 per audit, Opus about $2 to $4. Use Opus for reports you deliver.</p></div>
     ${state.isAxisChoiceAvailable ? `<fieldset><legend>Axes</legend>${AXES.map((a) => `<label class="check"><input type="checkbox" name="axes" value="${a.key}" checked> ${a.label}</label>`).join('')}</fieldset>` : `<p class="hint">The three axes are audited: ${AXES.map((a) => a.label).join(', ')}.</p>`}
+    ${'Notification' in window ? `<label class="check"><input type="checkbox" id="notify"${localStorage.getItem('studio-notify') === 'on' ? ' checked' : ''}> Also send a system notification when an audit ends while this tab is in the background</label>` : ''}
     <div><button class="button" type="submit">Run the audit</button></div>
 </form>
 <div id="progress" class="section" hidden></div>`;
@@ -1713,6 +1968,13 @@ ${gradeHelp()}`;
                     event.preventDefault();
                     const form = new FormData(event.target);
                     const progress = view.querySelector('#progress');
+                    const notify = view.querySelector('#notify');
+                    if (notify) {
+                        localStorage.setItem('studio-notify', notify.checked ? 'on' : 'off');
+                        // Asked on the user's click only, never on page load.
+                        if (notify.checked && Notification.permission === 'default')
+                            Notification.requestPermission();
+                    }
                     progress.hidden = false;
                     const response = await fetch('/api/audits', {
                         method: 'POST',
@@ -1728,39 +1990,274 @@ ${gradeHelp()}`;
                         progress.innerHTML = `<p class="notice error" role="alert">${esc(result.error)}</p>`;
                         return;
                     }
-                    event.target.querySelector('button').disabled = true;
-                    progress.innerHTML = `<h2 role="status">Audit running <span class="muted" id="elapsed"></span></h2><p class="muted">A few minutes with Haiku, longer with Opus. You can leave this page: the audit keeps running.</p><div class="log" id="log" tabindex="0" aria-label="Audit log"></div>`;
-                    const log = progress.querySelector('#log');
-                    const started = Date.now();
-                    const timer = setInterval(() => {
-                        const el = progress.querySelector('#elapsed');
-                        if (el) el.textContent = `· ${Math.round((Date.now() - started) / 1000)} s`;
-                    }, 1000);
-                    liveSource = new EventSource(`/api/audits/${enc(result.id)}/events`);
-                    liveSource.addEventListener('line', (e) => {
-                        log.textContent += `${JSON.parse(e.data)}\n`;
-                        log.scrollTop = log.scrollHeight;
-                    });
-                    liveSource.addEventListener('end', async (e) => {
-                        clearInterval(timer);
-                        liveSource.close();
-                        const end = JSON.parse(e.data);
-                        if (end.status === 'done') {
-                            await refresh();
-                            location.hash = `#/project/${enc(end.result.repository)}/${enc(end.result.run)}`;
-                        } else if (end.result) {
-                            await refresh();
-                            progress.insertAdjacentHTML(
-                                'beforeend',
-                                `<p class="notice error" role="alert">The audit is incomplete, an axis failed: see the log above. <a href="#/project/${enc(end.result.repository)}/${enc(end.result.run)}">Open the partial report</a></p>`
-                            );
-                        } else
-                            progress.insertAdjacentHTML(
-                                'beforeend',
-                                `<p class="notice error" role="alert">The audit failed: see the log above.</p>`
-                            );
-                    });
+                    trackAudit(result.audit);
+                    location.hash = `#/audit/${enc(result.id)}`;
                 });
+            }
+
+            // ------------------------------------------------------------------ Activity
+
+            /** Audits launched from this Studio, kept up to date by one stream of step changes. */
+            const activity = new Map();
+            /** Audits that ended while the user was elsewhere: shown in the Activity badge until visited. */
+            const unseen = new Set();
+            const STEP_ICON = {
+                done: icon('check'),
+                failed: icon('cross'),
+                running: '<span class="spinner"></span>',
+                pending: '',
+                skipped: '–'
+            };
+            const STEP_WORD = {
+                done: 'done',
+                failed: 'failed',
+                running: 'running',
+                pending: 'waiting',
+                skipped: 'not run'
+            };
+            const isRunning = (audit) => audit.status === 'running';
+
+            function duration(from, to) {
+                if (!from) return '';
+                const seconds = Math.max(0, Math.round(((to ?? Date.now()) - from) / 1000));
+                return seconds < 60
+                    ? `${seconds} s`
+                    : `${Math.floor(seconds / 60)} min ${String(seconds % 60).padStart(2, '0')}`;
+            }
+            function auditStatus(audit) {
+                if (isRunning(audit))
+                    return `<span class="status running"><span class="spinner"></span> Running</span>`;
+                return audit.status === 'done'
+                    ? `<span class="status pass">${icon('check')} Done</span>`
+                    : `<span class="status fail">${icon('cross')} Failed</span>`;
+            }
+            /** Compact pipeline: one chip per step. */
+            function pipelineChips(audit) {
+                return `<ol class="pipeline" aria-label="Steps">${audit.steps
+                    .map(
+                        (step) =>
+                            `<li class="step-${step.status}"><span class="step-icon" aria-hidden="true">${STEP_ICON[step.status]}</span>${esc(step.label)}<span class="sr-only">: ${STEP_WORD[step.status]}</span></li>`
+                    )
+                    .join('')}</ol>`;
+            }
+            function runningLink(repository) {
+                const audit = [...activity.values()].find((a) => isRunning(a) && a.repository === repository);
+                return audit
+                    ? `<a href="#/audit/${enc(audit.id)}"><span class="spinner" aria-hidden="true"></span>Audit running</a>`
+                    : '';
+            }
+
+            function renderAudits() {
+                setPage('audits', 'Activity');
+                unseen.clear();
+                paintBadge();
+                const audits = [...activity.values()].sort((a, b) => b.startedAt - a.startedAt);
+                view.innerHTML = `<div class="page-head"><div><h1>Activity</h1><p class="sub">Audits launched from this Studio since it started.</p></div><a class="button" href="#/new">New audit</a></div>
+<div class="jobs" id="jobs">${
+                    audits.length
+                        ? audits.map(jobCard).join('')
+                        : `<p class="card empty">No audit launched yet. <a href="#/new">Run one</a>: its progress will show here.</p>`
+                }</div>`;
+            }
+            function jobCard(audit) {
+                return `<article class="card job" data-audit="${esc(audit.id)}">
+    <div><h2><a href="#/audit/${enc(audit.id)}">${esc(audit.repository)}</a></h2>
+    <div class="meta">${esc(modelName(audit.model))} · started ${formatDate(new Date(audit.startedAt).toISOString())} · <span data-since="${audit.startedAt}" data-until="${audit.endedAt ?? ''}">${duration(audit.startedAt, audit.endedAt)}</span></div></div>
+    ${auditStatus(audit)}
+    ${pipelineChips(audit)}
+</article>`;
+            }
+
+            async function renderAudit(id) {
+                let audit = activity.get(id);
+                if (!audit) {
+                    const list = await api('/api/audits');
+                    list.forEach((a) => activity.set(a.id, a));
+                    audit = activity.get(id);
+                }
+                if (!audit)
+                    throw new Error('This audit is not known to the Studio (it may have been restarted).');
+                unseen.delete(id);
+                paintBadge();
+                setPage('audits', `Audit of ${audit.repository}`);
+                view.innerHTML = `<a class="back" href="#/audits">← Activity</a>
+<div class="page-head"><div><h1>${esc(audit.repository)}</h1><p class="sub">${esc(modelName(audit.model))} · started ${formatDate(new Date(audit.startedAt).toISOString())}</p></div></div>
+<div id="audit-live"></div>
+<details class="log-box" id="log-box"><summary>Show the log</summary><div class="log" id="log" tabindex="0" role="region" aria-label="Audit log"></div></details>`;
+                paintAudit(audit);
+                const log = view.querySelector('#log');
+                liveSource = new EventSource(`/api/audits/${enc(id)}/events`);
+                liveSource.addEventListener('line', (e) => {
+                    const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
+                    log.textContent += `${JSON.parse(e.data)}\n`;
+                    if (atBottom) log.scrollTop = log.scrollHeight;
+                });
+                liveSource.addEventListener('end', () => liveSource.close());
+            }
+            /** The live part of the audit page: status, actions and one card per step. */
+            function paintAudit(audit) {
+                const slot = view.querySelector('#audit-live');
+                if (!slot) return;
+                const result = audit.result;
+                const actions = isRunning(audit)
+                    ? `<p class="muted">You can leave this page: the audit keeps running, and the Studio tells you when it ends.</p>`
+                    : result
+                      ? `<a class="button" href="#/project/${enc(result.repository)}/${enc(result.run)}">See the results</a><a class="button secondary" href="/reports/${enc(result.repository)}/${enc(result.run)}/REPORT.html" target="_blank" rel="noopener">Full report<span class="sr-only"> (opens in a new tab)</span></a>`
+                      : '';
+                const failure =
+                    audit.status === 'failed'
+                        ? `<p class="notice error">${result ? 'The audit is incomplete: a step failed. The partial report is available.' : `The audit failed${audit.error ? `: ${esc(audit.error)}` : '. Open the log below.'}`}</p>`
+                        : '';
+                slot.innerHTML = `<div class="actions">${auditStatus(audit)}<span class="muted" data-since="${audit.startedAt}" data-until="${audit.endedAt ?? ''}">${duration(audit.startedAt, audit.endedAt)}</span>${actions}</div>
+${failure}
+<ol class="stages" aria-label="Steps of the audit">${audit.steps
+                    .map(
+                        (
+                            step
+                        ) => `<li class="card stage step-${step.status}"><span class="step-icon" aria-hidden="true">${STEP_ICON[step.status]}</span><span><b>${esc(step.label)}</b>
+<span class="detail">${STEP_WORD[step.status][0].toUpperCase() + STEP_WORD[step.status].slice(1)}${step.startedAt ? ` · <span data-since="${step.startedAt}" data-until="${step.endedAt ?? ''}">${duration(step.startedAt, step.endedAt)}</span>` : ''}</span>
+${step.detail ? `<span class="detail">${esc(step.detail)}</span>` : ''}</span></li>`
+                    )
+                    .join('')}</ol>`;
+                if (audit.status === 'failed' && !result)
+                    view.querySelector('#log-box')?.setAttribute('open', '');
+            }
+
+            function paintBadge() {
+                const badge = document.getElementById('activity-count');
+                const running = [...activity.values()].filter(isRunning).length;
+                const failed = [...unseen].some((id) => activity.get(id)?.status === 'failed');
+                if (running) {
+                    badge.className = 'activity-count';
+                    badge.innerHTML = `<span class="spinner" aria-hidden="true"></span>${running}<span class="sr-only"> running</span>`;
+                } else if (unseen.size) {
+                    badge.className = `activity-count unseen${failed ? ' failed' : ''}`;
+                    badge.innerHTML = `${unseen.size}<span class="sr-only"> new result${unseen.size > 1 ? 's' : ''}</span>`;
+                } else {
+                    badge.className = '';
+                    badge.textContent = '';
+                }
+            }
+            /** Updates what is on screen after a step change, without re-rendering the page. */
+            function paintActivity(audit) {
+                paintBadge();
+                for (const slot of document.querySelectorAll('.run-slot'))
+                    slot.innerHTML = runningLink(slot.dataset.repository);
+                const card = view.querySelector(`.job[data-audit="${CSS.escape(audit.id)}"]`);
+                if (card) card.outerHTML = jobCard(audit);
+                else if (view.querySelector('#jobs') && !view.querySelector('.job')) renderAudits();
+                else if (view.querySelector('#jobs'))
+                    view.querySelector('#jobs').insertAdjacentHTML('afterbegin', jobCard(audit));
+                if (location.hash === `#/audit/${audit.id}`) paintAudit(audit);
+            }
+            function trackAudit(audit) {
+                if (audit) activity.set(audit.id, audit);
+            }
+
+            // Elapsed times tick once a second, only where they are shown.
+            setInterval(() => {
+                for (const el of document.querySelectorAll('[data-since]'))
+                    if (!el.dataset.until) el.textContent = duration(Number(el.dataset.since));
+            }, 1000);
+
+            // ------------------------------------------------------------------ Notifications
+
+            /**
+             * Only the end of an audit is notified, never its steps. No toast when the user is
+             * already looking at that audit; endings close together are grouped in one toast;
+             * a success fades away, a failure stays until closed.
+             */
+            const pendingEnds = [];
+            let groupTimer = null;
+            let titleBefore = null;
+            function onAuditEnd(audit) {
+                const isWatched =
+                    location.hash === `#/audit/${audit.id}` && document.visibilityState === 'visible';
+                if (!isWatched) unseen.add(audit.id);
+                paintBadge();
+                refresh().then(() => {
+                    for (const slot of document.querySelectorAll('.run-slot'))
+                        slot.innerHTML = runningLink(slot.dataset.repository);
+                });
+                if (isWatched) return;
+                pendingEnds.push(audit);
+                clearTimeout(groupTimer);
+                groupTimer = setTimeout(flushEnds, 2500);
+            }
+            function flushEnds() {
+                const ends = pendingEnds.splice(0);
+                if (!ends.length) return;
+                const failed = ends.filter((a) => a.status === 'failed');
+                const link = (a) => `<a href="#/audit/${enc(a.id)}">${esc(a.repository)}</a>`;
+                const text =
+                    ends.length === 1
+                        ? ends[0].status === 'done'
+                            ? `Audit of ${link(ends[0])} finished.`
+                            : `Audit of ${link(ends[0])} failed.`
+                        : `${ends.length} audits ${failed.length ? `ended, ${failed.length} failed` : 'finished'}: ${ends.map(link).join(', ')}.`;
+                showToast(text, failed.length > 0);
+                if (document.hidden) {
+                    titleBefore ??= document.title;
+                    document.title = `${failed.length ? '✕' : '✓'} ${titleBefore}`;
+                    if (
+                        localStorage.getItem('studio-notify') === 'on' &&
+                        window.Notification?.permission === 'granted'
+                    ) {
+                        const plain = text.replace(/<[^>]+>/g, '');
+                        const notice = new Notification('Audit Studio', {body: plain, tag: 'studio-audits'});
+                        notice.onclick = () => {
+                            focus();
+                            location.hash = ends.length === 1 ? `#/audit/${ends[0].id}` : '#/audits';
+                        };
+                    }
+                }
+            }
+            function showToast(html, isFailure) {
+                const region = document.getElementById('toasts');
+                // A success replaces the previous success; failures stay until closed, three at most.
+                region.querySelector('.toast:not(.failed)')?.remove();
+                const failures = region.querySelectorAll('.toast.failed');
+                if (isFailure && failures.length >= 3) failures[0].remove();
+                region.insertAdjacentHTML(
+                    'beforeend',
+                    `<div class="card toast${isFailure ? ' failed' : ''}">${icon(isFailure ? 'cross' : 'check', '1.1rem')}<p>${html}</p><button type="button" class="close" aria-label="Close the notification">${icon('cross')}</button></div>`
+                );
+                const toast = region.lastElementChild;
+                toast.querySelector('.close').addEventListener('click', () => toast.remove());
+                toast.addEventListener('click', (event) => event.target.closest('a') && toast.remove());
+                if (isFailure) return;
+                let timer = setTimeout(() => toast.remove(), 10000);
+                // Kept while the pointer or the keyboard is on it.
+                const hold = () => clearTimeout(timer);
+                const release = () => (timer = setTimeout(() => toast.remove(), 4000));
+                toast.addEventListener('mouseenter', hold);
+                toast.addEventListener('focusin', hold);
+                toast.addEventListener('mouseleave', release);
+                toast.addEventListener('focusout', release);
+            }
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden && titleBefore !== null) {
+                    document.title = titleBefore;
+                    titleBefore = null;
+                }
+            });
+
+            function followActivity() {
+                const source = new EventSource('/api/audits/events');
+                source.addEventListener('snapshot', (e) => {
+                    for (const audit of JSON.parse(e.data)) activity.set(audit.id, audit);
+                    paintBadge();
+                    for (const slot of document.querySelectorAll('.run-slot'))
+                        slot.innerHTML = runningLink(slot.dataset.repository);
+                });
+                source.addEventListener('audit', (e) => {
+                    const audit = JSON.parse(e.data);
+                    const previous = activity.get(audit.id);
+                    activity.set(audit.id, audit);
+                    paintActivity(audit);
+                    if (previous && isRunning(previous) && !isRunning(audit)) onAuditEnd(audit);
+                });
+                // The browser reconnects by itself; the snapshot it gets then is applied silently.
             }
 
             // ------------------------------------------------------------------ Router
@@ -1783,6 +2280,8 @@ ${gradeHelp()}`;
                     else if (parts[0] === 'compare' && parts.length === 4)
                         await renderCompare(parts[1], parts[2], parts[3]);
                     else if (parts[0] === 'new') renderNew(parts[1]);
+                    else if (parts[0] === 'audits') renderAudits();
+                    else if (parts[0] === 'audit' && parts[1]) renderAudit(parts[1]);
                     else renderHome();
                 } catch (error) {
                     view.innerHTML = `<p class="notice error" role="alert">${esc(error.message)}</p><p><a href="#/">← All projects</a></p>`;
@@ -1795,6 +2294,7 @@ ${gradeHelp()}`;
                 view.focus();
             });
             addEventListener('hashchange', route);
+            followActivity();
             route();
         </script>
     </body>

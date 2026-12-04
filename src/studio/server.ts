@@ -15,7 +15,8 @@ import http from 'node:http';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
-import {AXES} from '../types.ts';
+import {AXES, type Axis} from '../types.ts';
+import {advancePipeline, createPipeline, endPipeline, type Pipeline} from './pipeline.ts';
 import {SAFE_NAME, compareFindings, listRuns, readRun, readSourceExcerpt} from './runs.ts';
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -50,8 +51,39 @@ interface Audit {
     listeners: Set<http.ServerResponse>;
     status: 'running' | 'done' | 'failed';
     result: {repository: string; run: string} | null;
+    startedAt: number;
+    endedAt: number | null;
+    pipeline: Pipeline;
 }
 const audits = new Map<string, Audit>();
+/** Pages following every audit (the activity indicator): they get one event per step change, not every log line. */
+const activityListeners = new Set<http.ServerResponse>();
+
+/** What the page shows of an audit: no log, which has its own stream. */
+function describeAudit(audit: Audit) {
+    return {
+        id: audit.id,
+        repository: path.basename(audit.repositoryPath),
+        model: audit.model,
+        status: audit.status,
+        result: audit.result,
+        startedAt: audit.startedAt,
+        endedAt: audit.endedAt,
+        steps: audit.pipeline.steps,
+        error: audit.pipeline.error
+    };
+}
+
+function listAudits() {
+    return [...audits.values()].sort((a, b) => b.startedAt - a.startedAt).map(describeAudit);
+}
+
+function notifyActivity(audit: Audit): void {
+    const message = `event: audit\ndata: ${JSON.stringify(describeAudit(audit))}\n\n`;
+    for (const listener of activityListeners) {
+        listener.write(message);
+    }
+}
 
 function readRepositories(): Record<string, string> {
     const known: Record<string, string> = {};
@@ -134,7 +166,7 @@ function launchAudit(input: {path?: unknown; model?: unknown; axes?: unknown}): 
         throw new Error('Invalid model name.');
     }
     const axes = Array.isArray(input.axes)
-        ? input.axes.filter((axis) => (AXES as readonly unknown[]).includes(axis))
+        ? (input.axes.filter((axis) => (AXES as readonly unknown[]).includes(axis)) as Axis[])
         : [];
     if (axes.length === 0) {
         throw new Error('Choose at least one axis.');
@@ -156,10 +188,14 @@ function launchAudit(input: {path?: unknown; model?: unknown; axes?: unknown}): 
         lines: [],
         listeners: new Set(),
         status: 'running',
-        result: null
+        result: null,
+        startedAt: Date.now(),
+        endedAt: null,
+        pipeline: createPipeline(axes, Date.now())
     };
     audits.set(audit.id, audit);
     rememberRepository(repositoryPath);
+    notifyActivity(audit);
 
     const child = spawn(path.join(PROJECT_ROOT, 'node_modules', '.bin', 'tsx'), args, {
         cwd: PROJECT_ROOT,
@@ -173,6 +209,9 @@ function launchAudit(input: {path?: unknown; model?: unknown; axes?: unknown}): 
                 audit.lines.shift();
             }
             broadcast(audit, 'line', line);
+            if (advancePipeline(audit.pipeline, line, Date.now())) {
+                notifyActivity(audit);
+            }
             const written = /Report written: (.+)$/.exec(line);
             if (written?.[1]) {
                 const runDirectory = path.dirname(path.resolve(PROJECT_ROOT, written[1].trim()));
@@ -203,7 +242,10 @@ function launchAudit(input: {path?: unknown; model?: unknown; axes?: unknown}): 
         }
         isEnded = true;
         audit.status = code === 0 && audit.result ? 'done' : 'failed';
+        audit.endedAt = Date.now();
+        endPipeline(audit.pipeline, audit.status === 'done', audit.endedAt);
         broadcast(audit, 'end', {status: audit.status, result: audit.result});
+        notifyActivity(audit);
         for (const listener of audit.listeners) {
             listener.end();
         }
@@ -310,10 +352,25 @@ async function handle(request: http.IncomingMessage, response: http.ServerRespon
         }
         try {
             const audit = launchAudit((await readBody(request)) as Record<string, unknown>);
-            sendJson(response, 201, {id: audit.id});
+            sendJson(response, 201, {id: audit.id, audit: describeAudit(audit)});
         } catch (error) {
             sendJson(response, 400, {error: (error as Error).message});
         }
+        return;
+    }
+    if (request.method === 'GET' && url.pathname === '/api/audits') {
+        sendJson(response, 200, listAudits());
+        return;
+    }
+    if (request.method === 'GET' && url.pathname === '/api/audits/events') {
+        response.writeHead(200, {
+            'Content-Type': 'text/event-stream',
+            'Cache-Control': 'no-store',
+            Connection: 'keep-alive'
+        });
+        response.write(`event: snapshot\ndata: ${JSON.stringify(listAudits())}\n\n`);
+        activityListeners.add(response);
+        request.on('close', () => activityListeners.delete(response));
         return;
     }
     if (request.method === 'GET' && parts[0] === 'api' && parts[1] === 'audits' && parts[3] === 'events') {

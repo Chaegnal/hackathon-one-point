@@ -16,6 +16,7 @@ import {
     readRun,
     readSourceExcerpt
 } from '../src/studio/runs.ts';
+import {advancePipeline, createPipeline, endPipeline} from '../src/studio/pipeline.ts';
 import type {Finding} from '../src/types.ts';
 
 function finding(overrides: Partial<Finding>): Finding {
@@ -153,4 +154,62 @@ test('readSourceExcerpt: lines around the finding, never outside the repository'
     assert.equal(readSourceExcerpt(repository, '/etc/hostname', 1), null);
     fs.symlinkSync(path.join(reportsRoot, 'demo'), path.join(repository, 'outside'));
     assert.equal(readSourceExcerpt(repository, 'outside/2026-12-04_10-00-00Z/findings.json', 1), null);
+});
+
+test('advancePipeline: the CLI output becomes CI-like steps, one change at a time', () => {
+    const pipeline = createPipeline(['accessibility', 'security', 'green-it'], 0);
+    const statuses = () => pipeline.steps.map((step) => `${step.key}:${step.status}`).join(' ');
+    assert.equal(
+        statuses(),
+        'inventory:running accessibility:pending security:pending green-it:pending verification:pending report:pending'
+    );
+    const changed = [
+        '▶ Inventory of /home/me/repos/site',
+        '  9 files, 0 gitleaks secret(s) + 0 removed but still in the git history, 0 vulnerable dependencies',
+        '▶ Axis agents (claude-haiku-5-5, effort high)',
+        '  Security: 4 findings in 3 turns (32 s, stop: end_turn)',
+        '  Green IT: API error (Overloaded), restarting the agent in 10 s',
+        '  Green IT: 1 finding in 3 turns (69 s, stop: end_turn)'
+    ].map((line, index) => advancePipeline(pipeline, line, (index + 1) * 1000));
+    assert.deepEqual(changed, [false, false, true, true, false, true], 'only status changes are reported');
+    assert.equal(
+        statuses(),
+        'inventory:done accessibility:running security:done green-it:done verification:pending report:pending'
+    );
+    assert.equal(pipeline.steps[0]!.detail, '9 files');
+    assert.equal(pipeline.steps[3]!.detail, '1 finding');
+    assert.equal(pipeline.steps[0]!.endedAt, 3000);
+
+    for (const line of [
+        '  Accessibility: 13 findings in 3 turns (76 s, stop: end_turn)',
+        '▶ Extract check: 0 extract(s) not found out of 24 findings',
+        '▶ Verification',
+        '  style.css: 3/3 confirmed',
+        '  script.js: 4/5 confirmed',
+        '▶ Summary: 23 findings retained, 1 rejected'
+    ]) {
+        advancePipeline(pipeline, line, 10_000);
+    }
+    assert.equal(pipeline.steps[4]!.detail, '7/8 confirmed');
+    assert.equal(statuses().split(' ').at(-1), 'report:running');
+    advancePipeline(pipeline, '✔ Report written: reports/site/2026-12-04_14-41-13Z/REPORT.md', 12_000);
+    endPipeline(pipeline, true, 12_000);
+    assert.ok(pipeline.steps.every((step) => step.status === 'done'));
+});
+
+test('advancePipeline: a failed audit fails its running steps and keeps the error', () => {
+    const pipeline = createPipeline(['security'], 0);
+    advancePipeline(pipeline, '▶ Axis agents (claude-haiku-5-5, effort high)', 1000);
+    advancePipeline(pipeline, '✖ Claude API rate limit reached. Try again in a moment.', 2000);
+    endPipeline(pipeline, false, 2000);
+    assert.deepEqual(
+        pipeline.steps.map((step) => step.status),
+        ['done', 'failed', 'skipped', 'skipped']
+    );
+    assert.equal(pipeline.error, 'Claude API rate limit reached. Try again in a moment.');
+
+    const unverified = createPipeline(['security'], 0);
+    advancePipeline(unverified, '▶ Axis agents (m, effort high)', 1);
+    advancePipeline(unverified, '▶ Summary: 0 findings retained, 0 rejected', 2);
+    assert.equal(unverified.steps[2]!.status, 'skipped', 'no finding: nothing to verify');
 });
