@@ -60,7 +60,9 @@ demanding. The delivered reports will be generated with `claude-opus-5-5`:
         and middleware, user input reaching dangerous
         calls, server settings, risky patterns
       - Green IT: dependency usage, third-party         src/green.ts
-        resources, server delivery, calls in loops
+        resources, server delivery, calls in loops,
+        weight of each page, images displayed smaller   src/green-pages.ts
+        than their size, unused scripts, delivery chain
              │
    2. ONE AGENT PER AXIS, in parallel                   src/agents.ts
       ┌──────────────┬──────────────┬──────────────┐    src/prompts.ts
@@ -76,7 +78,8 @@ demanding. The delivered reports will be generated with `claude-opus-5-5`:
          confirms, corrects or rejects each finding
              │
    4. REPORT                                            src/report.ts
-      sorted by axis and severity, summary, REPORT.md   src/secrets.ts
+      sorted by axis and severity, summary, REPORT.md   src/html.ts
+      and REPORT.html, secrets masked                   src/secrets.ts
 ```
 
 A few design choices:
@@ -92,18 +95,44 @@ A few design choices:
   by the three agents are in [src/prompts.ts](src/prompts.ts). The Green IT and accessibility checklists were
   completed after a comparison with the [skill-nr](https://github.com/Institut-du-Numerique-Responsable/skill-nr)
   rules of the Institut du Numérique Responsable (CC BY-SA 4.0); the wording is ours, no rule text is copied.
+- **One agent per axis, in parallel.** Each agent only receives the checklist and the facts of its axis, so
+  its prompt stays short and the three standards do not compete for its attention. The three run at the same
+  time, and an agent that fails (API error, refusal) is retried without losing the findings of the two others;
+  the report says which axis is incomplete.
+- **One severity scale for the three axes**, given to the agents and to the verifier:
+    - _critical_: exploitable or blocking as is. Security: compromise, leak of data or secrets, authentication
+      bypass. Accessibility: an essential content or feature is unusable for part of the users. Green IT:
+      massive and systematic waste (several useless megabytes on every visit, processing that explodes with the
+      volume);
+    - _major_: a real and significant problem that needs particular conditions, or whose impact stays partial;
+    - _minor_: a deviation from a good practice, with a low or cosmetic impact.
+
+    The accessibility checklist adds a guide for its common problems, and the Green IT checklist gives
+    severities from measured figures.
+
 - **A finding must quote its proof.** Each finding carries the exact copy of a line of the file. The code
   looks for it in the file: a missing file causes an automatic rejection, and an extract that cannot be
   found is flagged to the verifier.
 - **A second agent tries to contradict the first.** It reads the code around each finding again and
   rejects false positives and duplicates. It also checks the fix code of each confirmed finding and
-  corrects it when it does not fit the code. Rejected findings stay visible at the end of the report.
+  corrects it when it does not fit the code. For a finding on a `package.json`, it receives the `npm audit`
+  results, which it cannot check by reading the file. Rejected findings stay visible at the end of the report.
+- **A fix is code to paste, not advice.** Each finding carries the corrected code, with a short note when one
+  is needed. A fix that adds a package or a service says so in a warning, unless the repository already
+  declares it: a new dependency is a cost on the security and Green IT axes, and the reader should decide.
 - **Agents can only read.** Their tools are limited to the files of the inventory; the content of the
   audited repository is treated as data, never as an instruction. A regular expression search that does
   not finish is interrupted after two seconds.
+- **The audit is static on purpose.** The audited code is never installed, started or rendered. Running it
+  would mean executing code we do not trust (the repositories contain vulnerable dependencies and calls such
+  as `eval`), and each project starts in its own way (environment file, database, build): a failed start would
+  leave an axis empty, where reading the files always gives a result. What this costs is listed in
+  [Limits](#limits).
 - **Secrets are not published again.** The value of quoted secrets is masked in the report, in
   `findings.json` and in the traces. This masking relies on usual patterns: it does not cover every way of
   writing a secret.
+- **Everything is in English**: code, prompts, reports and this page, so that the repository reads the same
+  from end to end. The audited repositories are in French; their code is quoted as is.
 
 ## Running an audit
 
@@ -136,6 +165,22 @@ severities and a less demanding verifier. Generate the reports that are delivere
 ```bash
 npm run audit -- ../repos/audit-finale --model claude-opus-5-5
 ```
+
+The effort is `high` by default: the agents must read every relevant file in full and the verifier must look
+for a reason to reject, which a lower effort cuts short. An agent stops after 80 iterations (one model request each); the report
+says so when that cap is reached, because its exploration may then be incomplete.
+
+Each report ends with the cost of its audit (requests, duration, tokens). As an order of magnitude, with the
+prices of December 2026:
+
+| Repository              | Model              | Duration | Tokens (input, of which cached / output) | Estimated cost |
+| ----------------------- | ------------------ | -------- | ---------------------------------------- | -------------- |
+| `audit-05-piscine`      | `claude-haiku-5-5` | 147 s    | 553 k, 378 k cached / 78 k               | about $0.06    |
+| `audit-finale`          | `claude-haiku-5-5` | 262 s    | 922 k, 602 k cached / 172 k              | about $0.13    |
+| `audit-00-echauffement` | `claude-opus-5-5`  | 111 s    | 154 k, 104 k cached / 26 k               | about $0.80    |
+
+The inventory and the checklist are the same at every request of an agent, so they are read from the prompt
+cache: most input tokens are billed at the cache price.
 
 ## Audit Studio (local dashboard)
 
@@ -171,3 +216,21 @@ npm run format        # Prettier
 The audit is static: the code is neither run nor rendered in a browser. Contrasts are computed from the
 colors declared in the CSS, and weights are those of the repository files, not those of a loaded page.
 `npm audit` queries the npm registry and therefore needs the network.
+
+What we measured on our own runs:
+
+- **Two runs of the same repository do not give the same list.** Three `claude-haiku-5-5` runs of
+  `audit-finale` on the same commit retained 61, 53 and 62 findings. The serious problems (SQL injection,
+  `eval`, committed secrets, stored XSS) are in the three; the differences are on less visible ones, which one
+  run reports and the next one misses, and on severities. The tool itself changed between these runs, so part
+  of the difference comes from it. A report is a list of problems that were found and checked, not the proof
+  that there is nothing else.
+- **Facts computed by code are leads, and an agent can drop one without saying so.** In one run, the
+  inventory flagged a route without authentication and the absence of CSRF protection, and the Security agent
+  reported neither. Nothing forces an agent to give a verdict on each fact.
+- **The verifier can reject a finding that was right.** In two runs it rejected a vulnerable dependency listed
+  by `npm audit`, with a reason it could not check. It now receives the `npm audit` results; the other
+  rejections still rely on its reading of the code. Rejected findings are listed at the end of each report so
+  that they can be read again.
+- **Only the Green IT axis has an evaluation set** ([eval/](eval/README.md)): expected problems written by
+  hand, and a script that scores a run against them. For the two other axes, we compared runs by reading them.
