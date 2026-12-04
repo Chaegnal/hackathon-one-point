@@ -176,6 +176,13 @@ export interface Vulnerability {
     manifest: string;
     /** true when the package is declared in the package.json, false when pulled by another dependency. */
     isDirect: boolean;
+    /**
+     * For a transitive package, the dependencies declared in the package.json that pull it, read from the
+     * resolved lockfile. npm audit does not give them: its chain stops at the first package whose range
+     * allows a fixed version (bcrypt → @mapbox/node-pre-gyp → tar stops at node-pre-gyp). Empty when
+     * direct, or when the lockfile has no `packages` map (lockfile version 1).
+     */
+    pulledBy: string[];
 }
 
 export interface Inventory {

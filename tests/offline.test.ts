@@ -11,7 +11,13 @@ import {after, before, test} from 'node:test';
 import Anthropic from '@anthropic-ai/sdk';
 import {isTransientError, retryAxisAgent, stripToolResidue} from '../src/agents.ts';
 import {renderHtmlReport, renderRichText} from '../src/html.ts';
-import {buildFileUrlBase, buildInventory, formatInventory} from '../src/inventory.ts';
+import {
+    buildFileUrlBase,
+    buildInventory,
+    findDirectDependents,
+    formatInventory,
+    formatNpmAuditSection
+} from '../src/inventory.ts';
 import {buildAxisSystemPrompt, VERIFIER_SYSTEM_PROMPT} from '../src/prompts.ts';
 import {
     buildFileUrl,
@@ -22,8 +28,8 @@ import {
 } from '../src/report.ts';
 import {collectSecretValues, maskSecrets, maskSecretsDeep, registerKnownSecrets} from '../src/secrets.ts';
 import {createReadTools} from '../src/tools.ts';
-import {emptyUsage, type Finding, type Inventory} from '../src/types.ts';
-import {checkExtracts, checkNewDependencies} from '../src/verification.ts';
+import {emptyUsage, type Finding, type Inventory, type Vulnerability} from '../src/types.ts';
+import {checkExtracts, checkNewDependencies, describeNpmAuditFacts} from '../src/verification.ts';
 
 let root: string;
 let inventory: Inventory;
@@ -470,4 +476,88 @@ test('the accessibility severity guide goes to the accessibility agent and the v
     assert.ok(!buildAxisSystemPrompt('security').includes(guide));
     assert.ok(!buildAxisSystemPrompt('green-it').includes(guide));
     assert.ok(VERIFIER_SYSTEM_PROMPT.includes(guide));
+});
+
+const AUDIT_LOCKFILE = {
+    packages: {
+        '': {dependencies: {bcrypt: '5.1.1', express: '4.21.2'}},
+        'node_modules/bcrypt': {dependencies: {'@mapbox/node-pre-gyp': '^1.0.11'}},
+        'node_modules/@mapbox/node-pre-gyp': {dependencies: {tar: '^6.1.11'}},
+        'node_modules/tar': {},
+        'node_modules/express': {dependencies: {'body-parser': '1.20.3', qs: '6.13.0'}},
+        'node_modules/express/node_modules/body-parser': {dependencies: {qs: '6.13.0'}},
+        'node_modules/qs': {}
+    }
+};
+
+function makeVulnerability(overrides: Partial<Vulnerability>): Vulnerability {
+    return {
+        packageName: 'tar',
+        severity: 'critical',
+        range: '<=8.0.1',
+        titles: [],
+        fix: 'fix available (npm audit fix)',
+        manifest: 'package.json',
+        isDirect: false,
+        pulledBy: [],
+        ...overrides
+    };
+}
+
+test('a vulnerable transitive package is traced to the declared dependency that pulls it', () => {
+    const dependents = findDirectDependents(
+        AUDIT_LOCKFILE,
+        ['bcrypt', 'express'],
+        new Set(['@mapbox/node-pre-gyp', 'tar', 'body-parser', 'qs', 'express'])
+    );
+    assert.deepEqual(dependents.get('tar'), ['bcrypt']);
+    assert.deepEqual(dependents.get('@mapbox/node-pre-gyp'), ['bcrypt']);
+    // Nested under express/node_modules: found through Node's lookup, not only at the top level.
+    assert.deepEqual(dependents.get('body-parser'), ['express']);
+    assert.deepEqual(dependents.get('qs'), ['express']);
+    // A declared dependency is not its own dependent.
+    assert.equal(dependents.has('express'), false);
+    // A version 1 lockfile has no packages map: nothing is traced, nothing breaks.
+    assert.equal(findDirectDependents({dependencies: {}}, ['bcrypt'], new Set(['tar'])).size, 0);
+});
+
+test('the npm audit section names the declared dependency behind each transitive package', () => {
+    const lines = formatNpmAuditSection({
+        isAvailable: true,
+        note: null,
+        results: [
+            makeVulnerability({packageName: 'express', severity: 'high', isDirect: true, range: '<=4.22.2'}),
+            makeVulnerability({packageName: 'body-parser', severity: 'high', pulledBy: ['express']}),
+            makeVulnerability({packageName: '@mapbox/node-pre-gyp', severity: 'high', pulledBy: ['bcrypt']}),
+            makeVulnerability({packageName: 'tar', pulledBy: ['bcrypt']}),
+            makeVulnerability({packageName: 'orphan', severity: 'low'})
+        ]
+    }).join('\n');
+    assert.match(lines, /^- express: body-parser \(high\) \[package\.json\]$/m);
+    assert.match(
+        lines,
+        /^- bcrypt \(not flagged by npm audit itself\): @mapbox\/node-pre-gyp \(high\), tar \(critical\) \[package\.json\]$/m
+    );
+    assert.match(lines, /^- declared dependency not found in the lockfile: orphan \(low\)/m);
+});
+
+test('the verifier receives the npm audit results of a package.json, and only there', () => {
+    const audited: Inventory = {
+        ...inventory,
+        npmAudit: {
+            isAvailable: true,
+            note: null,
+            results: [
+                makeVulnerability({packageName: 'express', severity: 'high', isDirect: true}),
+                makeVulnerability({packageName: 'koa', isDirect: true, manifest: 'api/package.json'})
+            ]
+        }
+    };
+    const facts = describeNpmAuditFacts(audited, 'package.json');
+    assert.match(facts, /<npm_audit>\n[\s\S]*- express .* high/);
+    assert.doesNotMatch(facts, /koa/);
+    assert.match(facts, /Do not reject a dependency finding because the advisory cannot be checked offline/);
+    assert.match(describeNpmAuditFacts(audited, null), /koa/);
+    assert.equal(describeNpmAuditFacts(audited, 'index.html'), '');
+    assert.equal(describeNpmAuditFacts(inventory, 'package.json'), '');
 });

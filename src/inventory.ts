@@ -231,6 +231,75 @@ function describeAdvisoryFix(fixAvailable: unknown): string {
     return `fix: ${fix.name}@${fix.version}${fix.isSemVerMajor ? ' (major version bump)' : ''}`;
 }
 
+interface LockfilePackage {
+    dependencies?: Record<string, string>;
+    optionalDependencies?: Record<string, string>;
+}
+
+/**
+ * Where npm installed `name` as seen from the package at `from` ('' for the project itself): Node's lookup,
+ * from the nearest node_modules folder up to the top one.
+ */
+function resolveLockfilePath(
+    packages: Record<string, LockfilePackage>,
+    from: string,
+    name: string
+): string | null {
+    let base = from;
+    for (;;) {
+        const candidate = base ? `${base}/node_modules/${name}` : `node_modules/${name}`;
+        if (candidate in packages) {
+            return candidate;
+        }
+        if (!base) {
+            return null;
+        }
+        const index = base.lastIndexOf('/node_modules/');
+        base = index === -1 ? '' : base.slice(0, index);
+    }
+}
+
+const packageNameOf = (lockfilePath: string): string =>
+    lockfilePath.slice(lockfilePath.lastIndexOf('node_modules/') + 'node_modules/'.length);
+
+/**
+ * For each package of `targetNames`, the dependencies of `directNames` whose dependency tree contains it,
+ * read from the `packages` map of an npm lockfile (version 2 or 3).
+ */
+export function findDirectDependents(
+    lockfile: unknown,
+    directNames: string[],
+    targetNames: Set<string>
+): Map<string, string[]> {
+    const packages = (lockfile as {packages?: Record<string, LockfilePackage>} | null)?.packages ?? {};
+    const dependents = new Map<string, string[]>();
+    for (const direct of directNames) {
+        const start = resolveLockfilePath(packages, '', direct);
+        if (!start) {
+            continue;
+        }
+        const seen = new Set([start]);
+        const queue = [start];
+        while (queue.length > 0) {
+            const current = queue.shift()!;
+            const name = packageNameOf(current);
+            if (current !== start && targetNames.has(name) && !dependents.get(name)?.includes(direct)) {
+                dependents.set(name, [...(dependents.get(name) ?? []), direct]);
+            }
+            const entry = packages[current] ?? {};
+            for (const dependency of Object.keys({...entry.dependencies, ...entry.optionalDependencies})) {
+                const next = resolveLockfilePath(packages, current, dependency);
+                if (next && !seen.has(next)) {
+                    seen.add(next);
+                    queue.push(next);
+                }
+            }
+        }
+    }
+
+    return dependents;
+}
+
 /**
  * `npm audit` needs a lockfile. It runs in a temporary copy of the manifest and
  * never executes a script of the audited repository (--ignore-scripts,
@@ -284,6 +353,15 @@ function runNpmAudit(root: string, manifests: PackageManifest[]): ToolResult<Vul
                 }
             }
             const report = JSON.parse(output) as {vulnerabilities?: Record<string, any>};
+            // The lockfile npm audit ran on: the committed one, or the one generated above.
+            const lockfile = JSON.parse(
+                fs.readFileSync(path.join(temporaryDirectory, 'package-lock.json'), 'utf8')
+            ) as unknown;
+            const dependents = findDirectDependents(
+                lockfile,
+                [...Object.keys(manifest.dependencies), ...Object.keys(manifest.devDependencies)],
+                new Set(Object.keys(report.vulnerabilities ?? {}))
+            );
             for (const [packageName, advisory] of Object.entries(report.vulnerabilities ?? {})) {
                 const titles = (advisory.via as unknown[])
                     .map((via) =>
@@ -297,7 +375,8 @@ function runNpmAudit(root: string, manifests: PackageManifest[]): ToolResult<Vul
                     titles: [...new Set(titles)].slice(0, MAX_ADVISORY_TITLES),
                     fix: describeAdvisoryFix(advisory.fixAvailable),
                     manifest: manifest.path,
-                    isDirect: Boolean(advisory.isDirect)
+                    isDirect: Boolean(advisory.isDirect),
+                    pulledBy: advisory.isDirect ? [] : (dependents.get(packageName) ?? [])
                 });
             }
             auditedManifests++;
@@ -501,7 +580,44 @@ function formatDependencies(dependencies: Record<string, string>): string {
     return entries.join(', ') || 'none';
 }
 
-function formatNpmAuditSection(npmAudit: ToolResult<Vulnerability>): string[] {
+/**
+ * Vulnerable transitive packages, grouped by manifest and by the declared dependency that pulls them, so
+ * the agent can report each one on a line of the package.json. A declared dependency that npm audit does
+ * not flag itself (bcrypt pulling tar) is marked as such.
+ */
+function formatTransitiveVulnerabilities(direct: Vulnerability[], transitive: Vulnerability[]): string[] {
+    if (transitive.length === 0) {
+        return [];
+    }
+    const lines = ['Vulnerable transitive dependencies, by the declared dependency that pulls them:'];
+    // Grouped by manifest and declared dependency, in the order of the first package each one pulls.
+    const groups = new Map<string, {manifest: string; parent: string | null; packages: string[]}>();
+    for (const vulnerability of transitive) {
+        const parents = vulnerability.pulledBy.length > 0 ? vulnerability.pulledBy : [null];
+        for (const parent of parents) {
+            const key = `${vulnerability.manifest}\u0000${parent ?? ''}`;
+            const group = groups.get(key) ?? {manifest: vulnerability.manifest, parent, packages: []};
+            group.packages.push(`${vulnerability.packageName} (${vulnerability.severity})`);
+            groups.set(key, group);
+        }
+    }
+    const flaggedDirect = new Set(
+        direct.map((vulnerability) => `${vulnerability.manifest}\u0000${vulnerability.packageName}`)
+    );
+    for (const {manifest, parent, packages} of groups.values()) {
+        let label = 'declared dependency not found in the lockfile';
+        if (parent !== null) {
+            label = flaggedDirect.has(`${manifest}\u0000${parent}`)
+                ? parent
+                : `${parent} (not flagged by npm audit itself)`;
+        }
+        lines.push(`- ${label}: ${packages.join(', ')} [${manifest}]`);
+    }
+
+    return lines;
+}
+
+export function formatNpmAuditSection(npmAudit: ToolResult<Vulnerability>): string[] {
     const lines: string[] = [];
     if (npmAudit.note) {
         lines.push(`Note: ${npmAudit.note}.`);
@@ -521,13 +637,7 @@ function formatNpmAuditSection(npmAudit: ToolResult<Vulnerability>): string[] {
             } — ${vulnerability.fix} [${vulnerability.manifest}]`
         );
     }
-    if (transitive.length > 0) {
-        lines.push(
-            `Vulnerable transitive dependencies (pulled by the previous ones): ${transitive
-                .map((vulnerability) => `${vulnerability.packageName} (${vulnerability.severity})`)
-                .join(', ')}.`
-        );
-    }
+    lines.push(...formatTransitiveVulnerabilities(direct, transitive));
 
     return lines;
 }
