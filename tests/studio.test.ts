@@ -19,6 +19,7 @@ import {
 } from '../src/studio/runs.ts';
 import {gitCommitsSince, listAlerts, summarizeOutcome} from '../src/studio/alerts.ts';
 import {advancePipeline, createPipeline, endPipeline} from '../src/studio/pipeline.ts';
+import {activityDirectory, loadAudits, saveAudit} from '../src/studio/activity.ts';
 import type {Finding} from '../src/types.ts';
 
 function finding(overrides: Partial<Finding>): Finding {
@@ -356,4 +357,46 @@ test('gitCommitsSince: commits after the audited one, null outside git', () => {
     assert.equal(gitCommitsSince(repository, 'deadbee'), null);
     assert.equal(gitCommitsSince(os.tmpdir(), audited), null);
     fs.rmSync(repository, {recursive: true, force: true});
+});
+
+test('saveAudit and loadAudits: the history survives a restart, a cut audit reads as failed', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-activity-'));
+    const record = (id: string, startedAt: number, status: 'running' | 'done') => {
+        const pipeline = createPipeline(['security'], startedAt);
+        if (status === 'done') {
+            endPipeline(pipeline, true, startedAt + 1000);
+        }
+
+        return {
+            id,
+            repositoryPath: '/repos/shop',
+            model: 'claude-haiku-5-5',
+            lines: ['▶ Inventory'],
+            status,
+            result: status === 'done' ? {repository: 'shop', run: '2026-12-04_10-00-00Z'} : null,
+            startedAt,
+            endedAt: status === 'done' ? startedAt + 1000 : null,
+            pipeline,
+            outcome: null
+        };
+    };
+    saveAudit(root, record('older', 1000, 'done'));
+    saveAudit(root, record('cut', 2000, 'running'));
+    fs.writeFileSync(path.join(activityDirectory(root), 'broken.json'), '{');
+    fs.writeFileSync(path.join(activityDirectory(root), '..-evil.json'), '{}');
+
+    const audits = loadAudits(root);
+    assert.deepEqual(
+        audits.map((audit) => [audit.id, audit.status]),
+        [
+            ['cut', 'failed'],
+            ['older', 'done']
+        ]
+    );
+    assert.equal(audits[0]!.pipeline.error, 'The Studio stopped during this audit.');
+    assert.equal(audits[0]!.pipeline.steps[0]!.status, 'failed');
+    assert.ok(audits[0]!.endedAt! >= 2000);
+    assert.deepEqual(audits[1]!.lines, ['▶ Inventory']);
+    // The history folder is not a repository of reports.
+    assert.deepEqual(listRuns(root), []);
 });
