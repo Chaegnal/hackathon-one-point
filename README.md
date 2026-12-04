@@ -17,7 +17,8 @@ directory contains:
 - `REPORT.html`: the same report as a single self-contained page (no script, no external resource), with
   filters by axis and severity. GitHub shows its source, not the page: download it to read it;
 - `findings.json`: the retained and rejected findings, as data;
-- `inventory.md`: the inventory given to the agents, followed by the facts computed for the Green IT agent;
+- `inventory.md`: the inventory given to the agents, followed by the facts computed for the Security and Green IT
+  agents;
 - `traces/`: for each agent, the prompts sent, all its tool calls and its answers.
 
 Test runs on the training repositories. The Haiku runs are baselines to compare a checklist change against:
