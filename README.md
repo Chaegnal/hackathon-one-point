@@ -54,7 +54,24 @@ A local page to browse the runs of `reports/`. For each repository it shows:
   the code around it (read from the repository on disk), its fix, and a link that opens the file at the right
   line in VS Code.
 - **A comparison of two runs** of a repository: fixed, new, still there.
-- **A form to launch an audit**, with its log streamed live.
+- **A form to launch an audit**, followed live as a workflow (below).
+
+**Following an audit.** A running audit is shown as the four phases the CLI runs, like the graph of a CI
+run. Each step says whether it is code or an AI agent, with its status, its duration and its result. The
+verified files are listed one by one, like the jobs of a CI matrix.
+
+1. **Collect the facts** (code): the inventory.
+2. **Explore**: one AI agent per axis, in parallel.
+3. **Verify**: the extract check (code), then the contradicting AI agents, grouped by file.
+4. **Report**: the AI summary, then the reports written by code.
+
+![An audit of audit-00-echauffement in the Audit Studio: the four phases, done, with the verified files](docs/studio-workflow.png)
+
+The Activity page lists the audits launched from the Studio, and the header shows how many are running.
+Only the end of an audit is notified, never its steps. There is no notification for the audit on screen,
+and endings close together are grouped in one notification. A success fades away, while a failure stays
+until closed. A system notification is sent only if you ask for it on the launch form. Audits run from a
+terminal appear in the projects once they have finished.
 
 The page has a light and a dark theme, works on a phone, and is checked with axe-core (WCAG 2.1 AA, no
 violation).

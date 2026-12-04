@@ -1326,6 +1326,7 @@
             }
             .matrix li {
                 display: flex;
+                flex-wrap: wrap;
                 align-items: center;
                 gap: 0.4rem;
                 padding: 0.15rem 0;
@@ -1334,7 +1335,9 @@
             }
             .matrix code {
                 color: var(--text);
-                overflow-wrap: anywhere;
+                min-width: 0;
+                /* A file name breaks only when it cannot fit on its own line. */
+                overflow-wrap: break-word;
             }
             .matrix .icon-svg {
                 color: var(--pass);
