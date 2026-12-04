@@ -512,9 +512,8 @@
             }
             .project .foot {
                 display: flex;
-                flex-wrap: wrap;
-                justify-content: space-between;
-                gap: 0.5rem;
+                flex-direction: column;
+                gap: 0.35rem;
                 font-size: 0.88rem;
                 color: var(--muted);
             }
@@ -774,12 +773,104 @@
                 margin-bottom: 0.3rem;
             }
             .fix {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr);
+                gap: 0.65rem;
                 background: var(--pass-soft);
                 border-radius: 10px;
-                padding: 0.85rem 1rem;
+                padding: 0.85rem 1rem 1rem;
             }
             .fix .label {
+                display: flex;
+                align-items: center;
+                gap: 0.4rem;
+                margin: 0;
                 color: var(--pass);
+            }
+            .rich {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr);
+                gap: 0.5rem;
+            }
+            .rich ul {
+                margin: 0;
+                padding-left: 1.25rem;
+            }
+            .rich li + li {
+                margin-top: 0.2rem;
+            }
+            .rich p code,
+            .rich li code,
+            .issue .body > div > p code {
+                padding: 0.05rem 0.35rem;
+                border-radius: 5px;
+                background: var(--sunken);
+                border: 1px solid var(--border);
+                overflow-wrap: anywhere;
+            }
+            .fix .rich p code,
+            .fix .rich li code {
+                background: var(--surface);
+            }
+            .snippet {
+                border: 1px solid var(--border);
+                border-left: 3px solid var(--pass);
+                border-radius: 8px;
+                background: var(--surface);
+                overflow: hidden;
+            }
+            .snippet .name {
+                display: flex;
+                align-items: center;
+                gap: 0.75rem;
+                padding: 0.3rem 0.4rem 0.3rem 0.8rem;
+                background: var(--sunken);
+                border-bottom: 1px solid var(--border);
+                font-size: 0.82rem;
+                color: var(--muted);
+            }
+            .snippet .name code {
+                overflow-wrap: anywhere;
+            }
+            .snippet .copy {
+                display: inline-flex;
+                align-items: center;
+                gap: 0.35rem;
+                margin-left: auto;
+                min-height: 2rem;
+                padding: 0.2rem 0.6rem;
+                border: 1px solid var(--border);
+                border-radius: 6px;
+                background: var(--surface);
+                font-size: 0.82rem;
+                cursor: pointer;
+            }
+            .snippet .copy:hover {
+                border-color: var(--strong-border);
+            }
+            .snippet pre {
+                margin: 0;
+                padding: 0.6rem 0.8rem;
+                overflow-x: auto;
+                font: 0.85rem/1.6 var(--mono);
+                tab-size: 4;
+            }
+            .snippet pre code {
+                font: inherit;
+            }
+            .dependency {
+                display: flex;
+                gap: 0.5rem;
+                align-items: flex-start;
+                padding: 0.5rem 0.75rem;
+                border-radius: 8px;
+                background: var(--major-soft);
+                color: var(--text);
+            }
+            .dependency svg {
+                color: var(--major);
+                margin-top: 0.3rem;
+                flex: none;
             }
             .code {
                 border: 1px solid var(--border);
@@ -892,6 +983,39 @@
                 gap: 0.5rem;
             }
 
+            details.still > summary {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: baseline;
+                gap: 0.25rem 1rem;
+                margin-bottom: 1rem;
+                cursor: pointer;
+            }
+            details.still > summary::-webkit-details-marker {
+                display: none;
+            }
+            details.still > summary {
+                list-style: none;
+            }
+            details.still .chev {
+                color: var(--muted);
+                transition: transform 0.15s;
+            }
+            details.still[open] .chev {
+                transform: rotate(90deg);
+            }
+            details.still > summary h2 {
+                display: inline;
+                margin: 0;
+            }
+            details.still > summary span {
+                color: var(--accent);
+                font-size: 0.95rem;
+            }
+            details.still[open] > summary span {
+                display: none;
+            }
+
             /* New audit */
             form.launch {
                 display: grid;
@@ -986,6 +1110,7 @@
                 <button type="button" class="icon-button" id="theme"></button>
             </div>
         </header>
+        <p class="sr-only" role="status" id="announce"></p>
         <main id="view" tabindex="-1"><p class="muted">Loading…</p></main>
         <script>
             'use strict';
@@ -1028,7 +1153,10 @@
                 chevron: 'M9 5l7 7-7 7',
                 sun: 'M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',
                 moon: 'M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z',
-                arrow: 'M15 5l-7 7 7 7'
+                arrow: 'M15 5l-7 7 7 7',
+                copy: 'M9 9h10v11H9zM5 15V4h10',
+                wrench: 'M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z',
+                warning: 'M12 3 2 20h20L12 3zM12 10v4M12 17v.5'
             };
             const icon = (name, size = '1em') =>
                 `<svg class="icon-svg" style="width:${size};height:${size}" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="${ICONS[name]}"/></svg>`;
@@ -1210,17 +1338,146 @@ ${[
         <span class="s-main"><span class="s-title">${esc(finding.title)}</span>
         <span class="s-where"><code>${esc(where)}</code>${showAxis ? `<span>${esc(AXIS[finding.axis]?.label ?? finding.axis)}</span>` : ''}</span></span></summary>
     <div class="body">
-        <div><span class="label">Problem</span><p>${esc(finding.description)}</p></div>
+        <div><span class="label">Problem</span>${richText(finding.description)}</div>
         <div class="code-slot" data-file="${esc(finding.file ?? '')}" data-line="${finding.line ?? ''}">${finding.extract ? extractBlock(finding) : ''}</div>
-        <div class="fix"><span class="label">How to fix</span><p>${esc(finding.fix)}</p></div>
+        ${fixBlock(finding)}
         <div class="links">
             ${href ? `<a href="${esc(href)}">Open in VS Code</a>` : ''}
             ${finding.rule ? `<span>${esc(finding.rule)}</span>` : ''}
             <span>${esc(finding.id)}</span>
-            ${finding.justification ? `<details><summary>Verifier's note</summary><p>${finding.initialSeverity ? `Severity changed from ${esc(finding.initialSeverity)}. ` : ''}${esc(finding.justification)}</p></details>` : ''}
+            ${finding.justification ? `<details><summary>Verifier's note</summary><p>${finding.initialSeverity ? `Severity changed from ${esc(finding.initialSeverity)}. ` : ''}${inline(finding.justification)}</p></details>` : ''}
         </div>
     </div></details>`;
             }
+            // ------------------------------------------------------------------ Fix text
+
+            /** Escapes a text and turns `code` spans into <code>. */
+            const CODE_TOKEN = new RegExp(
+                [
+                    '&lt;/?[a-z][\\w-]*(?:\\s[^&]*?)?/?&gt;', // <div class="x">
+                    '\\b[\\w-]+=&quot;[^&]*?&quot;', // role="button"
+                    '(?<![\\w/.-])[\\w$][\\w$.]*\\(\\)', // ouvrirCommande()
+                    '(?<![\\w/.-])[\\w.-]*(?:/[\\w.-]+)*\\.(?:js|mjs|cjs|ts|tsx|jsx|css|scss|html|ejs|json|yml|yaml|conf|md|sql|sh|env|lock)\\b(?![\\w/-])' // src/app.js
+                ].join('|'),
+                'g'
+            );
+            /**
+             * Escapes a text and shows its code as code: `spans`, and the function
+             * calls, file names and HTML the agents write without backticks.
+             */
+            const inline = (text) =>
+                esc(text)
+                    .split(/`([^`\n]+)`/)
+                    .map((part, i) =>
+                        i % 2 ? `<code>${part}</code>` : part.replace(CODE_TOKEN, '<code>$&</code>')
+                    )
+                    .join('');
+            /** Removes blank edge lines and the indentation common to every line. */
+            function dedent(lines) {
+                while (lines.length && !lines[0].trim()) lines.shift();
+                while (lines.length && !lines.at(-1).trim()) lines.pop();
+                const indent = Math.min(
+                    ...lines.filter((l) => l.trim()).map((l) => l.match(/^\s*/)[0].length)
+                );
+                return lines.map((l) => l.slice(indent || 0)).join('\n');
+            }
+            function snippet(code, title) {
+                return `<div class="snippet"><div class="name"><span>${title}</span><button type="button" class="copy" data-copy>${icon('copy')}<span>Copy</span></button></div><pre tabindex="0" role="region" aria-label="${esc(title.replace(/<[^>]+>/g, ''))}"><code>${esc(code)}</code></pre></div>`;
+            }
+            const CODE_START =
+                /^(<|\/\/|\/\*|#!|[{}\]@$]|(const|let|var|new|function|import|export|return|if|for|while|await|async|class|server|location|listen|add_header|RUN|FROM|COPY|CMD|ENV|npm|npx|pnpm|yarn|git|docker|curl|SELECT|INSERT|UPDATE|DELETE)\b)/;
+            /**
+             * Whether a line of a plain-text fix is code. Older reports mix prose
+             * and code lines in one string, with no Markdown fence.
+             */
+            function isCodeLine(line) {
+                if (/^\s+\S/.test(line)) return true;
+                // A trailing comment does not say whether the line is code: judge what is before it.
+                const text = line.replace(/\s+(\/\/|\/\*|#)\s.*$/, '').trim();
+                if (/^`[^`]+`[.;]?$/.test(text) || /^https?:\/\/\S+/.test(text)) return true;
+                // Ignore-file entries, paths, JSON keys and shell comments.
+                if (
+                    /^[!*.]?[\w./*-]*[./*][\w./*-]*$/.test(text) ||
+                    /^"[^"]+"\s*:/.test(text) ||
+                    /^#\s/.test(text)
+                )
+                    return true;
+                if (/^([-*•]|\d+\.)\s/.test(text)) return false;
+                if (CODE_START.test(text)) return true;
+                if (/[;{}>,]$|\($/.test(text)) return true;
+                if (/^[\w$.]+\(.*\)\s*;?$/.test(text)) return true;
+                if (/^[\w-]+(\s*,\s*[\w:.#-]+)*\s*\{/.test(text)) return true;
+                return false;
+            }
+            /** Renders a fix or a note: fences, raw code lines, bullet lists, paragraphs and `code`. */
+            function richText(text, codeTitle = 'Example') {
+                if (!text?.trim()) return '';
+                const blocks = [];
+                const parts = String(text).split(/^```[^\n]*\n([\s\S]*?)^```\s*$/m);
+                parts.forEach((part, i) => {
+                    if (i % 2) return blocks.push({type: 'code', lines: part.split('\n'), fenced: true});
+                    for (let line of part.split('\n')) {
+                        const last = blocks.at(-1);
+                        if (!line.trim()) {
+                            if (last?.type === 'code') last.lines.push('');
+                            else blocks.push({type: 'gap'});
+                        } else if (isCodeLine(line)) {
+                            line = line.replace(/^(\s*)`([^`]+)`[.;]?$/, '$1$2');
+                            if (last?.type === 'code' && !last.fenced) last.lines.push(line);
+                            else blocks.push({type: 'code', lines: [line]});
+                        } else if (/^\s*([-*•]|\d+\.)\s+/.test(line)) {
+                            const item = line.replace(/^\s*([-*•]|\d+\.)\s+/, '');
+                            if (last?.type === 'list') last.items.push(item);
+                            else blocks.push({type: 'list', items: [item]});
+                        } else blocks.push({type: 'p', text: line.trim()});
+                    }
+                });
+                return `<div class="rich">${blocks
+                    .map((b) =>
+                        b.type === 'code'
+                            ? snippet(dedent(b.lines), codeTitle)
+                            : b.type === 'list'
+                              ? `<ul>${b.items.map((item) => `<li>${inline(item)}</li>`).join('')}</ul>`
+                              : b.type === 'p'
+                                ? `<p>${inline(b.text)}</p>`
+                                : ''
+                    )
+                    .join('')}</div>`;
+            }
+            function fixBlock(finding) {
+                const code = finding.fix_code?.trim() ? dedent(finding.fix_code.split('\n')) : '';
+                const where = finding.file ? ` <code>${esc(finding.file)}</code>` : '';
+                const parts = [
+                    richText(finding.fix_note ?? finding.fix),
+                    code ? snippet(code, `Suggested code${where ? ` for${where}` : ''}`) : '',
+                    finding.new_dependency
+                        ? `<p class="dependency">${icon('warning', '1.1rem')}<span>This fix adds a dependency: <code>${esc(finding.new_dependency)}</code>.</span></p>`
+                        : ''
+                ].filter(Boolean);
+                if (!parts.length) return '';
+                return `<div class="fix"><span class="label">${icon('wrench')}How to fix</span>${parts.join('')}</div>`;
+            }
+            document.addEventListener('click', async (event) => {
+                const button = event.target.closest?.('[data-copy]');
+                if (!button) return;
+                const label = button.querySelector('span');
+                try {
+                    await navigator.clipboard.writeText(
+                        button.closest('.snippet').querySelector('code').textContent
+                    );
+                    label.textContent = 'Copied';
+                } catch {
+                    label.textContent = 'Copy failed';
+                }
+                announce(label.textContent);
+                setTimeout(() => (label.textContent = 'Copy'), 2000);
+            });
+            function announce(message) {
+                const region = document.getElementById('announce');
+                region.textContent = '';
+                setTimeout(() => (region.textContent = message), 50);
+            }
+
             function extractBlock(finding) {
                 return `<div class="code"><div class="name">Code quoted by the audit</div><div class="scroll" tabindex="0" role="region" aria-label="Code quoted by the audit"><table><tbody>${String(
                     finding.extract
@@ -1400,9 +1657,15 @@ ${gradeHelp()}`;
                     `/api/compare?repository=${enc(repository)}&before=${enc(before)}&after=${enc(after)}`
                 );
                 setPage('', `${repository}: what changed`);
+                const bySeverity = (findings) =>
+                    [...findings].sort(
+                        (x, y) => SEVERITIES.indexOf(x.severity) - SEVERITIES.indexOf(y.severity)
+                    );
                 const list = (findings) =>
                     findings.length
-                        ? `<div class="issues">${findings.map((f) => issueItem(repository, f, true)).join('')}</div>`
+                        ? `<div class="issues">${bySeverity(findings)
+                              .map((f) => issueItem(repository, f, true))
+                              .join('')}</div>`
                         : `<p class="muted">None.</p>`;
                 view.innerHTML = `<a class="back" href="#/project/${enc(repository)}/${enc(after)}">← ${esc(repository)}</a>
 <div class="page-head"><div><h1>What changed</h1><p class="sub">Between the audit of ${formatDate(data.before.date)} and the audit of ${formatDate(data.after.date)}.</p></div></div>
@@ -1415,7 +1678,7 @@ ${gradeHelp()}`;
 <p class="muted">Problems are matched by file, line and wording, so a few matches can be missed${data.before.model !== data.after.model ? ', especially as these audits used different models' : ''}.</p>
 <section class="section"><h2 class="bad" style="margin-bottom:1rem">New (${data.added.length})</h2>${list(data.added)}</section>
 <section class="section"><h2 class="good" style="margin-bottom:1rem">Fixed (${data.fixed.length})</h2>${list(data.fixed)}</section>
-<section class="section"><h2 style="margin-bottom:1rem">Still there (${data.persisting.length})</h2>${list(data.persisting.map((p) => p.after))}</section>`;
+<section class="section" aria-labelledby="still"><details class="still"><summary><span class="chev">${icon('chevron')}</span><h2 id="still">Still there (${data.persisting.length})</h2><span class="muted">${data.persisting.length ? 'Show the problems that both audits found' : ''}</span></summary>${list(data.persisting.map((p) => p.after))}</details></section>`;
                 loadSourceOnOpen(repository);
             }
 
