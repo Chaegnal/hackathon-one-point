@@ -372,3 +372,88 @@ test('color only: static and template classes are combined, containers and decor
         fs.rmSync(directory, {recursive: true, force: true});
     }
 });
+
+test('chart series, decorative canvases, commented timers and homonym delays are not reported', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-charts-'));
+    try {
+        const files: Record<string, string> = {
+            'Sales.jsx': [
+                'import {BarChart, Bar, LineChart, Line} from "recharts";',
+                'export default function Sales() {',
+                '  return <div>',
+                '    <BarChart data={d} aria-label="Sales"><Bar dataKey="a" fill="#e8f1fb" /></BarChart>',
+                '    <LineChart data={d}><Line dataKey="a" stroke="#e8f1fb" /><Line dataKey="b" stroke="#0b4f7c" /></LineChart>',
+                '    <svg><path fill="#ffffff" /></svg>',
+                '  </div>;',
+                '}'
+            ].join('\n'),
+            'Visits.tsx': [
+                'import {Bar, Line} from "react-chartjs-2";',
+                'const chart = useRef<Line>(null);',
+                'const data = {datasets: [{backgroundColor: "rgba(54, 162, 235, 0.2)"}]};',
+                'export default function Visits() {',
+                '  return <div>',
+                '    <Bar data={data} options={{plugins: {legend: {display: false}}}} />',
+                '    <Bar data={data} fallbackContent={<p>Visits per month</p>} />',
+                '    <canvas ref={ref} />',
+                '  </div>;',
+                '}'
+            ].join('\n'),
+            'page.html': [
+                '<canvas id="confetti" aria-hidden="true"></canvas>',
+                '<canvas id="chart"></canvas>',
+                '<canvas id="legacy">Visits per month: 12, 15, 9</canvas>'
+            ].join('\n'),
+            'page.js': [
+                'const settings = {delay: 60000};',
+                'document.title = "Scores";',
+                'setInterval(refresh, settings.delay);',
+                '// setInterval(oldRefresh, 1000);',
+                '/* setInterval(oldRefresh, 1000); */',
+                'fetch("http://example.org"); setInterval(tick);',
+                'setInterval(poll, POLL_MS);',
+                'setInterval(sync, timeout);'
+            ].join('\n'),
+            'constants.ts': 'export const POLL_MS: number = 2000;\nexport const animation = {delay: 300};',
+            'a.js': 'const timeout = 500;',
+            'b.js': 'const timeout = 30000;'
+        };
+        for (const [filePath, content] of Object.entries(files)) {
+            fs.writeFileSync(path.join(directory, filePath), content);
+        }
+        const repoFiles = Object.entries(files).map(([filePath, content]) => ({
+            path: filePath,
+            bytes: Buffer.byteLength(content),
+            isBinary: false,
+            lineCount: content.split('\n').length,
+            isGenerated: false,
+            isGitTracked: true
+        }));
+        const facts = scanAccessibility(directory, repoFiles).facts;
+        const charts = facts
+            .filter((fact) => fact.check === 'chart without text alternative')
+            .map((fact) => `${fact.file}:${fact.line}`);
+        assert.deepEqual(charts, ['page.html:2', 'Sales.jsx:5', 'Visits.tsx:6', 'Visits.tsx:8']);
+        const detail = (location: string) =>
+            facts.find((fact) => `${fact.file}:${fact.line}` === location && fact.check.startsWith('chart'))!
+                .detail;
+        assert.ok(detail('Sales.jsx:5').includes('<LineChart> draws a chart in an SVG'));
+        assert.ok(detail('Sales.jsx:5').includes('#e8f1fb'), 'pale series color');
+        assert.ok(
+            !detail('Sales.jsx:5').includes('#ffffff'),
+            'the color of another svg is not a series color'
+        );
+        assert.ok(!detail('Sales.jsx:5').includes('#0b4f7c'));
+        assert.ok(detail('Visits.tsx:6').includes('rgba(54, 162, 235, 0.2)'), 'translucent color on white');
+        const timers = facts
+            .filter((fact) => fact.check === 'content updated automatically')
+            .map((fact) => `${fact.file}:${fact.line} ${/setInterval runs (.*?):/.exec(fact.detail)![1]}`);
+        assert.deepEqual(timers, [
+            'page.js:6 with no delay',
+            'page.js:7 every 2 s',
+            'page.js:8 with the delay "timeout"'
+        ]);
+    } finally {
+        fs.rmSync(directory, {recursive: true, force: true});
+    }
+});
