@@ -21,7 +21,9 @@ import {
     type Trace
 } from './types.ts';
 
-const MAX_OUTPUT_TOKENS = 16000;
+// An agent may think, then emit many report_finding calls in a single turn: 16k tokens were not enough and the
+// turn was cut before any tool call. Values this high require streaming (the SDK refuses them otherwise).
+const MAX_OUTPUT_TOKENS = 64000;
 
 /** Runs an agent until it stops calling tools, and returns its full trace. */
 export async function runAgent(
@@ -56,10 +58,12 @@ export async function runAgent(
         // the API replays the request on the fallback model.
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
-        max_iterations: config.maxIterations
+        max_iterations: config.maxIterations,
+        stream: true
     });
 
-    for await (const message of runner) {
+    for await (const stream of runner) {
+        const message = await stream.finalMessage();
         trace.usage.requests++;
         trace.usage.inputTokens += message.usage.input_tokens;
         trace.usage.outputTokens += message.usage.output_tokens;

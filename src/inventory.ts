@@ -9,6 +9,7 @@ import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {formatAccessibilityScan, scanAccessibility} from './accessibility.ts';
 import {registerKnownSecrets} from './secrets.ts';
 import type {Inventory, PackageManifest, RepoFile, SecretLeak, ToolResult, Vulnerability} from './types.ts';
 
@@ -329,7 +330,8 @@ export function buildInventory(root: string, options: {isNpmAuditEnabled: boolea
         gitleaks: runGitleaks(root),
         npmAudit: options.isNpmAuditEnabled
             ? runNpmAudit(root, manifests)
-            : {isAvailable: false, note: 'npm audit disabled (--no-npm-audit)', results: []}
+            : {isAvailable: false, note: 'npm audit disabled (--no-npm-audit)', results: []},
+        accessibility: scanAccessibility(root, files)
     };
 }
 
@@ -521,6 +523,8 @@ export function formatInventory(inventory: Inventory): string {
         '## npm audit (known vulnerabilities of the dependencies)',
         ...formatNpmAuditSection(inventory.npmAudit)
     );
+
+    lines.push('', '## Accessibility pre-scan', ...formatAccessibilityScan(inventory.accessibility));
 
     return lines.join('\n');
 }
