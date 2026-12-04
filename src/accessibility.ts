@@ -63,6 +63,24 @@ const MARKUP_FILES = /\.(html?|ejs|hbs|handlebars|njk|twig|php|vue|jsx|tsx|svelt
 const PAGE_FILES = /\.(html?|ejs|hbs|handlebars|njk|twig|php|erb|liquid)$/i;
 const STYLE_FILES = /\.css$/i;
 const SCRIPT_FILES = /\.(js|mjs|cjs|ts|jsx|tsx|vue|svelte)$/i;
+// Text that warns that a link opens a new window or tab (French and English).
+const NEW_WINDOW_WARNING =
+    /nouvelle\s+fen[eê]tre|nouvel\s+onglet|new\s+(window|tab)|external\s+(link|site)|lien\s+externe|ouvre\s+(un|une)/i;
+// Personal data fields and the autocomplete value they need (WCAG 1.3.5).
+const PERSONAL_DATA: Array<[RegExp, string]> = [
+    [/^(e-?mail|mail|courriel)$/, 'email'],
+    [/^(tel|telephone|phone|mobile|portable)$/, 'tel'],
+    [/^(prenom|first-?name|given-?name)$/, 'given-name'],
+    [/^(nom|last-?name|family-?name|surname)$/, 'family-name'],
+    [/^(name|full-?name|nom-?complet|auteur|author)$/, 'name'],
+    [/^(adresse|address|street|rue)$/, 'street-address'],
+    [/^(code-?postal|cp|postal-?code|zip)$/, 'postal-code'],
+    [/^(naissance|date-?de-?naissance|birth-?date|birthday|bday|dob)$/, 'bday'],
+    [/^(username|login|identifiant|pseudo)$/, 'username'],
+    [/^(password|mot-?de-?passe|mdp|pass)$/, 'current-password']
+];
+const FIRST_NAME_FIELD =
+    /\b(name|id)\s*=\s*["'{]?\s*["']?(prenom|pr[eé]nom|first-?name|firstName|given-?name)\b/i;
 const COMPONENT_FILES = /\.(jsx|tsx|vue|svelte)$/i;
 /** At or below this period, a timer that changes the page is reported as auto-updating content (WCAG 2.2.2). */
 const AUTO_UPDATE_MAX_MS = 10_000;
@@ -178,6 +196,47 @@ function parseTags(text: string): Tag[] {
 // Element checks, file by file
 // ---------------------------------------------------------------------------
 
+function fieldName(attributes: string): string {
+    const name = getAttribute(attributes, 'name') ?? getAttribute(attributes, 'id');
+
+    return name ? `name="${name}"` : `type="${getAttribute(attributes, 'type') ?? 'text'}"`;
+}
+
+/** The autocomplete value a field needs when it asks for personal data, from its type, name or id. */
+function personalDataPurpose(attributes: string, hasFirstNameField: boolean): string | null {
+    const type = (getAttribute(attributes, 'type') ?? 'text').toLowerCase();
+    if (type === 'email') {
+        return 'email';
+    }
+    if (type === 'tel') {
+        return 'tel';
+    }
+    if (type === 'password') {
+        return 'current-password';
+    }
+    if (!['text', ''].includes(type)) {
+        return null;
+    }
+    for (const value of [getAttribute(attributes, 'name'), getAttribute(attributes, 'id')]) {
+        // contact-nom, user_email, inputEmail: the last word gives the purpose.
+        const words = (value ?? '')
+            .replace(/([a-z])([A-Z])/g, '$1-$2')
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .split(/[-_\s]+/);
+        for (const candidate of [words.join('-'), words[words.length - 1]]) {
+            const purpose = PERSONAL_DATA.find(([pattern]) => pattern.test(candidate));
+            if (purpose) {
+                // "nom" alone usually holds the full name; next to a "prenom" field, it is the family name.
+                return purpose[1] === 'family-name' && !hasFirstNameField ? 'name' : purpose[1];
+            }
+        }
+    }
+
+    return null;
+}
+
 function scanMarkupFile(file: string, source: string): AccessibilityFact[] {
     const text = source.replace(COMMENT, blankOut);
     const facts: AccessibilityFact[] = [];
@@ -241,6 +300,32 @@ function scanMarkupFile(file: string, source: string): AccessibilityFact[] {
                     'form field without label',
                     `<${name}${name === 'input' ? ` type="${type}"` : ''} name="${getAttribute(attributes, 'name') ?? '?'}"> has no <label for>, wrapping label, aria-label or aria-labelledby` +
                         (placeholder !== null ? ` (only a placeholder: "${placeholder}")` : '')
+                );
+            }
+        }
+        if (name === 'input') {
+            const purpose = personalDataPurpose(attributes, FIRST_NAME_FIELD.test(text));
+            if (purpose && getAttribute(attributes, 'autocomplete') === null) {
+                add(
+                    offset,
+                    'personal data field without autocomplete',
+                    `<input ${fieldName(attributes)}> asks for personal data but has no autocomplete attribute: add autocomplete="${purpose}" so that it can be filled in automatically`
+                );
+            }
+        }
+        if (name === 'a' && (getAttribute(attributes, 'target') ?? '').toLowerCase() === '_blank') {
+            const close = text.indexOf('</a', tag.end);
+            const content = close >= 0 ? text.slice(tag.end, close) : '';
+            const warning = [
+                content,
+                getAttribute(attributes, 'aria-label') ?? '',
+                getAttribute(attributes, 'title') ?? ''
+            ].join(' ');
+            if (!NEW_WINDOW_WARNING.test(warning)) {
+                add(
+                    offset,
+                    'new window not announced',
+                    `<a href="${shortenUrl(getAttribute(attributes, 'href'))}" target="_blank"> opens a new window or tab without saying so in its text, aria-label or title`
                 );
             }
         }

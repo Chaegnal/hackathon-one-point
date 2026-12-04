@@ -25,7 +25,7 @@ const FILES: Record<string, string> = {
         '  <label for="q">Search</label>',
         '  <input id="q" name="q">',
         '  <input name="city" placeholder="City">',
-        '  <label>Email <input type="email" name="email"></label>',
+        '  <label>Email <input type="email" name="email" autocomplete="email"></label>',
         '  <input type="hidden" name="token">',
         '  <img src="/img/<%= item.photo %>">',
         '  <img src="/img/deco.png" alt="">',
@@ -505,6 +505,64 @@ test('chart series, decorative canvases, commented timers and homonym delays are
             'page.js:7 every 2 s',
             'page.js:8 with the delay "timeout"'
         ]);
+    } finally {
+        fs.rmSync(directory, {recursive: true, force: true});
+    }
+});
+
+test('personal data fields without autocomplete and links that open a new window without warning', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-autocomplete-'));
+    try {
+        const files: Record<string, string> = {
+            'signup.html': [
+                '<form>',
+                '<input type="text" name="nom">',
+                '<input type="text" name="prenom">',
+                '<input type="email" name="contact" autocomplete="email">',
+                '<input type="tel" name="numero">',
+                '<input type="text" name="ville" placeholder="Departure city">',
+                '<input type="search" name="q">',
+                '</form>'
+            ].join('\n'),
+            'contact.html': '<input type="text" id="contact-nom" name="contact-nom">',
+            'links.html': [
+                '<a href="https://a.example" target="_blank">Partners</a>',
+                '<a href="https://b.example" target="_blank">Bus 21<span class="sr-only"> (nouvelle fenêtre)</span></a>',
+                '<a href="https://c.example" target="_blank" aria-label="Map (opens in a new tab)"><i class="icon"></i></a>',
+                '<a href="/about">About</a>'
+            ].join('\n')
+        };
+        for (const [filePath, content] of Object.entries(files)) {
+            fs.writeFileSync(path.join(directory, filePath), content);
+        }
+        const repoFiles = Object.entries(files).map(([filePath, content]) => ({
+            path: filePath,
+            bytes: Buffer.byteLength(content),
+            isBinary: false,
+            lineCount: content.split('\n').length,
+            isGenerated: false,
+            isGitTracked: true
+        }));
+        const facts = scanAccessibility(directory, repoFiles).facts;
+        const autocomplete = new Map(
+            facts
+                .filter((fact) => fact.check === 'personal data field without autocomplete')
+                .map((fact) => [
+                    `${fact.file}:${fact.line}`,
+                    /autocomplete="([\w-]+)"/.exec(fact.detail)?.[1]
+                ])
+        );
+        assert.equal(autocomplete.get('signup.html:2'), 'family-name', 'nom next to prenom');
+        assert.equal(autocomplete.get('signup.html:3'), 'given-name');
+        assert.ok(!autocomplete.has('signup.html:4'), 'autocomplete is set');
+        assert.equal(autocomplete.get('signup.html:5'), 'tel', 'from the type');
+        assert.ok(!autocomplete.has('signup.html:6'), 'a search criterion is not personal data');
+        assert.ok(!autocomplete.has('signup.html:7'));
+        assert.equal(autocomplete.get('contact.html:1'), 'name', 'nom alone is the full name');
+        const newWindow = facts
+            .filter((fact) => fact.check === 'new window not announced')
+            .map((fact) => `${fact.file}:${fact.line}`);
+        assert.deepEqual(newWindow, ['links.html:1'], 'warned in hidden text or aria-label');
     } finally {
         fs.rmSync(directory, {recursive: true, force: true});
     }
