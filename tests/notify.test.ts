@@ -60,7 +60,7 @@ test('Discord and Slack payloads carry the summary but never an extract', () => 
         const text = JSON.stringify(payload);
         assert.ok(text.includes('audit-finale') && text.includes('quality gate failed'));
         assert.ok(text.includes('Remove the key (SEC-01)'));
-        assert.match(text, /(♿|:wheelchair:) Accessibility\*? · Grade B/);
+        assert.match(text, /Accessibility\*? · (🟩|:large_green_square:) Grade B/);
         assert.match(text, /1 critical · 0 major · 0 minor/);
         assert.ok(text.includes('2026-12-04_14-28-45Z'), 'the run id identifies the report');
         assert.ok(!text.includes('sk_live_should_never_leave'), 'extracts can quote secrets');
