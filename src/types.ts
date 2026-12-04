@@ -1,6 +1,7 @@
 import type {BetaRunnableTool} from '@anthropic-ai/sdk/lib/tools/BetaRunnableTool';
 import {z} from 'zod';
 import type {AccessibilityScan} from './accessibility.ts';
+import type {DependencyHealth} from './dependencies.ts';
 
 export const AXES = ['accessibility', 'security', 'green-it'] as const;
 export type Axis = (typeof AXES)[number];
@@ -128,6 +129,11 @@ export interface Finding extends RawFinding {
     justification: string | null;
     /** Optional severity proposed by the axis agent, set when the verifier changed it. */
     initialSeverity?: Severity;
+    /**
+     * Built by code from the git history, not by an axis agent: its file no longer holds the secret, so the
+     * extract check, the link to the file and `read_file` do not apply to it.
+     */
+    history?: {commit: string; date: string; gitPath: string};
 }
 
 export interface RepoFile {
@@ -151,6 +157,8 @@ export interface PackageManifest {
     scripts: Record<string, string>;
     /** Name of the lockfile found next to the manifest, or null if there is none. */
     lockfile: string | null;
+    /** `publishConfig.registry`: where the package is published, or null when it does not say. */
+    publishRegistry: string | null;
 }
 
 export interface ToolResult<T> {
@@ -160,11 +168,26 @@ export interface ToolResult<T> {
     results: T[];
 }
 
+export interface NpmAuditResult extends ToolResult<Vulnerability> {
+    /** The package.json files npm audit ran on: a manifest missing here was not audited (failure or skipped). */
+    auditedManifests: string[];
+}
+
 export interface SecretLeak {
     file: string;
     line: number;
     rule: string;
     description: string;
+}
+
+/** Secret found by `gitleaks git` in a past commit and no longer in the committed files. */
+export interface HistoryLeak extends SecretLeak {
+    /** Full hash of the oldest commit that added the secret. */
+    commit: string;
+    /** Date of that commit, `YYYY-MM-DD`. */
+    date: string;
+    /** Path at that commit, relative to the top of the git repository: the argument of `git show`. */
+    gitPath: string;
 }
 
 export interface Vulnerability {
@@ -176,6 +199,13 @@ export interface Vulnerability {
     manifest: string;
     /** true when the package is declared in the package.json, false when pulled by another dependency. */
     isDirect: boolean;
+    /**
+     * For a transitive package, the dependencies declared in the package.json that pull it, read from the
+     * resolved lockfile. npm audit does not give them: its chain stops at the first package whose range
+     * allows a fixed version (bcrypt → @mapbox/node-pre-gyp → tar stops at node-pre-gyp). Empty when
+     * direct, or when the lockfile has no `packages` map (lockfile version 1).
+     */
+    pulledBy: string[];
 }
 
 export interface Inventory {
@@ -193,7 +223,11 @@ export interface Inventory {
     files: RepoFile[];
     manifests: PackageManifest[];
     gitleaks: ToolResult<SecretLeak>;
-    npmAudit: ToolResult<Vulnerability>;
+    /** Secrets removed from the files but still in the git history. */
+    gitleaksHistory: ToolResult<HistoryLeak>;
+    npmAudit: NpmAuditResult;
+    /** Deprecated, abandoned and out-of-package.json libraries; filled after the inventory (network lookups). */
+    dependencyHealth: ToolResult<DependencyHealth>;
     accessibility: AccessibilityScan;
 }
 

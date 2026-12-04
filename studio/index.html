@@ -1454,8 +1454,7 @@ ${[
                         ? `<p class="dependency">${icon('warning', '1.1rem')}<span>This fix adds a dependency: <code>${esc(finding.new_dependency)}</code>.</span></p>`
                         : ''
                 ].filter(Boolean);
-                if (!parts.length) return '';
-                return `<div class="fix"><span class="label">${icon('wrench')}How to fix</span>${parts.join('')}</div>`;
+                return `<div class="fix"><span class="label">${icon('wrench')}How to fix</span>${parts.join('') || '<p>No fix given.</p>'}</div>`;
             }
             document.addEventListener('click', async (event) => {
                 const button = event.target.closest?.('[data-copy]');

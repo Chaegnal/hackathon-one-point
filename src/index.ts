@@ -9,7 +9,9 @@ import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import Anthropic from '@anthropic-ai/sdk';
 import {AgentRunError, AXIS_FACTS, AXIS_RETRY_DELAY_MS, runAxisAgentWithRetry} from './agents.ts';
+import {historyLeakFindings} from './history.ts';
 import {renderHtmlReport} from './html.ts';
+import {checkDependencyHealth, countFlagged} from './dependencies.ts';
 import {buildInventory, formatInventory} from './inventory.ts';
 import {
     buildRunDirectoryName,
@@ -40,7 +42,7 @@ Options:
   --model <id>           Claude model (default: ${DEFAULT_MODEL}, or the AUDIT_MODEL variable)
   --effort <level>       low | medium | high | xhigh | max (default: ${DEFAULT_EFFORT})
   --no-verification      Do not run the verifier agent
-  --no-npm-audit         Do not run npm audit (useful offline)
+  --no-npm-audit         Do not run npm audit nor query the npm registry, deps.dev and OSV (useful offline)
   --axes <list>          Only run these axes, comma-separated (default: ${AXES.join(',')}); for evaluation runs
   --help                 Show this help`;
 
@@ -109,9 +111,17 @@ async function main(): Promise<void> {
 
     console.log(`▶ Inventory of ${root}`);
     const inventory = buildInventory(root, {isNpmAuditEnabled: config.isNpmAuditEnabled});
+    if (config.isNpmAuditEnabled) {
+        try {
+            inventory.dependencyHealth = await checkDependencyHealth(inventory);
+        } catch (error) {
+            // The registry, deps.dev and OSV lookups are extra facts: the audit goes on without them.
+            inventory.dependencyHealth.note = `dependency health failed: ${(error as Error).message}`;
+        }
+    }
     const inventoryText = formatInventory(inventory);
     console.log(
-        `  ${inventory.files.length} files, ${inventory.gitleaks.results.length} gitleaks secret(s), ${inventory.npmAudit.results.length} vulnerable dependencies`
+        `  ${inventory.files.length} files, ${inventory.gitleaks.results.length} gitleaks secret(s) + ${inventory.gitleaksHistory.results.length} removed but still in the git history, ${inventory.npmAudit.results.length} vulnerable dependencies, ${countFlagged(inventory.dependencyHealth)} deprecated or vulnerable libraries beyond npm audit`
     );
 
     const outputDirectory = path.resolve(
@@ -159,7 +169,11 @@ async function main(): Promise<void> {
             return result;
         })
     );
-    const findings: Finding[] = axisResults.flatMap((result) => result.findings);
+    // The secrets of the git history are findings built by code: they are verified and graded like the others.
+    const findings: Finding[] = [
+        ...axisResults.flatMap((result) => result.findings),
+        ...historyLeakFindings(inventory)
+    ];
     findings.forEach((finding, index) => (finding.id = `C${index + 1}`));
     const axisTraces: Trace[] = axisResults.map((result) => result.trace);
 

@@ -2,7 +2,8 @@
  * Step 1 — Deterministic inventory (no model call).
  *
  * Walks the repository, measures the files, spots generated code, reads the
- * npm manifests and runs the specialized tools (gitleaks, npm audit). Agents
+ * npm manifests and runs the specialized tools (gitleaks on the files and on the
+ * git history, npm audit). Agents
  * receive this result as their starting point: these are facts, not guesses.
  */
 import {execFileSync} from 'node:child_process';
@@ -10,8 +11,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {formatAccessibilityScan, scanAccessibility} from './accessibility.ts';
+import {formatDependencyHealth} from './dependencies.ts';
 import {collectSecretValues, registerKnownSecrets} from './secrets.ts';
-import type {Inventory, PackageManifest, RepoFile, SecretLeak, ToolResult, Vulnerability} from './types.ts';
+import type {
+    HistoryLeak,
+    Inventory,
+    NpmAuditResult,
+    PackageManifest,
+    RepoFile,
+    SecretLeak,
+    ToolResult,
+    Vulnerability
+} from './types.ts';
 
 const MAX_SECRET_SCAN_BYTES = 2 * 1024 * 1024;
 const IGNORED_DIRECTORIES = new Set(['.git', 'node_modules']);
@@ -34,9 +45,19 @@ const BINARY_SNIFF_BYTES = 8192;
 const PNG_HEADER_BYTES = 24;
 const PNG_SIGNATURE = 0x89504e47;
 const EXTERNAL_TOOL_TIMEOUT_MS = 120_000;
+/** The whole history holds much more content than the current files: its scan gets a larger budget. */
+const HISTORY_TOOL_TIMEOUT_MS = 600_000;
 /** Above this number of files, a generated directory is summarized in the inventory text. */
 const GENERATED_DIRECTORY_SUMMARY_THRESHOLD = 25;
 const MAX_ADVISORY_TITLES = 4;
+const SHORT_COMMIT_LENGTH = 7;
+
+/** Hash shortened for display only: the full hash is kept for `git show`, a short one can be ambiguous. */
+export function shortCommit(commit: string): string {
+    return commit.slice(0, SHORT_COMMIT_LENGTH);
+}
+/** `YYYY-MM-DD`, the date part of an ISO 8601 timestamp. */
+const ISO_DATE_LENGTH = 10;
 
 const linesCache = new WeakMap<Inventory, Map<string, string[]>>();
 
@@ -157,7 +178,9 @@ function readManifests(root: string, files: RepoFile[]): PackageManifest[] {
                 dependencies: json.dependencies ?? {},
                 devDependencies: json.devDependencies ?? {},
                 scripts: json.scripts ?? {},
-                lockfile: lockfile ?? null
+                lockfile: lockfile ?? null,
+                publishRegistry:
+                    typeof json.publishConfig?.registry === 'string' ? json.publishConfig.registry : null
             });
         } catch {
             // Unreadable package.json: the agents will see it when they read the file.
@@ -167,55 +190,242 @@ function readManifests(root: string, files: RepoFile[]): PackageManifest[] {
     return manifests;
 }
 
-function runGitleaks(root: string): ToolResult<SecretLeak> {
+/** Raw entry of a gitleaks JSON report, as far as the audit reads it. */
+type GitleaksEntry = Record<string, unknown>;
+
+/** Runs gitleaks in the given mode (`dir` or `git`) and returns its raw JSON report. */
+function runGitleaksReport(
+    mode: 'dir' | 'git',
+    target: string,
+    options: {timeoutMs: number; extraArguments?: string[]}
+): GitleaksEntry[] {
     const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-gitleaks-'));
     const reportPath = path.join(temporaryDirectory, 'report.json');
     try {
         execFileSync(
             'gitleaks',
             [
-                'dir',
-                root,
+                mode,
+                target,
                 '--report-format',
                 'json',
                 '--report-path',
                 reportPath,
                 '--exit-code',
                 '0',
-                '--no-banner'
+                '--no-banner',
+                ...(options.extraArguments ?? [])
             ],
-            {stdio: 'ignore', timeout: EXTERNAL_TOOL_TIMEOUT_MS}
+            {stdio: 'ignore', timeout: options.timeoutMs}
         );
-        const rawLeaks = JSON.parse(fs.readFileSync(reportPath, 'utf8')) as Array<Record<string, unknown>>;
+
+        return JSON.parse(fs.readFileSync(reportPath, 'utf8')) as GitleaksEntry[];
+    } finally {
+        fs.rmSync(temporaryDirectory, {recursive: true, force: true});
+    }
+}
+
+function describeGitleaksFailure(error: unknown, timeoutMs: number): string {
+    const failure = error as NodeJS.ErrnoException;
+    if (failure.code === 'ENOENT') {
+        return 'gitleaks is not installed on this machine';
+    }
+    // execFileSync reports a timeout with the code ETIMEDOUT (it does not set `killed`): without this, the
+    // message would only say "spawnSync gitleaks ETIMEDOUT".
+    if (failure.code === 'ETIMEDOUT') {
+        return `gitleaks was stopped after ${Math.round(timeoutMs / 1000)} s (timeout): the scan is incomplete`;
+    }
+
+    return `gitleaks failed: ${(error as Error).message}`;
+}
+
+/** Path of a gitleaks entry relative to the audited root, or null when it is outside or ignored. */
+function toAuditedPath(root: string, absoluteFile: string): string | null {
+    const file = path.relative(root, absoluteFile).split(path.sep).join('/');
+    if (file.startsWith('..') || file.split('/').some((segment) => IGNORED_DIRECTORIES.has(segment))) {
+        return null;
+    }
+
+    return file;
+}
+
+/** Current files, `gitleaks dir`. */
+function runGitleaks(root: string): ToolResult<SecretLeak> {
+    try {
+        const rawLeaks = runGitleaksReport('dir', root, {timeoutMs: EXTERNAL_TOOL_TIMEOUT_MS});
         // `Secret` is only kept in memory, to mask it in everything the audit writes: the report must not
         // copy the secrets.
         registerKnownSecrets(rawLeaks.map((leak) => String(leak.Secret ?? '')));
-        const results = rawLeaks
-            .map((leak) => ({
-                file: path.relative(root, String(leak.File)).split(path.sep).join('/'),
-                line: Number(leak.StartLine),
-                rule: String(leak.RuleID),
-                description: String(leak.Description)
-            }))
-            .filter(
-                (leak) =>
-                    !leak.file.startsWith('..') &&
-                    !leak.file.split('/').some((segment) => IGNORED_DIRECTORIES.has(segment))
-            );
+        const results = rawLeaks.flatMap((leak) => {
+            const file = toAuditedPath(root, String(leak.File));
+
+            return file === null
+                ? []
+                : [
+                      {
+                          file,
+                          line: Number(leak.StartLine),
+                          rule: String(leak.RuleID),
+                          description: String(leak.Description)
+                      }
+                  ];
+        });
 
         return {isAvailable: true, note: null, results};
     } catch (error) {
-        const isMissing = (error as NodeJS.ErrnoException).code === 'ENOENT';
-
         return {
             isAvailable: false,
-            note: isMissing
-                ? 'gitleaks is not installed on this machine'
-                : `gitleaks failed: ${(error as Error).message}`,
+            note: describeGitleaksFailure(error, EXTERNAL_TOOL_TIMEOUT_MS),
             results: []
         };
-    } finally {
-        fs.rmSync(temporaryDirectory, {recursive: true, force: true});
+    }
+}
+
+/** Below this length, a value is too short to be searched in the repository without matching plain text. */
+const MIN_SEARCHABLE_SECRET_LENGTH = 8;
+
+/**
+ * Tells whether an exact secret value is still in the content committed at `HEAD`, anywhere in the git
+ * repository. `git grep` is used rather than the scan of the audited files for two reasons: it covers the
+ * whole repository, so a secret moved to a folder outside the audited directory is not announced as
+ * removed; and it only sees what is committed, so a local copy in an untracked or ignored file (a `.env`
+ * taken out of git) does not hide a secret that the history still holds.
+ *
+ * `skipped` counts the values too short to be searched: they are treated as still committed (dropped
+ * rather than reported wrongly), and the caller says so in its note.
+ */
+export function createCommittedSecretTest(gitTopLevel: string): {
+    isCommitted: (secret: string) => boolean;
+    skipped: Set<string>;
+} {
+    const cache = new Map<string, boolean>();
+    const skipped = new Set<string>();
+
+    const search = (secret: string): boolean => {
+        // `git grep` takes each line of a multi-line value as its own pattern: the first line of a private
+        // key alone matches every other key. `--all-match` asks for a file holding every line, and the
+        // exact value is then checked in that file.
+        const lines = secret
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .filter(Boolean);
+        // `-F -e`: the value is data, never a pattern nor an option. `-I` skips binary files.
+        const patterns = lines.flatMap((line) => ['-e', line]);
+        const output = runGit(gitTopLevel, ['grep', '-l', '-I', '-F', '--all-match', ...patterns, 'HEAD']);
+        const candidates = (output ?? '').split('\n').filter(Boolean);
+        if (lines.length <= 1) {
+            return candidates.length > 0;
+        }
+
+        return candidates.some((candidate) =>
+            runGit(gitTopLevel, ['show', candidate])?.includes(secret.trim())
+        );
+    };
+
+    const isCommitted = (secret: string): boolean => {
+        if (secret.trim().length < MIN_SEARCHABLE_SECRET_LENGTH) {
+            skipped.add(secret);
+
+            return true;
+        }
+        const known = cache.get(secret);
+        if (known !== undefined) {
+            return known;
+        }
+        const result = search(secret);
+        cache.set(secret, result);
+
+        return result;
+    };
+
+    return {isCommitted, skipped};
+}
+
+/**
+ * Keeps the secrets of the git history that are no longer in the committed files: those still committed
+ * somewhere are already reported by the scan of the current files. A secret is reported once per file and
+ * rule, at the oldest commit that added it (author date). Paths of `gitleaks git` are relative to the top of
+ * the git repository, which may be above the audited root.
+ */
+export function selectHistoryLeaks(
+    rawLeaks: GitleaksEntry[],
+    options: {root: string; gitTopLevel: string; isStillCommitted: (secret: string) => boolean}
+): HistoryLeak[] {
+    const byKey = new Map<string, {leak: HistoryLeak; timestamp: string}>();
+    for (const leak of rawLeaks) {
+        const secret = String(leak.Secret ?? '');
+        const gitPath = String(leak.File ?? '');
+        const file = toAuditedPath(options.root, path.join(options.gitTopLevel, gitPath));
+        if (file === null || options.isStillCommitted(secret)) {
+            continue;
+        }
+        // The full timestamp orders two commits of the same day; only the day is displayed.
+        const timestamp = String(leak.Date ?? '');
+        const candidate: HistoryLeak = {
+            file,
+            line: Number(leak.StartLine),
+            rule: String(leak.RuleID),
+            description: String(leak.Description),
+            commit: String(leak.Commit ?? ''),
+            date: timestamp.slice(0, ISO_DATE_LENGTH),
+            gitPath
+        };
+        const key = `${secret}\0${file}\0${candidate.rule}`;
+        const known = byKey.get(key);
+        if (!known || timestamp < known.timestamp) {
+            byKey.set(key, {leak: candidate, timestamp});
+        }
+    }
+
+    return [...byKey.values()]
+        .sort(
+            (left, right) =>
+                left.timestamp.localeCompare(right.timestamp) || left.leak.file.localeCompare(right.leak.file)
+        )
+        .map(({leak}) => leak);
+}
+
+/**
+ * Git history, `gitleaks git`: a secret committed then deleted is still readable by anyone who can clone
+ * the repository. Only the history of the audited commit is read (`HEAD`): other branches and the stash
+ * are not what is audited, and a secret there may not have been removed at all. Only the secrets missing
+ * from the committed files are kept ("removed but still in the history").
+ */
+function runGitleaksHistory(root: string): ToolResult<HistoryLeak> {
+    const gitTopLevel = runGit(root, ['rev-parse', '--show-toplevel'])?.trim();
+    if (!gitTopLevel || runGit(root, ['rev-parse', '--verify', '--quiet', 'HEAD']) === null) {
+        return {isAvailable: false, note: 'no git history: the history was not scanned', results: []};
+    }
+    try {
+        const rawLeaks = runGitleaksReport('git', gitTopLevel, {
+            timeoutMs: HISTORY_TOOL_TIMEOUT_MS,
+            extraArguments: ['--log-opts=HEAD']
+        });
+        // The values of removed secrets must not be published again either.
+        registerKnownSecrets(rawLeaks.map((leak) => String(leak.Secret ?? '')));
+        const isShallow = runGit(root, ['rev-parse', '--is-shallow-repository'])?.trim() === 'true';
+        const committedTest = createCommittedSecretTest(gitTopLevel);
+        const results = selectHistoryLeaks(rawLeaks, {
+            root,
+            gitTopLevel: fs.realpathSync(gitTopLevel),
+            isStillCommitted: committedTest.isCommitted
+        });
+        const notes = [
+            ...(isShallow ? ['shallow clone: only the fetched part of the history was scanned'] : []),
+            ...(committedTest.skipped.size > 0
+                ? [
+                      `${committedTest.skipped.size} removed secret(s) shorter than ${MIN_SEARCHABLE_SECRET_LENGTH} characters could not be checked and are not listed`
+                  ]
+                : [])
+        ];
+
+        return {isAvailable: true, note: notes.length > 0 ? notes.join('; ') : null, results};
+    } catch (error) {
+        return {
+            isAvailable: false,
+            note: describeGitleaksFailure(error, HISTORY_TOOL_TIMEOUT_MS),
+            results: []
+        };
     }
 }
 
@@ -232,14 +442,102 @@ function describeAdvisoryFix(fixAvailable: unknown): string {
 }
 
 /**
+ * An entry of the `packages` map of an npm lockfile (version 2 or 3), keyed by its install location. A
+ * workspace is a `link` entry whose `resolved` is the key of the entry that holds its dependencies.
+ */
+interface LockfilePackage {
+    dependencies?: Record<string, string>;
+    optionalDependencies?: Record<string, string>;
+    peerDependencies?: Record<string, string>;
+    link?: boolean;
+    resolved?: string;
+}
+
+/**
+ * Where npm installed `name` as seen from the package at `from` ('' for the project itself): Node's lookup,
+ * from the nearest node_modules folder up to the top one.
+ */
+function resolveLockfilePath(
+    packages: Record<string, LockfilePackage>,
+    from: string,
+    name: string
+): string | null {
+    let base = from;
+    for (;;) {
+        const candidate = base ? `${base}/node_modules/${name}` : `node_modules/${name}`;
+        if (candidate in packages) {
+            return candidate;
+        }
+        if (!base) {
+            return null;
+        }
+        const index = base.lastIndexOf('/node_modules/');
+        base = index === -1 ? '' : base.slice(0, index);
+    }
+}
+
+/** The package name of a lockfile install location: `node_modules/a/node_modules/@b/c` → `@b/c`. */
+const packageNameOf = (lockfilePath: string): string =>
+    lockfilePath.slice(lockfilePath.lastIndexOf('node_modules/') + 'node_modules/'.length);
+
+/**
+ * For each package of `targetNames`, the dependencies of `directNames` whose dependency tree contains it,
+ * read from the `packages` map of an npm lockfile (version 2 or 3).
+ */
+export function findDirectDependents(
+    lockfile: unknown,
+    directNames: string[],
+    targetNames: Set<string>
+): Map<string, string[]> {
+    const packages = (lockfile as {packages?: Record<string, LockfilePackage>} | null)?.packages ?? {};
+    const dependents = new Map<string, string[]>();
+    for (const direct of directNames) {
+        const start = resolveLockfilePath(packages, '', direct);
+        if (!start) {
+            continue;
+        }
+        const seen = new Set([start]);
+        const queue = [start];
+        while (queue.length > 0) {
+            const current = queue.shift()!;
+            const name = packageNameOf(current);
+            if (current !== start && targetNames.has(name) && !dependents.get(name)?.includes(direct)) {
+                dependents.set(name, [...(dependents.get(name) ?? []), direct]);
+            }
+            // A workspace is installed as a link: its dependencies are under the folder it points to, and
+            // Node looks them up from there.
+            const linked = packages[current];
+            const location =
+                linked?.link && linked.resolved && linked.resolved in packages ? linked.resolved : current;
+            const entry = packages[location] ?? {};
+            // npm 7+ installs peer dependencies, so they are part of the tree.
+            const dependencyNames = Object.keys({
+                ...entry.dependencies,
+                ...entry.optionalDependencies,
+                ...entry.peerDependencies
+            });
+            for (const dependency of dependencyNames) {
+                const next = resolveLockfilePath(packages, location, dependency);
+                if (next && !seen.has(next)) {
+                    seen.add(next);
+                    queue.push(next);
+                }
+            }
+        }
+    }
+
+    return dependents;
+}
+
+/**
  * `npm audit` needs a lockfile. It runs in a temporary copy of the manifest and
  * never executes a script of the audited repository (--ignore-scripts,
  * --package-lock-only: nothing is installed).
  */
-function runNpmAudit(root: string, manifests: PackageManifest[]): ToolResult<Vulnerability> {
+function runNpmAudit(root: string, manifests: PackageManifest[]): NpmAuditResult {
     const results: Vulnerability[] = [];
     const failures: string[] = [];
-    let auditedManifests = 0;
+    const auditedManifests: string[] = [];
     for (const manifest of manifests) {
         const dependencyCount =
             Object.keys(manifest.dependencies).length + Object.keys(manifest.devDependencies).length;
@@ -284,6 +582,21 @@ function runNpmAudit(root: string, manifests: PackageManifest[]): ToolResult<Vul
                 }
             }
             const report = JSON.parse(output) as {vulnerabilities?: Record<string, any>};
+            // The lockfile npm audit ran on: the committed one, or the one generated above. Only `pulledBy`
+            // depends on it, so the npm audit results are kept when it cannot be read.
+            let lockfile: unknown = null;
+            try {
+                lockfile = JSON.parse(
+                    fs.readFileSync(path.join(temporaryDirectory, 'package-lock.json'), 'utf8')
+                ) as unknown;
+            } catch {
+                lockfile = null;
+            }
+            const dependents = findDirectDependents(
+                lockfile,
+                [...Object.keys(manifest.dependencies), ...Object.keys(manifest.devDependencies)],
+                new Set(Object.keys(report.vulnerabilities ?? {}))
+            );
             for (const [packageName, advisory] of Object.entries(report.vulnerabilities ?? {})) {
                 const titles = (advisory.via as unknown[])
                     .map((via) =>
@@ -297,10 +610,11 @@ function runNpmAudit(root: string, manifests: PackageManifest[]): ToolResult<Vul
                     titles: [...new Set(titles)].slice(0, MAX_ADVISORY_TITLES),
                     fix: describeAdvisoryFix(advisory.fixAvailable),
                     manifest: manifest.path,
-                    isDirect: Boolean(advisory.isDirect)
+                    isDirect: Boolean(advisory.isDirect),
+                    pulledBy: advisory.isDirect ? [] : (dependents.get(packageName) ?? [])
                 });
             }
-            auditedManifests++;
+            auditedManifests.push(manifest.path);
         } catch (error) {
             failures.push(`${manifest.path}: ${(error as Error).message.split('\n')[0]}`);
         } finally {
@@ -310,11 +624,11 @@ function runNpmAudit(root: string, manifests: PackageManifest[]): ToolResult<Vul
     let note: string | null = null;
     if (failures.length > 0) {
         note = `npm audit failed for ${failures.join('; ')}`;
-    } else if (auditedManifests === 0) {
+    } else if (auditedManifests.length === 0) {
         note = 'no package.json with dependencies: npm audit not applicable';
     }
 
-    return {isAvailable: auditedManifests > 0, note, results};
+    return {isAvailable: auditedManifests.length > 0, note, results, auditedManifests};
 }
 
 /**
@@ -388,9 +702,23 @@ export function buildInventory(root: string, options: {isNpmAuditEnabled: boolea
         files,
         manifests,
         gitleaks: runGitleaks(root),
+        gitleaksHistory: runGitleaksHistory(root),
         npmAudit: options.isNpmAuditEnabled
             ? runNpmAudit(root, manifests)
-            : {isAvailable: false, note: 'npm audit disabled (--no-npm-audit)', results: []},
+            : {
+                  isAvailable: false,
+                  note: 'npm audit disabled (--no-npm-audit)',
+                  results: [],
+                  auditedManifests: []
+              },
+        // Network lookups: filled by `checkDependencyHealth` once the inventory is built.
+        dependencyHealth: {
+            isAvailable: false,
+            note: options.isNpmAuditEnabled
+                ? 'dependency health not checked'
+                : 'npm registry, deps.dev and OSV lookups disabled (--no-npm-audit)',
+            results: []
+        },
         accessibility: scanAccessibility(root, files)
     };
 }
@@ -422,6 +750,16 @@ export function readLines(inventory: Inventory, filePath: string): string[] | nu
     }
 
     return lines;
+}
+
+/**
+ * Lines of a file as it was in a past commit (`git show`), for a secret that the current files no longer
+ * hold. null when git cannot read that blob (a rewritten history, a file too large to buffer).
+ */
+export function readHistoryLines(root: string, commit: string, gitPath: string): string[] | null {
+    const content = runGit(root, ['show', `${commit}:${gitPath}`]);
+
+    return content === null ? null : content.split('\n');
 }
 
 export function formatBytes(bytes: number): string {
@@ -501,7 +839,44 @@ function formatDependencies(dependencies: Record<string, string>): string {
     return entries.join(', ') || 'none';
 }
 
-function formatNpmAuditSection(npmAudit: ToolResult<Vulnerability>): string[] {
+/**
+ * Vulnerable transitive packages, grouped by manifest and by the declared dependency that pulls them, so
+ * the agent can report each one on a line of the package.json. A declared dependency that npm audit does
+ * not flag itself (bcrypt pulling tar) is marked as such.
+ */
+function formatTransitiveVulnerabilities(direct: Vulnerability[], transitive: Vulnerability[]): string[] {
+    if (transitive.length === 0) {
+        return [];
+    }
+    const lines = ['Vulnerable transitive dependencies, by the declared dependency that pulls them:'];
+    // Grouped by manifest and declared dependency, in the order of the first package each one pulls.
+    const groups = new Map<string, {manifest: string; parent: string | null; packages: string[]}>();
+    for (const vulnerability of transitive) {
+        const parents = vulnerability.pulledBy.length > 0 ? vulnerability.pulledBy : [null];
+        for (const parent of parents) {
+            const key = `${vulnerability.manifest}\u0000${parent ?? ''}`;
+            const group = groups.get(key) ?? {manifest: vulnerability.manifest, parent, packages: []};
+            group.packages.push(`${vulnerability.packageName} (${vulnerability.severity})`);
+            groups.set(key, group);
+        }
+    }
+    const flaggedDirect = new Set(
+        direct.map((vulnerability) => `${vulnerability.manifest}\u0000${vulnerability.packageName}`)
+    );
+    for (const {manifest, parent, packages} of groups.values()) {
+        let label = 'declared dependency not identified';
+        if (parent !== null) {
+            label = flaggedDirect.has(`${manifest}\u0000${parent}`)
+                ? parent
+                : `${parent} (not flagged by npm audit itself)`;
+        }
+        lines.push(`- ${label}: ${packages.join(', ')} [${manifest}]`);
+    }
+
+    return lines;
+}
+
+export function formatNpmAuditSection(npmAudit: ToolResult<Vulnerability>): string[] {
     const lines: string[] = [];
     if (npmAudit.note) {
         lines.push(`Note: ${npmAudit.note}.`);
@@ -521,13 +896,7 @@ function formatNpmAuditSection(npmAudit: ToolResult<Vulnerability>): string[] {
             } — ${vulnerability.fix} [${vulnerability.manifest}]`
         );
     }
-    if (transitive.length > 0) {
-        lines.push(
-            `Vulnerable transitive dependencies (pulled by the previous ones): ${transitive
-                .map((vulnerability) => `${vulnerability.packageName} (${vulnerability.severity})`)
-                .join(', ')}.`
-        );
-    }
+    lines.push(...formatTransitiveVulnerabilities(direct, transitive));
 
     return lines;
 }
@@ -543,6 +912,28 @@ export function describeRevision(inventory: Inventory, quote: string): string {
     }
 
     return parts.length > 0 ? ` (${parts.join(', ')})` : '';
+}
+
+/**
+ * Inventory lines on the secrets of the git history. These leaks are turned into findings by the code:
+ * no current file holds them, so an agent could not quote them.
+ */
+function formatHistoryLeaks(history: ToolResult<HistoryLeak>): string[] {
+    if (!history.isAvailable) {
+        return [`Not run: ${history.note}.`];
+    }
+    const lines = history.note ? [`Note: ${history.note}.`] : [];
+    if (history.results.length === 0) {
+        return [...lines, 'No removed secret found in the history.'];
+    }
+    lines.push('Already findings of the report, do not report them again: no current file holds them.');
+    for (const leak of history.results) {
+        lines.push(
+            `- ${leak.file}:${leak.line} — ${leak.rule} — added in commit ${shortCommit(leak.commit)} (${leak.date}), no longer in the committed files`
+        );
+    }
+
+    return lines;
 }
 
 /** Inventory text, as given to the agents and appended to the report. */
@@ -578,10 +969,16 @@ export function formatInventory(inventory: Inventory): string {
         lines.push(`- ${leak.file}:${leak.line} — ${leak.rule} — ${leak.description}`);
     }
 
+    lines.push('', '## gitleaks on the git history (secrets removed but still in the history)');
+    lines.push(...formatHistoryLeaks(inventory.gitleaksHistory));
+
     lines.push(
         '',
         '## npm audit (known vulnerabilities of the dependencies)',
-        ...formatNpmAuditSection(inventory.npmAudit)
+        ...formatNpmAuditSection(inventory.npmAudit),
+        '',
+        '## Dependency health (npm registry, deps.dev and OSV: deprecated, abandoned, and libraries outside package.json)',
+        ...formatDependencyHealth(inventory.dependencyHealth)
     );
 
     lines.push('', '## Accessibility pre-scan', ...formatAccessibilityScan(inventory.accessibility));

@@ -7,10 +7,12 @@
  *    finding. Findings are grouped by file, all axes together, which also
  *    lets it spot duplicates.
  */
+import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import {betaZodTool} from '@anthropic-ai/sdk/helpers/beta/zod';
 import {cleanToolInput, runAgent} from './agents.ts';
-import {findFile, readLines} from './inventory.ts';
+import {createHistoryTools} from './history.ts';
+import {findFile, formatNpmAuditSection, readLines, shortCommit} from './inventory.ts';
 import {VERIFIER_SYSTEM_PROMPT} from './prompts.ts';
 import {createReadTools} from './tools.ts';
 import {
@@ -33,6 +35,8 @@ const MIN_EXTRACT_LENGTH = 4;
 const MIN_LINE_COVERAGE = 0.5;
 const VERIFICATION_CONCURRENCY = 4;
 const REPOSITORY_GROUP = '(repository)';
+/** The findings of the git history are verified together, by one agent that can read past commits. */
+const HISTORY_GROUP = '(git history)';
 
 const normalizeWhitespace = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
@@ -50,7 +54,8 @@ function isExtractOnLine(extract: string, line: string): boolean {
 /** Deterministic check: mutates the findings in place. */
 export function checkExtracts(inventory: Inventory, findings: Finding[]): void {
     for (const finding of findings) {
-        if (finding.file === null) {
+        // A finding of the git history quotes a file that no longer exists: there is nothing to check here.
+        if (finding.file === null || finding.history) {
             continue;
         }
         const file = findFile(inventory, finding.file);
@@ -135,6 +140,29 @@ export function checkNewDependencies(inventory: Inventory, findings: Finding[]):
     }
 }
 
+/**
+ * The npm audit results the verifier needs to judge the findings of a package.json (or of the repository as
+ * a whole): without them it can only read the manifest, cannot check an advisory, and invents a reason to
+ * reject a real one ("with no lockfile, a fresh install gets patched versions"). Empty for other files.
+ */
+export function describeNpmAuditFacts(inventory: Inventory, file: string | null): string {
+    const {npmAudit} = inventory;
+    if (!npmAudit.isAvailable || (file !== null && path.posix.basename(file) !== 'package.json')) {
+        return '';
+    }
+    // A manifest that was not audited (failure, timeout) must not be presented as clean: say nothing about it.
+    if (file !== null && !npmAudit.auditedManifests.includes(file)) {
+        return '';
+    }
+    const results =
+        file === null
+            ? npmAudit.results
+            : npmAudit.results.filter((vulnerability) => vulnerability.manifest === file);
+    const facts = formatNpmAuditSection({...npmAudit, results}).join('\n');
+
+    return `\n\nnpm audit results, computed by code on the resolved dependency tree. When the repository commits no lockfile, the audit ran on one generated with the latest versions the package.json allows, which is what a fresh install gets. These results are facts: an advisory listed here does affect the installed version. Do not reject a dependency finding because the advisory cannot be checked offline or because a fresh install would resolve patched versions. A finding that claims a known vulnerability for an npm package absent from these results is not backed by npm audit. Judge every other kind of finding as usual.\n<npm_audit>\n${facts}\n</npm_audit>`;
+}
+
 function describeExtractCheck(finding: Finding): string {
     if (finding.isExtractFound === null) {
         return 'not applicable';
@@ -159,20 +187,32 @@ async function verifyGroup(
         line: finding.line,
         extract: finding.extract,
         extract_check: describeExtractCheck(finding),
+        ...(finding.history
+            ? {
+                  git_history: `file deleted since, added in commit ${shortCommit(finding.history.commit)}: use read_history_file`
+              }
+            : {}),
         rule: finding.rule,
         description: finding.description,
         fix_code: finding.fix_code,
         fix_note: finding.fix_note,
         new_dependency: finding.new_dependency
     }));
-    const scope = group[0]?.file ? `about the file "${group[0].file}"` : 'about the repository as a whole';
+    const isHistoryGroup = group.some((finding) => finding.history);
+    let scope = 'about the repository as a whole';
+    if (isHistoryGroup) {
+        scope = 'about secrets found in the git history, in files deleted since';
+    } else if (group[0]?.file) {
+        scope = `about the file "${group[0].file}"`;
+    }
 
     return runAgent(client, config, {
         agent: agentName,
         system: VERIFIER_SYSTEM_PROMPT,
-        instruction: `Verify the following ${group.length} findings ${scope}.\n\n<findings>\n${JSON.stringify(list, null, 2)}\n</findings>`,
+        instruction: `Verify the following ${group.length} findings ${scope}.\n\n<findings>\n${JSON.stringify(list, null, 2)}\n</findings>${describeNpmAuditFacts(inventory, group[0]?.file ?? null)}`,
         tools: (journal) => [
             ...createReadTools(inventory, journal),
+            ...(isHistoryGroup ? createHistoryTools(inventory, group, journal) : []),
             betaZodTool({
                 name: 'submit_verdict',
                 description:
@@ -247,7 +287,7 @@ export async function verifyFindings(
         if (finding.status === 'rejected') {
             continue;
         }
-        const key = finding.file ?? REPOSITORY_GROUP;
+        const key = finding.history ? HISTORY_GROUP : (finding.file ?? REPOSITORY_GROUP);
         groups.set(key, [...(groups.get(key) ?? []), finding]);
     }
 

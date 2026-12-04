@@ -142,11 +142,11 @@ function formatLocation(finding: Finding, repositoryLabel: string): string {
 }
 
 /**
- * Web link to the quoted line in the audited commit, or null when the remote is unknown or the file is
- * not tracked by git (the link would lead nowhere).
+ * Web link to the quoted line in the audited commit, or null when the remote is unknown, the file is not
+ * tracked by git or was deleted (a finding of the git history): the link would lead nowhere.
  */
 export function buildFileUrl(inventory: Inventory, finding: Finding): string | null {
-    if (!inventory.fileUrlBase || finding.file === null) {
+    if (!inventory.fileUrlBase || finding.file === null || finding.history) {
         return null;
     }
     const file = inventory.files.find((candidate) => candidate.path === finding.file);
@@ -421,7 +421,7 @@ function renderMethodSection(inventory: Inventory, axisTraces: Trace[]): string[
     const lines: string[] = [
         '## Method and limits',
         '',
-        '1. **Inventory** (code, no model): file tree, weight and dimensions of the files, detection of generated code, npm manifests, `gitleaks` and `npm audit`.',
+        '1. **Inventory** (code, no model): file tree, weight and dimensions of the files, detection of generated code, npm manifests, `gitleaks` (current files and git history) and `npm audit`.',
         '2. **One agent per axis**: each one explores the repository on its own with read tools (`list_files`, `read_file`, `search`) and a checklist taken from the standards (RGAA/WCAG, OWASP, RGESN/CNUMR).',
         '3. **Verification**: an automatic check finds each quoted extract in its file and realigns the line number; then a contradicting agent reads the code again and confirms, corrects or rejects each finding.',
         '4. **Report**: sorted by axis and severity, with a summary written from the retained findings only.',
@@ -432,8 +432,15 @@ function renderMethodSection(inventory: Inventory, axisTraces: Trace[]): string[
     if (!inventory.gitleaks.isAvailable) {
         lines.push(`- gitleaks did not run: ${inventory.gitleaks.note}.`);
     }
+    // When gitleaks is missing, both scans fail for the same reason: the line above already says it.
+    if (inventory.gitleaksHistory.note && inventory.gitleaksHistory.note !== inventory.gitleaks.note) {
+        lines.push(`- gitleaks on the git history: ${inventory.gitleaksHistory.note}.`);
+    }
     if (inventory.npmAudit.note) {
         lines.push(`- ${inventory.npmAudit.note}.`);
+    }
+    if (inventory.dependencyHealth.note) {
+        lines.push(`- Dependency health: ${inventory.dependencyHealth.note}.`);
     }
     for (const trace of axisTraces) {
         if (trace.stopReason === 'max_iterations') {
