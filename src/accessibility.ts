@@ -1504,38 +1504,69 @@ function ternaryBranches(expression: string): string[] {
         }
     }
     for (const segment of segments) {
+        // Depth of each character (strings skipped), so that a condition nested in a call, parentheses or an array
+        // (clsx("tab", active ? "on" : ""), [liked ? 'on' : 'off', 'btn']) is read at its own depth.
+        const depths: number[] = [];
+        const isCode: boolean[] = [];
         let depth = 0;
-        let question = -1;
-        let colon = -1;
         for (let index = 0; index < segment.length; index++) {
             const char = segment[index];
             if (char === '"' || char === "'" || char === '`') {
-                index = skipString(segment, index) - 1;
-            } else if ('([{'.includes(char)) {
-                depth++;
-            } else if (')]}'.includes(char)) {
+                const end = skipString(segment, index);
+                for (; index < end; index++) {
+                    depths.push(depth);
+                    isCode.push(false);
+                }
+                index--;
+                continue;
+            }
+            if (')]}'.includes(char)) {
                 depth--;
-            } else if (
-                depth === 0 &&
-                char === '?' &&
-                question < 0 &&
-                !/[.?]/.test(segment[index + 1] ?? '') &&
-                segment[index - 1] !== '?'
-            ) {
-                question = index;
-            } else if (depth === 0 && char === ':' && question >= 0 && colon < 0) {
-                colon = index;
+            }
+            depths.push(depth);
+            isCode.push(true);
+            if ('([{'.includes(char)) {
+                depth++;
             }
         }
-        if (question >= 0 && colon > question) {
-            branches.push(segment.slice(question + 1, colon), segment.slice(colon + 1));
+        for (let question = 0; question < segment.length; question++) {
+            const isTernary =
+                isCode[question] &&
+                segment[question] === '?' &&
+                !/[.?]/.test(segment[question + 1] ?? '') &&
+                segment[question - 1] !== '?';
+            if (!isTernary) {
+                continue;
+            }
+            const level = depths[question];
+            let colon = -1;
+            let end = segment.length;
+            for (let index = question + 1; index < segment.length; index++) {
+                if (!isCode[index]) {
+                    continue;
+                }
+                // The expression ends at a closing bracket of its level, or at a comma of its level (call, array).
+                if (
+                    depths[index] < level ||
+                    (colon >= 0 && depths[index] === level && segment[index] === ',')
+                ) {
+                    end = index;
+                    break;
+                }
+                if (colon < 0 && depths[index] === level && segment[index] === ':') {
+                    colon = index;
+                }
+            }
+            if (colon > question) {
+                branches.push(segment.slice(question + 1, colon), segment.slice(colon + 1, end));
+            }
         }
     }
 
     return branches;
 }
 
-/** Words of a branch: its strings and the last part of its identifiers (styles.active -> active, isOpen -> is, open). */
+/** Words of a branch: its strings and the parts of its identifiers (styles.active -> styles, active). */
 function branchWords(branch: string): string[] {
     return branch
         .replace(/([a-z])([A-Z])/g, '$1 $2')
@@ -1565,9 +1596,7 @@ function readStartTag(text: string, start: number): {name: string; attributes: s
         index++
     ) {
         const char = text[index];
-        if ((char === '"' || char === "'" || char === '`') && depth > 0) {
-            index = skipString(text, index) - 1;
-        } else if (char === '"' || char === "'") {
+        if (char === '"' || char === "'" || (char === '`' && depth > 0)) {
             index = skipString(text, index) - 1;
         } else if (char === '{') {
             depth++;

@@ -735,6 +735,8 @@ test('title and toggle checks: cases of the second review', () => {
                 '    <button className={liked ? "on" : "off"} onClick={() => { toggle(id); }} aria-pressed={liked}><i/></button>',
                 '    <button className={liked ? "on" : "off"} onClick={() => { toggle(id); }}><i/></button>',
                 '    <button className={clsx("tab", {active: isActive})} onClick={pick}>Tab</button>',
+                '    <button className={clsx("tab", active ? "active" : "")} onClick={pick}>Tab</button>',
+                '    <button className={"tab " + (active ? "active" : "")} onClick={pick}>Tab</button>',
                 '  </nav>;',
                 '}'
             ].join('\n'),
@@ -742,6 +744,7 @@ test('title and toggle checks: cases of the second review', () => {
                 '<template>',
                 '<button :class="liked ? \'on\' : \'off\'" @click.prevent="toggle">Like</button>',
                 '<button :class="{ active: isActive }" @click.stop="pick">Tab</button>',
+                "<button :class=\"[liked ? 'on' : 'off', 'btn']\" @click=\"toggle\"><i/></button>",
                 '</template>'
             ].join('\n'),
             'Tab.svelte': '<button class:active={selected} on:click|preventDefault={pick}>Tab</button>'
@@ -750,12 +753,15 @@ test('title and toggle checks: cases of the second review', () => {
             .facts.filter((fact) => fact.check === 'toggle state shown only visually')
             .map((fact) => `${fact.file}:${fact.line}`);
         assert.deepEqual(toggles.sort(), [
+            'App.jsx:10',
+            'App.jsx:11',
             'App.jsx:3',
             'App.jsx:4',
             'App.jsx:8',
             'App.jsx:9',
             'Like.vue:2',
             'Like.vue:3',
+            'Like.vue:4',
             'Tab.svelte:1'
         ]);
     } finally {
