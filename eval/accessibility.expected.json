@@ -60,7 +60,7 @@
                 "id": "seats-color-only",
                 "severity": "major",
                 "file": "trajet\\.ejs|carte\\.js",
-                "match": "colou?r|libre|prise"
+                "match": "colou?r|libre|prise|\\bgreen\\b|\\bred\\b|\\bdots?\\b"
             },
             {
                 "id": "link-used-as-button",
@@ -69,10 +69,10 @@
                 "match": "réserver|reserver|href=\"#\"|button"
             },
             {
-                "id": "seats-auto-update",
+                "id": "seats-no-pause",
                 "severity": "major",
                 "file": "carte\\.js|trajet\\.ejs",
-                "match": "pause|setInterval|2 ?s|every|refresh|not announced|aria-live"
+                "match": "pause|\\bstop\\b|2\\.2\\.2"
             },
             {
                 "id": "iframe-without-title",

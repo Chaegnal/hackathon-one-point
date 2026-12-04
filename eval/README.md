@@ -54,8 +54,14 @@ window, severity guide, RGAA / WCAG table):
 | `audit-04-spa-react` | 22/25 found, 18 with the severity (10:37) | 22/25 found, 21 with the severity (12:34) |
 | **Total**            | **42/47 (89 %), severity 34/42 (81 %)**   | **44/47 (94 %), severity 43/44 (98 %)**   |
 
-No false positive in any run, including `audit-05-piscine`. Over the 11 runs: recall 145/156 (93 %), severity 124/145
+No false positive in any run, including `audit-05-piscine`. Over the 11 runs: recall 144/156 (92 %), severity 124/144
 (86 %).
+
+With `claude-opus-5-5`, on the delivered reports (14:28): `audit-finale` 17/18 found, 14 with the severity;
+`audit-05-piscine` 4/4 found, 3 with the severity, no false positive. The only miss is the 2 s seat refresh without a
+pause control (WCAG 2.2.2): Opus reports it as an update that is not announced. Its severities differ from the guide
+on three defensible points (icon-only main navigation rated critical, the link used as a button minor, the iframe
+without title major).
 
 ```bash
 npx tsx eval/score-accessibility.ts reports/audit-finale/2026-12-04_1{2-00-25,2-06-57,2-34-05,2-39-41,3-35-45}Z \
@@ -67,6 +73,9 @@ npx tsx eval/score-accessibility.ts reports/audit-finale/2026-12-04_1{2-00-25,2-
   which they added to the pre-scan.
 - The `audit-04-spa-react` 12:34 run predates #26: it misses the SPA title, the active tab state and the favorite
   state, which #26 added to the pre-scan.
+- "Seat changes not announced" is in neither list: the seats are empty spans whose class changes, so a live region
+  would have nothing to read (a verifier rejected it for that reason). The real problems are the color only and the
+  missing pause, which are expected.
 - The search field and the filter `<select>` of `audit-finale` are one expected problem: most runs report them in one
   finding, as rule 4 of the method asks (same problem in one file).
 - A single Haiku run varies by one or two findings.
