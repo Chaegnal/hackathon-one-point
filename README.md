@@ -48,16 +48,14 @@ One directory per run: `reports/<repository-name>/<date>_<time>[_<release>]/`, f
 
 ### Reports in this repository
 
-> **These are not the final reports.** They were generated with `claude-haiku-5-5`, the test model, whose
-> severities are less well calibrated and whose verifier is less demanding. The delivered reports will be
-> generated with `claude-opus-5-5`.
+These are the delivered reports, generated with `claude-opus-5-5` at effort `high`.
 
 Latest runs on the two evaluated repositories:
 
-| Repository         | Model              | Run (UTC) | Report                                                                                                                                         |
-| ------------------ | ------------------ | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `audit-05-piscine` | `claude-haiku-5-5` | 13:35     | [REPORT.md](reports/audit-05-piscine/2026-12-04_13-35-45Z/REPORT.md), [REPORT.html](reports/audit-05-piscine/2026-12-04_13-35-45Z/REPORT.html) |
-| `audit-finale`     | `claude-haiku-5-5` | 13:35     | [REPORT.md](reports/audit-finale/2026-12-04_13-35-45Z/REPORT.md), [REPORT.html](reports/audit-finale/2026-12-04_13-35-45Z/REPORT.html)         |
+| Repository         | Model             | Run (UTC) | Report                                                                                                                                         |
+| ------------------ | ----------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `audit-05-piscine` | `claude-opus-5-5` | 14:28     | [REPORT.md](reports/audit-05-piscine/2026-12-04_14-28-45Z/REPORT.md), [REPORT.html](reports/audit-05-piscine/2026-12-04_14-28-45Z/REPORT.html) |
+| `audit-finale`     | `claude-opus-5-5` | 14:28     | [REPORT.md](reports/audit-finale/2026-12-04_14-28-45Z/REPORT.md), [REPORT.html](reports/audit-finale/2026-12-04_14-28-45Z/REPORT.html)         |
 
 <details>
 <summary>Earlier runs on the evaluated repositories</summary>
@@ -68,6 +66,8 @@ Latest runs on the two evaluated repositories:
 | `audit-finale`     | `claude-haiku-5-5` | 12:00     | [REPORT.md](reports/audit-finale/2026-12-04_12-00-25Z/REPORT.md), [REPORT.html](reports/audit-finale/2026-12-04_12-00-25Z/REPORT.html)         |
 | `audit-05-piscine` | `claude-haiku-5-5` | 12:39     | [REPORT.md](reports/audit-05-piscine/2026-12-04_12-39-41Z/REPORT.md), [REPORT.html](reports/audit-05-piscine/2026-12-04_12-39-41Z/REPORT.html) |
 | `audit-finale`     | `claude-haiku-5-5` | 12:39     | [REPORT.md](reports/audit-finale/2026-12-04_12-39-41Z/REPORT.md), [REPORT.html](reports/audit-finale/2026-12-04_12-39-41Z/REPORT.html)         |
+| `audit-05-piscine` | `claude-haiku-5-5` | 13:35     | [REPORT.md](reports/audit-05-piscine/2026-12-04_13-35-45Z/REPORT.md), [REPORT.html](reports/audit-05-piscine/2026-12-04_13-35-45Z/REPORT.html) |
+| `audit-finale`     | `claude-haiku-5-5` | 13:35     | [REPORT.md](reports/audit-finale/2026-12-04_13-35-45Z/REPORT.md), [REPORT.html](reports/audit-finale/2026-12-04_13-35-45Z/REPORT.html)         |
 
 </details>
 
@@ -245,8 +245,9 @@ to registry.npmjs.org, api.deps.dev and api.osv.dev. Never sent:
 - **The verifier can reject a finding that was right.** In two runs it rejected a vulnerable dependency listed
   by `npm audit`, with a reason it could not check. It now receives the `npm audit` results. The other
   rejections still rely on its reading of the code, which is why rejected findings are listed in each report.
-- **Only the Green IT axis has an evaluation set** ([eval/](eval/README.md)): expected problems written by
-  hand, and a script that scores a run against them. For the two other axes, we compared runs by reading them.
+- **The Security axis has no evaluation set.** Green IT and Accessibility have one ([eval/](eval/README.md)):
+  expected problems written by hand, and a script that scores a run against them. For Security, we compared
+  runs by reading them.
 
 A report is a list of problems that were found and checked, not the proof that there is nothing else.
 
