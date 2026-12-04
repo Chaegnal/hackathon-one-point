@@ -21,9 +21,9 @@ const PRICES: {pattern: RegExp; input: number; output: number; cacheRead: number
 ];
 
 /** Penalty of a finding by severity, used for the A–E grade of an axis. */
-const PENALTIES: Record<Severity, number> = {critical: 10, major: 4, minor: 1};
+export const PENALTIES: Record<Severity, number> = {critical: 10, major: 4, minor: 1};
 /** Highest penalty for each grade; above the last one, the grade is E. */
-const GRADE_LIMITS: [string, number][] = [
+export const GRADE_LIMITS: [string, number][] = [
     ['A', 2],
     ['B', 8],
     ['C', 20],
