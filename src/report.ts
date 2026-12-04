@@ -227,9 +227,18 @@ export function formatExtract(extract: string): string {
 
 const escapeTableCell = (text: string): string => text.replace(/\|/g, '\\|').replace(/\n+/g, ' ');
 
+/** Inline code that stays whole when the text holds backticks: the fence is longer than any run inside. */
+export function formatCodeSpan(text: string): string {
+    const longestRun = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+    const fence = '`'.repeat(longestRun + 1);
+    const padding = longestRun > 0 ? ' ' : '';
+
+    return `${fence}${padding}${text}${padding}${fence}`;
+}
+
 export const HISTORY_LEAKS_TITLE = 'Secrets removed but still in the git history';
 export const HISTORY_LEAKS_ADVICE =
-    'These secrets are no longer in the files, but a later commit does not erase them: anyone who can clone the repository reads them in the history. Revoke and replace each one; rewriting the history (git filter-repo) only helps once it is revoked.';
+    'These secrets are no longer in the files tracked by git, but a later commit does not erase them: anyone who can clone the repository reads them in the history. Revoke and replace each one; rewriting the history (git filter-repo) only helps once it is revoked.';
 
 /** Secrets that only `gitleaks git` found: reported by the code, since no current file holds them. */
 function renderHistoryLeaksSection(inventory: Inventory): string[] {
@@ -247,7 +256,7 @@ function renderHistoryLeaksSection(inventory: Inventory): string[] {
         '|---|---|---|',
         ...leaks.map(
             (leak) =>
-                `| \`${escapeTableCell(leak.file)}:${leak.line}\` | ${escapeTableCell(leak.rule)} | \`${leak.commit}\` (${leak.date}) |`
+                `| ${formatCodeSpan(`${escapeTableCell(leak.file)}:${leak.line}`)} | ${escapeTableCell(leak.rule)} | ${formatCodeSpan(escapeTableCell(leak.commit))} (${escapeTableCell(leak.date)}) |`
         ),
         ''
     ];
@@ -454,7 +463,8 @@ function renderMethodSection(inventory: Inventory, axisTraces: Trace[]): string[
     if (!inventory.gitleaks.isAvailable) {
         lines.push(`- gitleaks did not run: ${inventory.gitleaks.note}.`);
     }
-    if (inventory.gitleaksHistory.note) {
+    // When gitleaks did not run at all, the line above already says why.
+    if (inventory.gitleaks.isAvailable && inventory.gitleaksHistory.note) {
         lines.push(`- gitleaks on the git history: ${inventory.gitleaksHistory.note}.`);
     }
     if (inventory.npmAudit.note) {

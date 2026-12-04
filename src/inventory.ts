@@ -183,7 +183,11 @@ function readManifests(root: string, files: RepoFile[]): PackageManifest[] {
 type GitleaksEntry = Record<string, unknown>;
 
 /** Runs gitleaks in the given mode (`dir` or `git`) and returns its raw JSON report. */
-function runGitleaksReport(mode: 'dir' | 'git', target: string): GitleaksEntry[] {
+function runGitleaksReport(
+    mode: 'dir' | 'git',
+    target: string,
+    extraArguments: string[] = []
+): GitleaksEntry[] {
     const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-gitleaks-'));
     const reportPath = path.join(temporaryDirectory, 'report.json');
     try {
@@ -198,7 +202,8 @@ function runGitleaksReport(mode: 'dir' | 'git', target: string): GitleaksEntry[]
                 reportPath,
                 '--exit-code',
                 '0',
-                '--no-banner'
+                '--no-banner',
+                ...extraArguments
             ],
             {stdio: 'ignore', timeout: EXTERNAL_TOOL_TIMEOUT_MS}
         );
@@ -225,16 +230,27 @@ function toAuditedPath(root: string, absoluteFile: string): string | null {
     return file;
 }
 
-/** Current files, `gitleaks dir`. Also returns every secret value found, to tell them apart in the history. */
-function runGitleaks(root: string): {result: ToolResult<SecretLeak>; secrets: Set<string>} {
+/**
+ * Current files, `gitleaks dir`. Also returns the secret values found in files tracked by git, to tell
+ * them apart in the history: a copy in an untracked or ignored file (a local `.env`) does not remove the
+ * secret from what is committed.
+ */
+function runGitleaks(
+    root: string,
+    files: RepoFile[]
+): {result: ToolResult<SecretLeak>; trackedSecrets: Set<string>} {
     try {
         const rawLeaks = runGitleaksReport('dir', root);
-        const secrets = new Set(rawLeaks.map((leak) => String(leak.Secret ?? '')));
         // `Secret` is only kept in memory, to mask it in everything the audit writes: the report must not
         // copy the secrets.
-        registerKnownSecrets([...secrets]);
+        registerKnownSecrets(rawLeaks.map((leak) => String(leak.Secret ?? '')));
+        const trackedPaths = new Set(files.filter((file) => file.isGitTracked).map((file) => file.path));
+        const trackedSecrets = new Set<string>();
         const results = rawLeaks.flatMap((leak) => {
             const file = toAuditedPath(root, String(leak.File));
+            if (file !== null && trackedPaths.has(file)) {
+                trackedSecrets.add(String(leak.Secret ?? ''));
+            }
 
             return file === null
                 ? []
@@ -248,26 +264,26 @@ function runGitleaks(root: string): {result: ToolResult<SecretLeak>; secrets: Se
                   ];
         });
 
-        return {result: {isAvailable: true, note: null, results}, secrets};
+        return {result: {isAvailable: true, note: null, results}, trackedSecrets};
     } catch (error) {
         return {
             result: {isAvailable: false, note: describeGitleaksFailure(error), results: []},
-            secrets: new Set()
+            trackedSecrets: new Set()
         };
     }
 }
 
 /**
- * Keeps the secrets of the git history that are no longer in the current files: those still present are
- * already reported by the scan of the current files. A secret is reported once per file and rule, at the
- * oldest commit that added it. Paths of `gitleaks git` are relative to the top of the git repository,
+ * Keeps the secrets of the git history that are no longer in the files tracked by git: those still present
+ * are already reported by the scan of the current files. A secret is reported once per file and rule, at
+ * the oldest commit that added it (author date). Paths of `gitleaks git` are relative to the top of the git repository,
  * which may be above the audited root.
  */
 export function selectHistoryLeaks(
     rawLeaks: GitleaksEntry[],
     options: {root: string; gitTopLevel: string; currentSecrets: Set<string>}
 ): HistoryLeak[] {
-    const byKey = new Map<string, HistoryLeak>();
+    const byKey = new Map<string, {leak: HistoryLeak; timestamp: string}>();
     for (const leak of rawLeaks) {
         const secret = String(leak.Secret ?? '');
         if (options.currentSecrets.has(secret)) {
@@ -277,38 +293,55 @@ export function selectHistoryLeaks(
         if (file === null) {
             continue;
         }
+        // The full timestamp orders two commits of the same day; only the day is displayed.
+        const timestamp = String(leak.Date ?? '');
         const candidate: HistoryLeak = {
             file,
             line: Number(leak.StartLine),
             rule: String(leak.RuleID),
             description: String(leak.Description),
             commit: String(leak.Commit ?? '').slice(0, SHORT_COMMIT_LENGTH),
-            date: String(leak.Date ?? '').slice(0, ISO_DATE_LENGTH)
+            date: timestamp.slice(0, ISO_DATE_LENGTH)
         };
         const key = `${secret}\0${file}\0${candidate.rule}`;
         const known = byKey.get(key);
-        if (!known || candidate.date < known.date) {
-            byKey.set(key, candidate);
+        if (!known || timestamp < known.timestamp) {
+            byKey.set(key, {leak: candidate, timestamp});
         }
     }
 
-    return [...byKey.values()].sort(
-        (left, right) => left.date.localeCompare(right.date) || left.file.localeCompare(right.file)
-    );
+    return [...byKey.values()]
+        .sort(
+            (left, right) =>
+                left.timestamp.localeCompare(right.timestamp) || left.leak.file.localeCompare(right.leak.file)
+        )
+        .map(({leak}) => leak);
 }
 
 /**
  * Git history, `gitleaks git`: a secret committed then deleted is still readable by anyone who can clone
- * the repository. Only the secrets missing from the current files are kept ("removed but still in the
- * history").
+ * the repository. Only the history of the audited commit is read (`HEAD`): other branches and the stash
+ * are not what is audited, and a secret there may not have been removed at all. Only the secrets missing
+ * from the tracked files are kept ("removed but still in the history").
  */
-function runGitleaksHistory(root: string, currentSecrets: Set<string>): ToolResult<HistoryLeak> {
+function runGitleaksHistory(
+    root: string,
+    currentScan: {result: ToolResult<SecretLeak>; trackedSecrets: Set<string>}
+): ToolResult<HistoryLeak> {
+    if (!currentScan.result.isAvailable) {
+        // Without the scan of the current files, every current secret would look removed.
+        return {
+            isAvailable: false,
+            note: 'not run, since the scan of the current files did not run',
+            results: []
+        };
+    }
     const gitTopLevel = runGit(root, ['rev-parse', '--show-toplevel'])?.trim();
     if (!gitTopLevel || runGit(root, ['rev-parse', '--verify', '--quiet', 'HEAD']) === null) {
         return {isAvailable: false, note: 'no git history: the history was not scanned', results: []};
     }
     try {
-        const rawLeaks = runGitleaksReport('git', gitTopLevel);
+        const rawLeaks = runGitleaksReport('git', gitTopLevel, ['--log-opts=HEAD']);
         // The values of removed secrets must not be published again either.
         registerKnownSecrets(rawLeaks.map((leak) => String(leak.Secret ?? '')));
         const isShallow = runGit(root, ['rev-parse', '--is-shallow-repository'])?.trim() === 'true';
@@ -319,7 +352,7 @@ function runGitleaksHistory(root: string, currentSecrets: Set<string>): ToolResu
             results: selectHistoryLeaks(rawLeaks, {
                 root,
                 gitTopLevel: fs.realpathSync(gitTopLevel),
-                currentSecrets
+                currentSecrets: currentScan.trackedSecrets
             })
         };
     } catch (error) {
@@ -484,7 +517,7 @@ export function buildInventory(root: string, options: {isNpmAuditEnabled: boolea
         }
     }
 
-    const gitleaks = runGitleaks(root);
+    const gitleaks = runGitleaks(root, files);
 
     return {
         root,
@@ -498,7 +531,7 @@ export function buildInventory(root: string, options: {isNpmAuditEnabled: boolea
         files,
         manifests,
         gitleaks: gitleaks.result,
-        gitleaksHistory: runGitleaksHistory(root, gitleaks.secrets),
+        gitleaksHistory: runGitleaksHistory(root, gitleaks),
         npmAudit: options.isNpmAuditEnabled
             ? runNpmAudit(root, manifests)
             : {isAvailable: false, note: 'npm audit disabled (--no-npm-audit)', results: []},
@@ -673,7 +706,7 @@ function formatHistoryLeaks(history: ToolResult<HistoryLeak>): string[] {
     );
     for (const leak of history.results) {
         lines.push(
-            `- ${leak.file}:${leak.line} — ${leak.rule} — added in commit ${leak.commit} (${leak.date}), removed since`
+            `- ${leak.file}:${leak.line} — ${leak.rule} — added in commit ${leak.commit} (${leak.date}), no longer in the tracked files`
         );
     }
 

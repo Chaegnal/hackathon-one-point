@@ -11,7 +11,7 @@ import path from 'node:path';
 import {after, test} from 'node:test';
 import {renderHtmlReport} from '../src/html.ts';
 import {buildInventory, formatInventory, selectHistoryLeaks} from '../src/inventory.ts';
-import {HISTORY_LEAKS_TITLE, renderReport, type ReportData} from '../src/report.ts';
+import {formatCodeSpan, HISTORY_LEAKS_TITLE, renderReport, type ReportData} from '../src/report.ts';
 import {maskSecrets} from '../src/secrets.ts';
 import {emptyUsage, type Inventory} from '../src/types.ts';
 
@@ -235,7 +235,7 @@ test(
         assert.match(
             formatInventory(inventory),
             new RegExp(
-                `- old-config\\.js:1 — aws-access-token — added in commit ${addingCommit.slice(0, 7)} \\(2026-01-15\\), removed since`
+                `- old-config\\.js:1 — aws-access-token — added in commit ${addingCommit.slice(0, 7)} \\(2026-01-15\\), no longer in the tracked files`
             )
         );
 
@@ -265,5 +265,72 @@ test(
         assert.match(html, /<section data-axis="security">[\s\S]*id="history-leaks"[\s\S]*<\/section>/);
         assert.match(html, /<td><code>old-config\.js:1<\/code><\/td><td>aws-access-token<\/td>/);
         assert.doesNotMatch(html, new RegExp(`${REMOVED_SECRET}|${CURRENT_SECRET}`));
+    }
+);
+
+test('two commits of the same day are ordered by their full timestamp', () => {
+    const entry = {Secret: 's', File: 'a.js', StartLine: 1, RuleID: 'r', Description: 'd'};
+    const leaks = selectHistoryLeaks(
+        [
+            {...entry, Commit: 'b'.repeat(40), Date: '2026-01-01T18:00:00Z'},
+            {...entry, Commit: 'a'.repeat(40), Date: '2026-01-01T09:00:00Z'}
+        ],
+        {root: '/repo', gitTopLevel: '/repo', currentSecrets: new Set()}
+    );
+    assert.deepEqual(
+        leaks.map((leak) => leak.commit),
+        ['aaaaaaa']
+    );
+});
+
+test('a file name with backticks stays inside its Markdown code span', () => {
+    assert.equal(formatCodeSpan('a.js:1'), '`a.js:1`');
+    assert.equal(formatCodeSpan('b`x.js:1'), '`` b`x.js:1 ``');
+});
+
+test(
+    'a .env taken out of git but kept on disk is still reported from the history',
+    {skip: !isGitleaksInstalled && 'gitleaks is not installed'},
+    () => {
+        const root = makeDirectory();
+        git(root, 'init', '-q');
+        fs.writeFileSync(path.join(root, '.env'), `AWS_KEY=${REMOVED_SECRET}\n`);
+        const addingCommit = commitAll(root, 'add env', '2026-01-15T10:00:00Z');
+        git(root, 'rm', '-q', '--cached', '.env');
+        fs.writeFileSync(path.join(root, '.gitignore'), '.env\n');
+        commitAll(root, 'untrack env', '2026-02-01T10:00:00Z');
+        const inventory = buildInventory(root, {isNpmAuditEnabled: false});
+
+        // The local copy is still reported as a current file...
+        assert.deepEqual(
+            inventory.gitleaks.results.map((leak) => leak.file),
+            ['.env']
+        );
+        // ...and the committed one as a leak of the history.
+        assert.deepEqual(
+            inventory.gitleaksHistory.results.map(({file, commit}) => ({file, commit})),
+            [{file: '.env', commit: addingCommit.slice(0, 7)}]
+        );
+    }
+);
+
+test(
+    'only the history of the audited commit is read, not other branches nor the stash',
+    {skip: !isGitleaksInstalled && 'gitleaks is not installed'},
+    () => {
+        const root = makeDirectory();
+        git(root, 'init', '-q', '-b', 'main');
+        fs.writeFileSync(path.join(root, 'index.js'), 'console.log(1);\n');
+        commitAll(root, 'init', '2026-01-01T10:00:00Z');
+        git(root, 'checkout', '-q', '-b', 'side');
+        fs.writeFileSync(path.join(root, 'side.js'), `const awsKey = "${REMOVED_SECRET}";\n`);
+        commitAll(root, 'side work', '2026-01-02T10:00:00Z');
+        git(root, 'checkout', '-q', 'main');
+        fs.writeFileSync(path.join(root, 'wip.js'), `const awsKey = "${CURRENT_SECRET}";\n`);
+        git(root, 'add', 'wip.js');
+        git(root, 'stash', '-q');
+        const inventory = buildInventory(root, {isNpmAuditEnabled: false});
+        assert.equal(inventory.gitleaksHistory.isAvailable, true);
+        assert.deepEqual(inventory.gitleaksHistory.results, []);
     }
 );

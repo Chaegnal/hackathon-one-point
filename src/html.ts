@@ -377,7 +377,8 @@ function renderMethod(data: ReportData): string {
     if (!inventory.gitleaks.isAvailable) {
         notes.push(`gitleaks did not run: ${inventory.gitleaks.note}.`);
     }
-    if (inventory.gitleaksHistory.note) {
+    // When gitleaks did not run at all, the line above already says why.
+    if (inventory.gitleaks.isAvailable && inventory.gitleaksHistory.note) {
         notes.push(`gitleaks on the git history: ${inventory.gitleaksHistory.note}.`);
     }
     if (inventory.npmAudit.note) {

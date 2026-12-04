@@ -103,9 +103,10 @@ A few design choices:
 - **Secrets are not published again.** The value of quoted secrets is masked in the report, in
   `findings.json` and in the traces. This masking relies on usual patterns: it does not cover every way of
   writing a secret.
-- **A deleted secret is still leaked.** gitleaks also scans the git history (`gitleaks git`). A secret
-  committed then deleted is no longer in the files, so no agent can quote it: the report lists it in the
-  Security section as "removed but still in the history", with the commit that added it.
+- **A deleted secret is still leaked.** gitleaks also scans the history of the audited commit
+  (`gitleaks git`). A secret committed then deleted is no longer in the tracked files, so no agent can quote
+  it: the report lists it in the Security section as "removed but still in the history", with the commit
+  that added it. A local copy in an untracked file (a `.env` taken out of git) does not hide it.
 
 ## Running an audit
 
