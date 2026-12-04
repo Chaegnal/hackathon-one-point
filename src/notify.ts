@@ -400,15 +400,18 @@ export function configuredChannels(env: NodeJS.ProcessEnv): {channels: Channel[]
     return {channels, warnings: problems};
 }
 
-/**
- * Posts the notification to every configured channel. Never throws: returns one line per channel (sent, or the
- * reason of the failure), with secrets masked.
- */
+export interface SendResult {
+    ok: boolean;
+    /** "<channel> notification sent", or the reason of the failure, with secrets masked. */
+    message: string;
+}
+
+/** Posts the notification to every configured channel. Never throws: returns one result per channel. */
 export async function sendNotifications(
     notification: Notification,
     channels: Channel[],
     fetchImpl: typeof fetch = fetch
-): Promise<string[]> {
+): Promise<SendResult[]> {
     const results = await Promise.all(
         channels.map(async (channel) => {
             const {name, url} = channel;
@@ -422,14 +425,17 @@ export async function sendNotifications(
                 });
                 if (!response.ok) {
                     const body = await response.text().catch(() => '');
-                    return `${name} notification failed: HTTP ${response.status} ${truncate(body, 200)}`;
+                    return {
+                        ok: false,
+                        message: `${name} notification failed: HTTP ${response.status} ${truncate(body, 200)}`
+                    };
                 }
-                return `${name} notification sent`;
+                return {ok: true, message: `${name} notification sent`};
             } catch (error) {
-                return `${name} notification failed: ${(error as Error).message}`;
+                return {ok: false, message: `${name} notification failed: ${(error as Error).message}`};
             }
         })
     );
 
-    return results.map(maskSecrets);
+    return results.map(({ok, message}) => ({ok, message: maskSecrets(message)}));
 }

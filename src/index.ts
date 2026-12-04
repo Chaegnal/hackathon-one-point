@@ -267,8 +267,8 @@ async function main(): Promise<void> {
             reportPath: path.join(outputDirectory, 'REPORT.html'),
             studioUrl: process.env.STUDIO_URL
         });
-        for (const line of await sendNotifications(notification, notifications.channels)) {
-            console.log(`${line.endsWith('sent') ? '✔' : '⚠'} ${line}`);
+        for (const {ok, message} of await sendNotifications(notification, notifications.channels)) {
+            console.log(`${ok ? '✔' : '⚠'} ${message}`);
         }
     }
     if (failedAxes.length > 0) {

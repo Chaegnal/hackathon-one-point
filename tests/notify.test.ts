@@ -92,7 +92,7 @@ test('sending posts JSON to each webhook, and a failure is reported without thro
         calls.push({url, body: init.body});
         return url.startsWith('https://discord.com')
             ? new Response(null, {status: 204})
-            : new Response(`bad webhook ${SLACK}`, {status: 404});
+            : new Response(`bad webhook ${SLACK}, nothing sent`, {status: 404});
     }) as typeof fetch;
     const {channels} = configuredChannels({DISCORD_WEBHOOK_URL: DISCORD, SLACK_WEBHOOK_URL: SLACK});
     const lines = await sendNotifications(notification, channels, fakeFetch);
@@ -105,14 +105,18 @@ test('sending posts JSON to each webhook, and a failure is reported without thro
         JSON.parse(String(calls.find((call) => call.url === SLACK)?.body)).attachments[0].blocks,
         'Slack gets blocks in a colored attachment'
     );
-    assert.equal(lines[0], 'Discord notification sent');
-    assert.match(lines[1], /^Slack notification failed: HTTP 404/);
-    assert.ok(!lines[1].includes('abcdefghijklmnopqrstuvwx'), 'the webhook URL is masked');
+    assert.deepEqual(lines[0], {ok: true, message: 'Discord notification sent'});
+    assert.equal(lines[1].ok, false, 'an error body ending in "sent" is still a failure');
+    assert.match(lines[1].message, /^Slack notification failed: HTTP 404/);
+    assert.ok(!lines[1].message.includes('abcdefghijklmnopqrstuvwx'), 'the webhook URL is masked');
 
     const offline = (async () => {
         throw new Error('getaddrinfo ENOTFOUND');
     }) as typeof fetch;
-    assert.match((await sendNotifications(notification, channels, offline))[0], /failed: getaddrinfo/);
+    assert.match(
+        (await sendNotifications(notification, channels, offline))[0].message,
+        /failed: getaddrinfo/
+    );
 });
 
 test('a run notified again reads its priorities from REPORT.md', async () => {

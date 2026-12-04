@@ -115,9 +115,9 @@ async function main(): Promise<void> {
         );
         process.exit(1);
     }
-    const lines = await sendNotifications(notification, channels);
-    lines.forEach((line) => console.log(`${line.endsWith('sent') ? '✔' : '✖'} ${line}`));
-    process.exitCode = lines.every((line) => line.endsWith('sent')) ? 0 : 1;
+    const results = await sendNotifications(notification, channels);
+    results.forEach(({ok, message}) => console.log(`${ok ? '✔' : '✖'} ${message}`));
+    process.exitCode = results.every((result) => result.ok) ? 0 : 1;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
