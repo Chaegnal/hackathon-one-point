@@ -170,6 +170,14 @@ function warnings(notification: Notification): string[] {
     ];
 }
 
+/**
+ * Slack reads <!channel>, <!here>, <@user> and links in angle brackets: escaping &, < and > keeps text written by the
+ * model or named after the repository from pinging the channel.
+ */
+export function slackEscape(text: string): string {
+    return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 function numbered(priorities: string[]): string {
     return priorities.map((priority, index) => `${index + 1}. ${priority}`).join('\n');
 }
@@ -180,6 +188,8 @@ export function discordPayload(notification: Notification, withLogo = false): Re
 
     return {
         username: BRAND,
+        // No ping, whatever the text: @everyone, @here or a <@id> written in a priority stays plain text.
+        allowed_mentions: {parse: []},
         embeds: [
             {
                 author: {name: BRAND, ...(withLogo ? {icon_url: `attachment://${LOGO_NAME}`} : {})},
@@ -226,12 +236,13 @@ export function discordPayload(notification: Notification, withLogo = false): Re
 }
 
 export function slackPayload(notification: Notification): Record<string, unknown> {
-    const priorities = numbered(notification.priorities);
+    const priorities = numbered(notification.priorities.map(slackEscape));
     const reasons = warnings(notification);
+    const repository = slackEscape(notification.repository);
 
     return {
         // Shown in the notification of the phone and when blocks cannot be displayed.
-        text: `${BRAND}: ${notification.repository}, quality gate ${gateState(notification)}`,
+        text: `${BRAND}: ${repository}, quality gate ${gateState(notification)}`,
         // An attachment gives the colored side bar of the Discord embed.
         attachments: [
             {
@@ -252,7 +263,7 @@ export function slackPayload(notification: Notification): Record<string, unknown
                     {
                         type: 'section',
                         fields: [
-                            {type: 'mrkdwn', text: `*Project*\n${notification.repository}`},
+                            {type: 'mrkdwn', text: `*Project*\n${repository}`},
                             {type: 'mrkdwn', text: `*Run*\n\`${notification.runId}\``}
                         ]
                     },

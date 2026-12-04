@@ -194,3 +194,23 @@ test('a registered secret quoted in a priority is masked in both messages', asyn
         assert.ok(!text.includes('ghp_priorityLeak0123456789abcdefABCDEF'));
     }
 });
+
+test('mentions written in a priority ping nobody', async () => {
+    const {slackEscape} = await import('../src/notify.ts');
+    const pinging = buildNotification({
+        repository: 'audit-finale',
+        commit: null,
+        model: 'claude-opus-5-5',
+        durationMs: null,
+        retained: [],
+        rejected: [],
+        summary: {summary: '', priorities: ['@everyone <!channel> fix this']},
+        failedAxes: [],
+        reportPath: 'reports/audit-finale/run/REPORT.html'
+    });
+    assert.deepEqual(discordPayload(pinging).allowed_mentions, {parse: []});
+    const slack = JSON.stringify(slackPayload(pinging));
+    assert.ok(!slack.includes('<!channel>'));
+    assert.ok(slack.includes('&lt;!channel&gt;'));
+    assert.equal(slackEscape('a & <b>'), 'a &amp; &lt;b&gt;');
+});
