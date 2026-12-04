@@ -165,6 +165,11 @@ export interface ToolResult<T> {
     results: T[];
 }
 
+export interface NpmAuditResult extends ToolResult<Vulnerability> {
+    /** The package.json files npm audit ran on: a manifest missing here was not audited (failure or skipped). */
+    auditedManifests: string[];
+}
+
 export interface SecretLeak {
     file: string;
     line: number;
@@ -191,6 +196,13 @@ export interface Vulnerability {
     manifest: string;
     /** true when the package is declared in the package.json, false when pulled by another dependency. */
     isDirect: boolean;
+    /**
+     * For a transitive package, the dependencies declared in the package.json that pull it, read from the
+     * resolved lockfile. npm audit does not give them: its chain stops at the first package whose range
+     * allows a fixed version (bcrypt → @mapbox/node-pre-gyp → tar stops at node-pre-gyp). Empty when
+     * direct, or when the lockfile has no `packages` map (lockfile version 1).
+     */
+    pulledBy: string[];
 }
 
 export interface Inventory {
@@ -210,7 +222,7 @@ export interface Inventory {
     gitleaks: ToolResult<SecretLeak>;
     /** Secrets removed from the files but still in the git history. */
     gitleaksHistory: ToolResult<HistoryLeak>;
-    npmAudit: ToolResult<Vulnerability>;
+    npmAudit: NpmAuditResult;
     accessibility: AccessibilityScan;
 }
 

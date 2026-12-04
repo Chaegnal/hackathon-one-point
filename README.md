@@ -42,6 +42,8 @@ demanding. The delivered reports will be generated with `claude-opus-5-5`:
 | `audit-finale`     | `claude-haiku-5-5` | [REPORT.md](reports/audit-finale/2026-12-04_12-00-25Z/REPORT.md), [REPORT.html](reports/audit-finale/2026-12-04_12-00-25Z/REPORT.html)         |
 | `audit-05-piscine` | `claude-haiku-5-5` | [REPORT.md](reports/audit-05-piscine/2026-12-04_12-39-41Z/REPORT.md), [REPORT.html](reports/audit-05-piscine/2026-12-04_12-39-41Z/REPORT.html) |
 | `audit-finale`     | `claude-haiku-5-5` | [REPORT.md](reports/audit-finale/2026-12-04_12-39-41Z/REPORT.md), [REPORT.html](reports/audit-finale/2026-12-04_12-39-41Z/REPORT.html)         |
+| `audit-05-piscine` | `claude-haiku-5-5` | [REPORT.md](reports/audit-05-piscine/2026-12-04_13-35-45Z/REPORT.md), [REPORT.html](reports/audit-05-piscine/2026-12-04_13-35-45Z/REPORT.html) |
+| `audit-finale`     | `claude-haiku-5-5` | [REPORT.md](reports/audit-finale/2026-12-04_13-35-45Z/REPORT.md), [REPORT.html](reports/audit-finale/2026-12-04_13-35-45Z/REPORT.html)         |
 
 ## How it works
 
@@ -126,13 +128,14 @@ npm run audit -- ../repos/audit-finale
 The audit reads the `.env` file at the root of this project when there is one; it is ignored by git. A
 variable already set in the environment wins over the file.
 
-| Option                 | Effect                                                                            |
-| ---------------------- | --------------------------------------------------------------------------------- |
-| `--output <directory>` | Report directory (default: `reports/<repository-name>/<date>_<time>[_<release>]`) |
-| `--model <id>`         | Claude model (default: `claude-haiku-5-5`, or `AUDIT_MODEL` variable)             |
-| `--effort <level>`     | `low`, `medium`, `high` (default), `xhigh` or `max`                               |
-| `--no-verification`    | Do not run the verifier agent                                                     |
-| `--no-npm-audit`       | Do not run `npm audit` (useful offline)                                           |
+| Option                 | Effect                                                                                      |
+| ---------------------- | ------------------------------------------------------------------------------------------- |
+| `--output <directory>` | Report directory (default: `reports/<repository-name>/<date>_<time>[_<release>]`)           |
+| `--model <id>`         | Claude model (default: `claude-haiku-5-5`, or `AUDIT_MODEL` variable)                       |
+| `--effort <level>`     | `low`, `medium`, `high` (default), `xhigh` or `max`                                         |
+| `--no-verification`    | Do not run the verifier agent                                                               |
+| `--no-npm-audit`       | Do not run `npm audit` (useful offline)                                                     |
+| `--axes <list>`        | Only run these axes, comma-separated (default: all three); for evaluation runs, see `eval/` |
 
 The default model, `claude-haiku-5-5`, is the cheapest one and is meant for testing. On
 `audit-00-echauffement` it found the same problems as `claude-opus-5-5`, with less well calibrated

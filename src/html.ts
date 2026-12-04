@@ -12,6 +12,7 @@
  */
 import {
     buildFileUrl,
+    AXIS_NOT_RUN,
     describeAxisFailure,
     formatExtract,
     formatFixCode,
@@ -416,14 +417,16 @@ export function renderHtmlReport(data: ReportData): string {
     const axisSections = AXES.map((axis) => {
         const findings = retained.filter((finding) => finding.axis === axis);
         const trace = data.axisTraces.find((candidate) => candidate.agent === `axis-${axis}`);
-        const failure = trace ? describeAxisFailure(trace, '') : null;
+        const failure = trace ? describeAxisFailure(trace, '') : AXIS_NOT_RUN;
         const warning = failure
             ? `<p class="axis-failure" role="note"><strong>⚠️ ${escapeHtml(failure)}</strong></p>`
             : '';
         const body =
             findings.length > 0
                 ? findings.map((finding) => renderFinding(finding, inventory)).join('\n')
-                : '<p class="muted">No finding retained on this axis.</p>';
+                : trace
+                  ? '<p class="muted">No finding retained on this axis.</p>'
+                  : '';
 
         return `<section data-axis="${axis}"><h2 id="axis-${axis}">${AXIS_LABELS[axis]} <span class="section-count">— ${findings.length} finding${findings.length > 1 ? 's' : ''}</span></h2>\n${warning}${body}</section>`;
     }).join('\n');

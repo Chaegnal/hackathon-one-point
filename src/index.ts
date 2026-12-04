@@ -42,6 +42,7 @@ Options:
   --effort <level>       low | medium | high | xhigh | max (default: ${DEFAULT_EFFORT})
   --no-verification      Do not run the verifier agent
   --no-npm-audit         Do not run npm audit (useful offline)
+  --axes <list>          Only run these axes, comma-separated (default: ${AXES.join(',')}); for evaluation runs
   --help                 Show this help`;
 
 /** Writes a JSON file after masking the secrets it may quote: these files are meant to be committed. */
@@ -72,6 +73,7 @@ async function main(): Promise<void> {
             effort: {type: 'string', default: DEFAULT_EFFORT},
             'no-verification': {type: 'boolean', default: false},
             'no-npm-audit': {type: 'boolean', default: false},
+            axes: {type: 'string', default: AXES.join(',')},
             help: {type: 'boolean', default: false}
         }
     });
@@ -86,6 +88,12 @@ async function main(): Promise<void> {
     }
     if (!EFFORTS.includes(values.effort)) {
         throw new Error(`Unknown effort "${values.effort}", expected one of: ${EFFORTS.join(', ')}`);
+    }
+
+    const axes = values.axes.split(',').map((axis) => axis.trim());
+    const unknownAxis = axes.find((axis) => !(AXES as readonly string[]).includes(axis));
+    if (unknownAxis) {
+        throw new Error(`Unknown axis "${unknownAxis}", expected some of: ${AXES.join(', ')}`);
     }
 
     const config: Config = {
@@ -131,7 +139,7 @@ async function main(): Promise<void> {
 
     console.log(`▶ Axis agents (${config.model}, effort ${config.effort})`);
     const axisResults = await Promise.all(
-        AXES.map(async (axis) => {
+        AXES.filter((axis) => axes.includes(axis)).map(async (axis) => {
             const result = await runAxisAgentWithRetry(
                 client,
                 config,

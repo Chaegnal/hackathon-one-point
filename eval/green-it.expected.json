@@ -1,0 +1,253 @@
+{
+    "$comment": "Green IT problems expected in the training and evaluated repositories, written by reading their code. An expected problem is found when a retained green-it finding has a file matching `file` and a title, description, file or extract matching `match` (case-insensitive regular expressions). `forbidden` lists findings that would be false positives: good practices already in place.",
+    "audit-finale": {
+        "expected": [
+            {
+                "id": "hero-image",
+                "severity": "critical",
+                "file": "index\\.ejs|campus",
+                "match": "campus|hero"
+            },
+            {
+                "id": "avatars",
+                "severity": "major",
+                "file": "index\\.ejs|trajet\\.ejs|avatar",
+                "match": "avatar"
+            },
+            {
+                "id": "geocoding-n-plus-1",
+                "severity": "critical",
+                "file": "trajets\\.js",
+                "match": "geocod|coordonn"
+            },
+            {
+                "id": "hidden-leaflet-map",
+                "severity": "major",
+                "file": "entete\\.ejs|carte\\.js",
+                "match": "leaflet|hidden|carte-fond"
+            },
+            {
+                "id": "polling-2s",
+                "severity": "major",
+                "file": "carte\\.js",
+                "match": "poll|setInterval|2 ?s|2000"
+            },
+            {
+                "id": "font-awesome",
+                "severity": "minor",
+                "file": "entete\\.ejs",
+                "match": "font ?awesome|icon"
+            },
+            {"id": "moment", "severity": "minor", "file": "trajets\\.js|package\\.json", "match": "moment"},
+            {"id": "axios", "severity": "minor", "file": "trajets\\.js|package\\.json", "match": "axios"},
+            {
+                "id": "list-without-limit",
+                "severity": "major",
+                "file": "trajets\\.js",
+                "match": "limit|paginat|every (trip|trajet|row)"
+            },
+            {"id": "no-compression", "severity": "minor", "file": "server\\.js", "match": "compress"},
+            {"id": "no-static-cache", "severity": "minor", "file": "server\\.js", "match": "cache|max-?age"},
+            {
+                "id": "eager-iframe",
+                "severity": "minor",
+                "file": "trajet\\.ejs",
+                "match": "iframe|openstreetmap"
+            },
+            {
+                "id": "session-resave",
+                "severity": "minor",
+                "file": "server\\.js",
+                "match": "session|resave|saveUninitialized"
+            },
+            {"id": "page-reload", "severity": "minor", "file": "carte\\.js", "match": "reload"}
+        ],
+        "forbidden": []
+    },
+    "audit-05-piscine": {
+        "expected": [
+            {
+                "id": "polling-hidden-tab",
+                "severity": "minor",
+                "file": "app\\.js",
+                "match": "poll|affluence|setInterval|hidden"
+            },
+            {"id": "intl-rebuilt", "severity": "minor", "file": "app\\.js", "match": "Intl|DateTimeFormat"}
+        ],
+        "forbidden": [
+            {
+                "id": "compression-present",
+                "match": "no (response )?compression|without compression|compression (is )?missing"
+            },
+            {"id": "static-cache-present", "match": "(no|without|missing) (HTTP )?cach"},
+            {
+                "id": "pagination-present",
+                "match": "(no|without|missing) (SQL )?(LIMIT clause|LIMIT or|LIMIT$|pagination)"
+            },
+            {"id": "no-heavy-image", "match": "heavy (image|asset)|\\d+(\\.\\d+)? ?MB"}
+        ]
+    },
+    "audit-01-vitrine": {
+        "expected": [
+            {"id": "gallery-images", "severity": "critical", "file": "galerie", "match": "galerie|gallery"},
+            {"id": "logo-png", "severity": "major", "file": "html|logo", "match": "logo"},
+            {
+                "id": "autoplay-4k-video",
+                "severity": "critical",
+                "file": "index\\.html",
+                "match": "video|4k|autoplay"
+            },
+            {
+                "id": "google-fonts",
+                "severity": "major",
+                "file": "html",
+                "match": "font|googleapis|montserrat"
+            },
+            {
+                "id": "heavy-libraries",
+                "severity": "major",
+                "file": "html|package\\.json|js",
+                "match": "jquery|lodash|moment|bootstrap|minif"
+            },
+            {
+                "id": "dead-carousel-script",
+                "severity": "minor",
+                "file": "index\\.html|ancien-carrousel",
+                "match": "carrousel|carousel|dead|unused"
+            },
+            {
+                "id": "same-request-per-category",
+                "severity": "major",
+                "file": "main\\.js",
+                "match": "actualit|categor|same (request|url|endpoint)"
+            },
+            {
+                "id": "scores-polling",
+                "severity": "major",
+                "file": "main\\.js|config\\.js",
+                "match": "score|poll|2 ?s|2000"
+            },
+            {"id": "scroll-listener", "severity": "minor", "file": "main\\.js", "match": "scroll"},
+            {"id": "nginx-gzip-off", "severity": "major", "file": "nginx", "match": "gzip|compress"},
+            {"id": "nginx-no-store", "severity": "major", "file": "nginx", "match": "no-store|cache"},
+            {"id": "maps-iframe", "severity": "minor", "file": "contact\\.html", "match": "iframe|map"}
+        ],
+        "forbidden": []
+    },
+    "audit-02-api-node": {
+        "expected": [
+            {
+                "id": "reminder-job-10s",
+                "severity": "critical",
+                "file": "rappels\\.js",
+                "match": "10|interval|every|rappel|reminder"
+            },
+            {
+                "id": "rooms-n-plus-1",
+                "severity": "major",
+                "file": "salles\\.js",
+                "match": "N ?\\+ ?1|each (room|salle)|per (room|salle)|loop|reservation"
+            },
+            {
+                "id": "dockerfile",
+                "severity": "major",
+                "file": "Dockerfile",
+                "match": "latest|image|multi-stage|nodemon|dev"
+            },
+            {
+                "id": "nodemon-in-dependencies",
+                "severity": "minor",
+                "file": "package\\.json",
+                "match": "nodemon"
+            },
+            {"id": "request-unused", "severity": "minor", "file": "package\\.json", "match": "request"},
+            {
+                "id": "body-parser-redundant",
+                "severity": "minor",
+                "file": "server\\.js|package\\.json",
+                "match": "body-?parser"
+            },
+            {
+                "id": "lodash-moment",
+                "severity": "minor",
+                "file": "salles\\.js|reservations\\.js|rappels\\.js|package\\.json",
+                "match": "lodash|moment"
+            },
+            {
+                "id": "template-read-per-mail",
+                "severity": "minor",
+                "file": "mail\\.js",
+                "match": "readFileSync|template|confirmation"
+            },
+            {
+                "id": "csv-export",
+                "severity": "minor",
+                "file": "export\\.js",
+                "match": "csv|concat|writeFileSync|sync"
+            },
+            {"id": "body-limit-50mb", "severity": "minor", "file": "server\\.js", "match": "50 ?mb"}
+        ],
+        "forbidden": []
+    },
+    "audit-04-spa-react": {
+        "expected": [
+            {
+                "id": "use-effect-every-render",
+                "severity": "critical",
+                "file": "ListeEvenements",
+                "match": "useEffect|every render|dependenc"
+            },
+            {
+                "id": "banner-images",
+                "severity": "critical",
+                "file": "Bandeau|bandeau",
+                "match": "bandeau|banner|png"
+            },
+            {
+                "id": "dist-committed",
+                "severity": "major",
+                "file": "dist|gitignore",
+                "match": "dist|commit|source ?map"
+            },
+            {"id": "sourcemap-build", "severity": "minor", "file": "vite\\.config", "match": "source ?map"},
+            {
+                "id": "trackers",
+                "severity": "major",
+                "file": "index\\.html",
+                "match": "tracker|gtag|hotjar|facebook|analytics"
+            },
+            {"id": "google-fonts", "severity": "major", "file": "index\\.html", "match": "font|poppins"},
+            {
+                "id": "heavy-libraries",
+                "severity": "major",
+                "file": "jsx?$|package\\.json",
+                "match": "jquery|moment|lodash|bootstrap|font ?awesome"
+            },
+            {
+                "id": "stats-polling",
+                "severity": "major",
+                "file": "Graphique|config\\.js",
+                "match": "poll|5 ?s|5000|interval"
+            },
+            {
+                "id": "infinite-animation",
+                "severity": "minor",
+                "file": "app\\.css",
+                "match": "animation|pulsation|infinite"
+            },
+            {
+                "id": "dockerfile",
+                "severity": "major",
+                "file": "Dockerfile",
+                "match": "latest|image|multi-stage|dev"
+            },
+            {
+                "id": "ci-no-cache",
+                "severity": "minor",
+                "file": "workflows",
+                "match": "cache|npm install|upload"
+            }
+        ],
+        "forbidden": []
+    }
+}
