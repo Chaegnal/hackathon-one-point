@@ -160,8 +160,9 @@ A local page to browse the runs of `reports/`. For each repository it shows:
 
 ![An audit of audit-00-echauffement in the Audit Studio: the four phases, done, with the verified files](docs/studio-workflow.png)
 
-The Activity page lists the audits launched from the Studio. When one ends, a notification says what changed
-since the previous audit. Audits run from a terminal appear in the projects once they have finished.
+The Activity page lists the audits launched from the Studio and keeps them after a restart. When one ends, a
+notification says what changed since the previous audit. Audits run from a terminal appear in the projects
+once they have finished.
 
 The page has a light and a dark theme, works on a phone, and is checked with axe-core (WCAG 2.1 AA, no
 violation).
