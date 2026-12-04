@@ -596,3 +596,14 @@ test('the verifier receives the npm audit results of a package.json, and only th
     assert.equal(describeNpmAuditFacts(audited, 'api/package.json'), '');
     assert.equal(describeNpmAuditFacts(inventory, 'package.json'), '');
 });
+
+test('no pause control and an update not announced are two accessibility findings for the agent and the verifier', () => {
+    const rule = 'Distinct problems, never duplicates of each other';
+    assert.ok(buildAxisSystemPrompt('accessibility').includes(rule));
+    assert.ok(VERIFIER_SYSTEM_PROMPT.includes(rule));
+    assert.ok(
+        buildAxisSystemPrompt('accessibility').includes(
+            '"content updated automatically" fact of the pre-scan gets its own finding'
+        )
+    );
+});
