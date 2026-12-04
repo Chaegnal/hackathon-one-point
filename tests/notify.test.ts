@@ -173,3 +173,24 @@ test('the dashboard link follows STUDIO_URL and ignores a value that is not a we
     );
     assert.equal(dashboardLink('javascript:alert(1)', 'r', 'x'), 'http://127.0.0.1:4173/#/project/r/x');
 });
+
+test('a registered secret quoted in a priority is masked in both messages', async () => {
+    const {registerKnownSecrets} = await import('../src/secrets.ts');
+    registerKnownSecrets(['ghp_priorityLeak0123456789abcdefABCDEF']);
+    const leaky = buildNotification({
+        repository: 'audit-finale',
+        commit: null,
+        model: 'claude-opus-5-5',
+        durationMs: null,
+        retained: [],
+        rejected: [],
+        summary: {summary: '', priorities: ['Revoke ghp_priorityLeak0123456789abcdefABCDEF now (SEC-01)']},
+        failedAxes: [],
+        reportPath: 'reports/audit-finale/run/REPORT.html'
+    });
+    for (const payload of [discordPayload(leaky), slackPayload(leaky)]) {
+        const text = JSON.stringify(payload);
+        assert.ok(text.includes('SEC-01'));
+        assert.ok(!text.includes('ghp_priorityLeak0123456789abcdefABCDEF'));
+    }
+});

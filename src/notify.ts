@@ -96,7 +96,8 @@ export function buildNotification(input: NotificationInput): Notification {
         failedAxes: input.failedAxes,
         retained: input.retained.length,
         rejected: input.rejected.length,
-        priorities: input.summary?.priorities ?? [],
+        // Written by the model, like the report: a secret it quotes is masked as in REPORT.html.
+        priorities: (input.summary?.priorities ?? []).map(maskSecrets),
         reportPath: input.reportPath,
         runId: path.basename(path.dirname(input.reportPath)),
         dashboardUrl: dashboardLink(
