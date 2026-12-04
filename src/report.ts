@@ -188,7 +188,7 @@ function renderFinding(finding: Finding): string {
     return lines.join('\n');
 }
 
-function sumUsage(usages: Usage[]): Usage {
+export function sumUsage(usages: Usage[]): Usage {
     const total = emptyUsage();
     for (const usage of usages) {
         total.inputTokens += usage.inputTokens;
@@ -309,7 +309,8 @@ function renderMethodSection(inventory: Inventory, axisTraces: Trace[]): string[
     return lines;
 }
 
-export function renderReport(data: {
+/** Everything a renderer needs to produce a report, whatever its format. */
+export interface ReportData {
     inventory: Inventory;
     inventoryText: string;
     config: Config;
@@ -321,7 +322,9 @@ export function renderReport(data: {
     summaryUsage: Usage;
     date: Date;
     durationMs: number;
-}): string {
+}
+
+export function renderReport(data: ReportData): string {
     const {inventory, config, retained, rejected, axisTraces, verificationTraces} = data;
     const verificationNote = config.isVerificationEnabled
         ? ', each finding having been reviewed by a verifier agent'

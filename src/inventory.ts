@@ -501,8 +501,8 @@ export function formatInventory(inventory: Inventory): string {
     for (const manifest of inventory.manifests) {
         lines.push(
             `- ${manifest.path} (${manifest.name ?? 'unnamed'}) — lockfile ${manifest.lockfile ? `present (${manifest.lockfile})` : 'MISSING'}`,
-            `  - dependencies : ${formatDependencies(manifest.dependencies)}`,
-            `  - devDependencies : ${formatDependencies(manifest.devDependencies)}`
+            `  - dependencies: ${formatDependencies(manifest.dependencies)}`,
+            `  - devDependencies: ${formatDependencies(manifest.devDependencies)}`
         );
     }
 

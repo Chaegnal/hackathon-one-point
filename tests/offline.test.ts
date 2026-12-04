@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {after, before, test} from 'node:test';
+import {renderHtmlReport, renderRichText} from '../src/html.ts';
 import {buildInventory, formatInventory} from '../src/inventory.ts';
 import {buildRunDirectoryName, numberFindings, renderReport} from '../src/report.ts';
 import {maskSecrets, maskSecretsDeep, registerKnownSecrets} from '../src/secrets.ts';
@@ -186,4 +187,46 @@ test('a secret reported by gitleaks is masked wherever it appears', () => {
         maskSecrets('The value AIzaFixtureSecret0123456789 is public.'),
         'The value AIz************ is public.'
     );
+});
+
+test('the HTML report escapes repository content, masks secrets and needs no script', () => {
+    const finding = makeFinding({
+        status: 'confirmed',
+        title: 'Unescaped <script>alert(1)</script> output',
+        extract: '<img src=x onerror="alert(1)">',
+        description: 'The line const SECRET = "supersecret123"; is public.',
+        fix: 'Write:\n```js\nelement.textContent = value;\n```\nand keep `innerHTML` out.'
+    });
+    const {retained, rejected} = numberFindings([finding]);
+    const html = renderHtmlReport({
+        inventory,
+        inventoryText: formatInventory(inventory),
+        config: {
+            model: 'm',
+            effort: 'high',
+            isVerificationEnabled: true,
+            isNpmAuditEnabled: false,
+            maxIterations: 1
+        },
+        retained,
+        rejected,
+        summary: {summary: 'State of the repository.', priorities: ['Fix the XSS (SEC-01)']},
+        axisTraces: [],
+        verificationTraces: [],
+        summaryUsage: emptyUsage(),
+        date: new Date('2026-12-04T10:00:00.000Z'),
+        durationMs: 1000
+    });
+    assert.match(html, /^<!doctype html>\n<html lang="en">/);
+    assert.match(html, /<article class="finding" id="SEC-01" data-axis="security" data-severity="major">/);
+    assert.match(html, /Unescaped &lt;script&gt;alert\(1\)&lt;\/script&gt; output/);
+    assert.match(html, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
+    assert.doesNotMatch(html, /<script|<img|onerror="|supersecret123|https?:\/\//);
+    assert.match(html, /<pre><code>element\.textContent = value;<\/code><\/pre>/);
+    assert.match(html, /id="filter-axis-security" checked/);
+});
+
+test('rich text keeps code blocks and inline code, and escapes the rest', () => {
+    assert.equal(renderRichText('Use `<b>` here.'), '<p>Use <code>&lt;b&gt;</code> here.</p>');
+    assert.equal(renderRichText('A\n\nB'), '<p>A</p><p>B</p>');
 });
