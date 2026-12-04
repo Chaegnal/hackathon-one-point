@@ -78,10 +78,18 @@ npm run audit -- ../repos/audit-finale
 | Option                 | Effect                                                                            |
 | ---------------------- | --------------------------------------------------------------------------------- |
 | `--output <directory>` | Report directory (default: `reports/<repository-name>/<date>_<time>[_<release>]`) |
-| `--model <id>`         | Claude model (default: `claude-opus-5-5`, or `AUDIT_MODEL` variable)              |
+| `--model <id>`         | Claude model (default: `claude-haiku-5-5`, or `AUDIT_MODEL` variable)             |
 | `--effort <level>`     | `low`, `medium`, `high` (default), `xhigh` or `max`                               |
 | `--no-verification`    | Do not run the verifier agent                                                     |
 | `--no-npm-audit`       | Do not run `npm audit` (useful offline)                                           |
+
+The default model, `claude-haiku-5-5`, is the cheapest one and is meant for testing. On
+`audit-00-echauffement` it found the same problems as `claude-opus-5-5`, with less well calibrated
+severities and a less demanding verifier. Generate the reports that are delivered with Opus:
+
+```bash
+npm run audit -- ../repos/audit-finale --model claude-opus-5-5
+```
 
 ## Development
 
