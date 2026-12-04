@@ -303,7 +303,10 @@ async function api(url) {
     if (!response.ok) throw new Error(data.error || response.statusText);
     return data;
 }
-async function refresh() { state = await api("/api/runs"); }
+async function refresh() {
+    state = await api("/api/runs");
+    for (const a of document.querySelectorAll('[data-nav="new"]')) a.hidden = Boolean(state.readOnly);
+}
 function setPage(nav, title) {
     document.title = title ? `${title} · Audit Studio` : "Audit Studio";
     for (const a of document.querySelectorAll("[data-nav]")) {
@@ -330,7 +333,7 @@ function renderHome() {
     const projects = [...latest.values()].sort((a, b) => sum(totals(b.axes)) - sum(totals(a.axes)));
     const passing = projects.filter((r) => r.gate.passed).length;
     const critical = projects.reduce((n, r) => n + totals(r.axes).critical, 0);
-    view.innerHTML = `<div class="page-head"><div><h1>Projects</h1><p class="sub">The latest audit of each repository.</p></div><a class="button" href="#/new">New audit</a></div>
+    view.innerHTML = `<div class="page-head"><div><h1>Projects</h1><p class="sub">The latest audit of each repository.</p></div>${state.readOnly ? "" : `<a class="button" href="#/new">New audit</a>`}</div>
 <ul class="overview">
     <li><b>${projects.length}</b> projects</li>
     <li><b class="${passing ? "good" : ""}">${passing}</b> pass the quality gate</li>
@@ -419,7 +422,7 @@ async function renderProject(repository, runName) {
         ${previous ? `<a href="#/compare/${enc(repository)}/${enc(previous.run)}/${enc(summary.run)}">Compare with previous audit</a>` : ""}
     </div>
     ${history.length > 1 ? `<p class="meta"><label for="run-select">Audit shown</label><select id="run-select">${history.map((r, i) => `<option value="${esc(r.run)}"${r.run === summary.run ? " selected" : ""}>${formatDate(r.date)}${i === 0 ? " (latest)" : ""}</option>`).join("")}</select></p>` : ""}
-</div><a class="button" href="#/new/${enc(repository)}">Audit again</a></div>
+</div>${state.readOnly ? "" : `<a class="button" href="#/new/${enc(repository)}">Audit again</a>`}</div>
 
 <div class="gate ${detail.gate.passed ? "pass" : "fail"}">${icon(detail.gate.passed ? "check" : "cross", "1.5rem")}<p>${gateSentence(detail)}</p></div>
 

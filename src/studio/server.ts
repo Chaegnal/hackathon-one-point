@@ -12,6 +12,7 @@
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
@@ -29,7 +30,9 @@ const {values} = parseArgs({
     options: {
         port: {type: 'string', default: '4173'},
         reports: {type: 'string', default: path.join(PROJECT_ROOT, 'reports')},
-        repos: {type: 'string', default: path.join(PROJECT_ROOT, '..', 'repos')}
+        repos: {type: 'string', default: path.join(PROJECT_ROOT, '..', 'repos')},
+        // Listen on the local network too, read-only: nobody else can launch an audit with this machine's API key.
+        share: {type: 'boolean', default: false}
     }
 });
 const PORT = Number(values.port);
@@ -37,7 +40,19 @@ const REPORTS_ROOT = path.resolve(values.reports);
 const REPOS_ROOT = path.resolve(values.repos);
 /** Paths of the audited repositories, remembered when the Studio launches an audit. */
 const REPOSITORIES_FILE = path.join(REPORTS_ROOT, '.studio-repositories.json');
-const ALLOWED_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
+const SHARE = values.share;
+/** IPv4 addresses of this machine on the local network, offered when sharing. */
+const LAN_ADDRESSES = SHARE
+    ? Object.values(os.networkInterfaces())
+          .flat()
+          .filter((entry) => entry && entry.family === 'IPv4' && !entry.internal)
+          .map((entry) => entry!.address)
+    : [];
+const ALLOWED_HOSTS = new Set([
+    `127.0.0.1:${PORT}`,
+    `localhost:${PORT}`,
+    ...LAN_ADDRESSES.map((address) => `${address}:${PORT}`)
+]);
 
 interface Audit {
     id: string;
@@ -229,7 +244,11 @@ async function handle(request: http.IncomingMessage, response: http.ServerRespon
         }
     }
     if (request.method === 'GET' && url.pathname === '/api/runs') {
-        sendJson(response, 200, {runs: listRuns(REPORTS_ROOT), repositories: readRepositories()});
+        sendJson(response, 200, {
+            runs: listRuns(REPORTS_ROOT),
+            repositories: readRepositories(),
+            readOnly: SHARE
+        });
         return;
     }
     if (request.method === 'GET' && parts[0] === 'api' && parts[1] === 'runs' && parts.length === 4) {
@@ -263,6 +282,10 @@ async function handle(request: http.IncomingMessage, response: http.ServerRespon
         return;
     }
     if (request.method === 'POST' && url.pathname === '/api/audits') {
+        if (SHARE) {
+            sendJson(response, 403, {error: 'The Studio is shared read-only: audits cannot be launched.'});
+            return;
+        }
         const origin = request.headers.origin ?? '';
         if (
             !ALLOWED_HOSTS.has(origin.replace(/^http:\/\//, '')) ||
@@ -312,6 +335,9 @@ http.createServer((request, response) => {
             sendJson(response, 500, {error: error.message});
         }
     });
-}).listen(PORT, '127.0.0.1', () => {
+}).listen(PORT, SHARE ? '0.0.0.0' : '127.0.0.1', () => {
     console.log(`Audit Studio: http://127.0.0.1:${PORT}  (reports: ${REPORTS_ROOT})`);
+    for (const address of LAN_ADDRESSES) {
+        console.log(`Shared read-only on the local network: http://${address}:${PORT}`);
+    }
 });
