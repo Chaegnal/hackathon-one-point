@@ -218,7 +218,10 @@ test('the HTML report escapes repository content, masks secrets and needs no scr
         durationMs: 1000
     });
     assert.match(html, /^<!doctype html>\n<html lang="en">/);
-    assert.match(html, /<article class="finding" id="SEC-01" data-axis="security" data-severity="major">/);
+    assert.match(
+        html,
+        /<article class="finding card" id="SEC-01" data-axis="security" data-severity="major">/
+    );
     assert.match(html, /Unescaped &lt;script&gt;alert\(1\)&lt;\/script&gt; output/);
     assert.match(html, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
     assert.doesNotMatch(html, /<script|<img|onerror="|supersecret123|https?:\/\//);
