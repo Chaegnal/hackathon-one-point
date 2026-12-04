@@ -51,6 +51,12 @@ demanding. The delivered reports will be generated with `claude-opus-5-5`:
       generated code, package.json, gitleaks, npm audit
       accessibility pre-scan: page outlines with their   src/accessibility.ts
       includes, unnamed elements, focus, contrast ratios
+      facts for one agent only, leads to check:
+      - Security: Express routes with their full path   src/security.ts
+        and middleware, user input reaching dangerous
+        calls, server settings, risky patterns
+      - Green IT: dependency usage, third-party         src/green.ts
+        resources, server delivery, calls in loops
              │
    2. ONE AGENT PER AXIS, in parallel                   src/agents.ts
       ┌──────────────┬──────────────┬──────────────┐    src/prompts.ts
