@@ -1090,34 +1090,11 @@
                 font-size: 1.05rem;
                 margin: 0;
             }
-            /* The whole row opens the audit: the link of its name covers the card. */
-            .job {
-                position: relative;
-                cursor: pointer;
-                transition: border-color 0.15s;
-            }
-            .job:hover {
-                border-color: var(--strong-border);
-                background: var(--sunken);
-            }
-            .job:has(h2 a:focus-visible) {
-                outline: 3px solid var(--accent);
-                outline-offset: 2px;
-            }
             .job h2 a {
                 color: inherit;
                 text-decoration: none;
             }
-            .job h2 a:focus-visible {
-                outline: none;
-            }
-            .job h2 a::after {
-                content: '';
-                position: absolute;
-                inset: 0;
-                border-radius: inherit;
-            }
-            .job:hover h2 a {
+            .job h2 a:hover {
                 text-decoration: underline;
             }
             .job .meta {
