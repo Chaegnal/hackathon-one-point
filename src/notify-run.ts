@@ -18,7 +18,7 @@ import {
     sendNotifications,
     slackPayload
 } from './notify.ts';
-import type {Finding} from './types.ts';
+import {AXES, type Axis, type Finding} from './types.ts';
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -39,6 +39,20 @@ export function readPriorities(report: string): string[] {
     }
 
     return priorities;
+}
+
+/** Axes whose agent failed (stop reason "error" in traces/axis-<axis>.json), as the audit itself reports them. */
+export function readFailedAxes(runDirectory: string): Axis[] {
+    return AXES.filter((axis) => {
+        try {
+            const trace = JSON.parse(
+                fs.readFileSync(path.join(runDirectory, 'traces', `axis-${axis}.json`), 'utf8')
+            ) as {stopReason?: string};
+            return trace.stopReason === 'error';
+        } catch {
+            return false;
+        }
+    });
 }
 
 async function main(): Promise<void> {
@@ -79,8 +93,8 @@ async function main(): Promise<void> {
         retained: data.retained,
         rejected: data.rejected,
         summary: {summary: '', priorities},
-        failedAxes: [],
-        reportPath: path.resolve(directory, 'REPORT.html'),
+        failedAxes: readFailedAxes(directory),
+        reportPath: path.join(directory, 'REPORT.html'),
         studioUrl: process.env.STUDIO_URL
     });
     if (dryRun) {

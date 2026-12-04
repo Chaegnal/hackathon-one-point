@@ -109,7 +109,10 @@ export function buildNotification(input: NotificationInput): Notification {
         rejected: input.rejected.length,
         // Written by the model, like the report: a secret it quotes is masked as in REPORT.html.
         priorities: (input.summary?.priorities ?? []).map(maskSecrets),
-        reportPath: input.reportPath,
+        // Relative: an absolute path would show the home directory of the machine in the channel.
+        reportPath: path.isAbsolute(input.reportPath)
+            ? path.relative(process.cwd(), input.reportPath)
+            : input.reportPath,
         runId: path.basename(path.dirname(input.reportPath)),
         dashboardUrl: dashboardLink(
             input.studioUrl,

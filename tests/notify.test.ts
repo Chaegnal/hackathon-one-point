@@ -216,3 +216,31 @@ test('mentions written in a priority ping nobody', async () => {
     assert.ok(slack.includes('&lt;!channel&gt;'));
     assert.equal(slackEscape('a & <b>'), 'a &amp; &lt;b&gt;');
 });
+
+test('a run notified again keeps its failed axes, and the report path is never absolute', async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const {readFailedAxes} = await import('../src/notify-run.ts');
+    const run = fs.mkdtempSync(path.join(os.tmpdir(), 'notify-run-'));
+    fs.mkdirSync(path.join(run, 'traces'));
+    fs.writeFileSync(path.join(run, 'traces', 'axis-security.json'), JSON.stringify({stopReason: 'error'}));
+    fs.writeFileSync(
+        path.join(run, 'traces', 'axis-green-it.json'),
+        JSON.stringify({stopReason: 'end_turn'})
+    );
+    assert.deepEqual(readFailedAxes(run), ['security']);
+
+    const absolute = buildNotification({
+        repository: 'r',
+        commit: null,
+        model: 'm',
+        durationMs: null,
+        retained: [],
+        rejected: [],
+        summary: null,
+        failedAxes: [],
+        reportPath: path.join(process.cwd(), 'reports', 'r', 'run', 'REPORT.html')
+    });
+    assert.equal(absolute.reportPath, path.join('reports', 'r', 'run', 'REPORT.html'));
+});
