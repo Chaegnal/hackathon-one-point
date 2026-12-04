@@ -81,7 +81,7 @@ before(() => {
     const git = (...args: string[]) => execFileSync('git', ['-C', root, ...args], {stdio: 'ignore'});
     git('init', '-q');
     git('add', '-A');
-    inventory = buildInventory(root, {isNpmAuditEnabled: false});
+    inventory = buildInventory(root, {isNpmAuditEnabled: false, isSemgrepEnabled: false});
 });
 
 after(() => {
@@ -105,7 +105,7 @@ test('read tools refuse a path outside the inventory', async () => {
 
 test('a search with catastrophic backtracking is interrupted', async () => {
     fs.writeFileSync(path.join(root, 'long.txt'), `${'a'.repeat(40)}!`);
-    const withLongFile = buildInventory(root, {isNpmAuditEnabled: false});
+    const withLongFile = buildInventory(root, {isNpmAuditEnabled: false, isSemgrepEnabled: false});
     const tool = createReadTools(withLongFile, () => {}).find((candidate) => candidate.name === 'search');
     const result = String(await tool?.run({pattern: '^(a+)+$'}, undefined as never));
     assert.match(result, /^Error: the search was interrupted/);
@@ -204,7 +204,7 @@ test('the release of the audited repository is read from its git tags', () => {
     const git = (...args: string[]) => execFileSync('git', ['-C', root, ...args], {stdio: 'ignore'});
     git('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'init');
     git('tag', 'v1.2.0');
-    const tagged = buildInventory(root, {isNpmAuditEnabled: false});
+    const tagged = buildInventory(root, {isNpmAuditEnabled: false, isSemgrepEnabled: false});
     assert.equal(tagged.release, 'v1.2.0');
     assert.match(formatInventory(tagged), /^Repository: .* \(release v1\.2\.0, commit [0-9a-f]+\)/);
 });

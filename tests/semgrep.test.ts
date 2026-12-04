@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {formatSemgrepSection, parseSemgrepReport} from '../src/semgrep.ts';
+import {
+    describeSemgrepFailure,
+    formatSemgrepSection,
+    parseSemgrepReport,
+    SEMGREP_ARGUMENTS
+} from '../src/semgrep.ts';
 
 const match = (path: string, line: number, checkId: string, extra: Record<string, unknown> = {}) => ({
     check_id: checkId,
@@ -9,7 +14,7 @@ const match = (path: string, line: number, checkId: string, extra: Record<string
     extra: {severity: 'WARNING', message: 'Risky  code.\nRead it.', metadata: {}, ...extra}
 });
 
-test('semgrep: a match keeps its file, line, short rule name and references', () => {
+test('semgrep: a match keeps its file, line, short rule name and references, not the message', () => {
     const {isAvailable, note, results} = parseSemgrepReport({
         errors: [],
         results: [
@@ -34,8 +39,7 @@ test('semgrep: a match keeps its file, line, short rule name and references', ()
             severity: 'ERROR',
             confidence: 'LOW',
             owasp: 'A03:2021 - Injection',
-            cwe: 'CWE-95',
-            message: 'Risky code. Read it.'
+            cwe: 'CWE-95'
         }
     ]);
 });
@@ -47,6 +51,9 @@ test('semgrep: matches outside the audited files are dropped and the rest is sor
             match('node_modules/x/index.js', 1, 'a.b.eval'),
             match('../other/app.js', 1, 'a.b.eval'),
             match('/etc/passwd', 1, 'a.b.eval'),
+            match('src/../../app.js', 1, 'a.b.eval'),
+            match('.git/hooks/pre-commit.js', 1, 'a.b.eval'),
+            {...match('server.js', 1, 'a.b.eval'), start: {}},
             match('./server.js', 8, 'a.b.csurf'),
             match('server.js', 13, 'a.b.no-httponly')
         ]
@@ -59,7 +66,10 @@ test('semgrep: matches outside the audited files are dropped and the rest is sor
 });
 
 test('semgrep: errors of the scan are reported in a note, a report without results is a failure', () => {
-    assert.match(parseSemgrepReport({results: [], errors: [{}, {}]}).note ?? '', /2 error\(s\)/);
+    assert.equal(
+        parseSemgrepReport({results: [], errors: [{path: './views/a.ejs'}, {path: 'views/a.ejs'}, {}]}).note,
+        'semgrep reported 3 error(s), its scan may be incomplete (views/a.ejs)'
+    );
     assert.equal(parseSemgrepReport({}).isAvailable, false);
 });
 
@@ -77,7 +87,7 @@ test('semgrep: the inventory section presents matches as leads and says when the
     assert.match(section[0], /Leads to check/);
     assert.equal(
         section[1],
-        '- views/trajet.ejs:22 — template-explicit-unescape (WARNING; OWASP A03:2021 - Injection, CWE-79) — Risky code. Read it.'
+        '- views/trajet.ejs:22 — template-explicit-unescape (WARNING; OWASP A03:2021 - Injection, CWE-79)'
     );
     assert.match(formatSemgrepSection(parseSemgrepReport({results: []}))[0], /No rule matched/);
     assert.deepEqual(
@@ -88,4 +98,39 @@ test('semgrep: the inventory section presents matches as leads and says when the
         }),
         ['Not run: semgrep is not installed on this machine.']
     );
+});
+
+test('semgrep: the note of a partial scan is printed before the matches', () => {
+    const section = formatSemgrepSection(
+        parseSemgrepReport({results: [match('server.js', 8, 'a.b.csurf')], errors: [{path: 'big.js'}]})
+    );
+
+    assert.equal(section[0], 'Note: semgrep reported 1 error(s), its scan may be incomplete (big.js).');
+});
+
+test('semgrep: nothing in the audited repository can hide code from the scan', () => {
+    for (const flag of [
+        '--disable-nosem',
+        '--no-git-ignore',
+        '--x-ignore-semgrepignore-files',
+        '--metrics=off'
+    ]) {
+        assert.ok(SEMGREP_ARGUMENTS.includes(flag), flag);
+    }
+    const excluded = SEMGREP_ARGUMENTS.flatMap((argument, index) =>
+        argument === '--exclude' ? [SEMGREP_ARGUMENTS[index + 1]] : []
+    );
+    assert.deepEqual(excluded, ['node_modules', '.git']);
+    assert.equal(SEMGREP_ARGUMENTS[SEMGREP_ARGUMENTS.indexOf('--max-target-bytes') + 1], '5000000');
+});
+
+test('semgrep: each kind of failure has its own note', () => {
+    const failure = (fields: Record<string, unknown>) => Object.assign(new Error('boom'), fields);
+
+    assert.match(describeSemgrepFailure(failure({code: 'ENOENT'})), /not installed/);
+    assert.match(describeSemgrepFailure(failure({code: 'ETIMEDOUT'})), /timeout/);
+    assert.match(describeSemgrepFailure(failure({code: 'ENOBUFS'})), /too large/);
+    assert.match(describeSemgrepFailure(new SyntaxError('Unexpected token')), /not valid JSON/);
+    assert.match(describeSemgrepFailure(failure({status: 2})), /exit code 2/);
+    assert.equal(describeSemgrepFailure(failure({})), 'semgrep failed: boom');
 });

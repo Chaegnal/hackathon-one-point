@@ -80,7 +80,7 @@ before(() => {
     fs.writeFileSync(path.join(root, 'public/img/hero.png'), png(1600, 900, 2 * 1024 * 1024));
     fs.writeFileSync(path.join(root, 'public/img/avatars/a.png'), png(700, 700, 600 * 1024));
     fs.writeFileSync(path.join(root, 'public/img/avatars/b.png'), png(700, 700, 900 * 1024));
-    inventory = buildInventory(root, {isNpmAuditEnabled: false});
+    inventory = buildInventory(root, {isNpmAuditEnabled: false, isSemgrepEnabled: false});
 });
 
 after(() => {
@@ -195,7 +195,7 @@ test('review cases: templated classes, percentages, selectors, multi-line tags, 
         fs.mkdirSync(path.join(reviewRoot, 'fonts'), {recursive: true});
         fs.writeFileSync(path.join(reviewRoot, 'fonts/f.woff2'), Buffer.alloc(40 * 1024));
         fs.writeFileSync(path.join(reviewRoot, 'fonts/f.ttf'), Buffer.alloc(400 * 1024));
-        const review = buildInventory(reviewRoot, {isNpmAuditEnabled: false});
+        const review = buildInventory(reviewRoot, {isNpmAuditEnabled: false, isSemgrepEnabled: false});
 
         // A templated class and width="100%" neither crash nor count as pixels; `.card h2` does not size the img;
         // the avatar written on several lines is found.
@@ -229,7 +229,9 @@ test('a hidden element toggled through a variable is not reported', () => {
             'const modal = document.getElementById("modal");\nbutton.onclick = () => {\n  modal.style.display = "block";\n};'
         );
         assert.deepEqual(
-            findHiddenButInitialised(buildInventory(reviewRoot, {isNpmAuditEnabled: false})),
+            findHiddenButInitialised(
+                buildInventory(reviewRoot, {isNpmAuditEnabled: false, isSemgrepEnabled: false})
+            ),
             []
         );
     } finally {

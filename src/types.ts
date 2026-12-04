@@ -196,13 +196,12 @@ export interface StaticAnalysisMatch {
     line: number;
     /** Last part of the rule identifier, e.g. `eval-detected`. */
     rule: string;
-    /** Severity given by the rule: ERROR, WARNING or INFO. */
+    /** Severity given by the rule, as semgrep writes it (ERROR, WARNING, INFO…). */
     severity: string;
     /** How often the rule is right according to its authors (HIGH, MEDIUM, LOW), when it says so. */
     confidence: string | null;
     owasp: string | null;
     cwe: string | null;
-    message: string;
 }
 
 export interface Vulnerability {

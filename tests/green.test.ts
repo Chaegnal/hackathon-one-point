@@ -72,7 +72,7 @@ before(() => {
     fs.mkdirSync(path.join(root, 'dist', 'img'), {recursive: true});
     fs.writeFileSync(path.join(root, 'dist', 'img', 'hero.png'), Buffer.alloc(300 * 1024));
     fs.writeFileSync(path.join(root, 'dist', 'icons.woff2'), Buffer.alloc(150 * 1024));
-    inventory = buildInventory(root, {isNpmAuditEnabled: false});
+    inventory = buildInventory(root, {isNpmAuditEnabled: false, isSemgrepEnabled: false});
 });
 
 after(() => {

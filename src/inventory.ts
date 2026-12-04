@@ -683,7 +683,7 @@ function findPublishedCommit(root: string): string | null {
 
 export function buildInventory(
     root: string,
-    options: {isNpmAuditEnabled: boolean; isSemgrepEnabled?: boolean}
+    options: {isNpmAuditEnabled: boolean; isSemgrepEnabled: boolean}
 ): Inventory {
     const files = walk(root);
     const manifests = readManifests(root, files);

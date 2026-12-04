@@ -138,8 +138,11 @@ Four steps: code measures, one agent per axis judges, a second agent contradicts
 - **Static analysis gives leads, not findings.** semgrep runs its `p/default` rules on the audited files and
   its matches go into the inventory. The Security agent reads each matched line and decides: on
   `audit-05-piscine`, semgrep flags the CORS middleware, which checks the origin against an allow-list, and
-  the agent rightly reports nothing. The repository cannot hide code from the scan with a `nosemgrep`
-  comment or a `.gitignore`, and nothing about the code is sent (`--metrics=off`).
+  the agent rightly reports nothing. The `nosemgrep` comments, `.gitignore` and `.semgrepignore` of the
+  repository are ignored, so it cannot take a file out of the scan. Only the place and the name of each
+  rule are kept: semgrep writes names taken from the code into its messages, and the inventory must not carry
+  text chosen by the repository. Nothing about the code is sent (`--metrics=off`). Files over 5 MB are not
+  scanned.
 - **Contrast ratios are computed, not estimated.** The accessibility pre-scan parses the CSS (variables,
   ancestor backgrounds, large text threshold) and the templates (EJS includes resolved per page). The agent
   quotes the ratio and checks the context. A pair whose background is only assumed is marked as a lead, not a
