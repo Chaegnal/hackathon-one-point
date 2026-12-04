@@ -98,8 +98,8 @@ Latest runs on the two evaluated repositories:
 
 | Repository         | Model             | Run (UTC) | Report                                                                                                                                         |
 | ------------------ | ----------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `audit-05-piscine` | `claude-opus-5-5` | 14:28     | [REPORT.md](reports/audit-05-piscine/2026-12-04_14-28-45Z/REPORT.md), [REPORT.html](reports/audit-05-piscine/2026-12-04_14-28-45Z/REPORT.html) |
-| `audit-finale`     | `claude-opus-5-5` | 14:28     | [REPORT.md](reports/audit-finale/2026-12-04_14-28-45Z/REPORT.md), [REPORT.html](reports/audit-finale/2026-12-04_14-28-45Z/REPORT.html)         |
+| `audit-05-piscine` | `claude-opus-5-5` | 15:12     | [REPORT.md](reports/audit-05-piscine/2026-12-04_15-12-22Z/REPORT.md), [REPORT.html](reports/audit-05-piscine/2026-12-04_15-12-22Z/REPORT.html) |
+| `audit-finale`     | `claude-opus-5-5` | 15:12     | [REPORT.md](reports/audit-finale/2026-12-04_15-12-22Z/REPORT.md), [REPORT.html](reports/audit-finale/2026-12-04_15-12-22Z/REPORT.html)         |
 
 <details>
 <summary>Earlier runs on the evaluated repositories</summary>
@@ -112,6 +112,8 @@ Latest runs on the two evaluated repositories:
 | `audit-finale`     | `claude-haiku-5-5` | 12:39     | [REPORT.md](reports/audit-finale/2026-12-04_12-39-41Z/REPORT.md), [REPORT.html](reports/audit-finale/2026-12-04_12-39-41Z/REPORT.html)         |
 | `audit-05-piscine` | `claude-haiku-5-5` | 13:35     | [REPORT.md](reports/audit-05-piscine/2026-12-04_13-35-45Z/REPORT.md), [REPORT.html](reports/audit-05-piscine/2026-12-04_13-35-45Z/REPORT.html) |
 | `audit-finale`     | `claude-haiku-5-5` | 13:35     | [REPORT.md](reports/audit-finale/2026-12-04_13-35-45Z/REPORT.md), [REPORT.html](reports/audit-finale/2026-12-04_13-35-45Z/REPORT.html)         |
+| `audit-05-piscine` | `claude-opus-5-5`  | 14:28     | [REPORT.md](reports/audit-05-piscine/2026-12-04_14-28-45Z/REPORT.md), [REPORT.html](reports/audit-05-piscine/2026-12-04_14-28-45Z/REPORT.html) |
+| `audit-finale`     | `claude-opus-5-5`  | 14:28     | [REPORT.md](reports/audit-finale/2026-12-04_14-28-45Z/REPORT.md), [REPORT.html](reports/audit-finale/2026-12-04_14-28-45Z/REPORT.html)         |
 
 </details>
 
