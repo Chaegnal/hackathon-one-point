@@ -167,3 +167,71 @@ test('third-party URLs are annotated: fonts, trackers, non-minified CDN files', 
         ''
     );
 });
+
+// Shapes of code reported in the review of the page facts.
+test('review cases: templated classes, percentages, selectors, multi-line tags, CSS backgrounds, Docker stages', () => {
+    const reviewRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'green-pages-review-')));
+    const files: Record<string, string> = {
+        'pages/baseball.html':
+            '<link rel="stylesheet" href="/css/site.css">\n<img\n  src="/img/photo.png"\n  class="pic {{#if (eq a b)}}active{{/if}}" width="100%">\n<img src="/img/card.png" class="card">',
+        'css/site.css':
+            '.hero { background: url("../img/bg.png"); }\n.card h2 { height: 24px; }\n.pic { width: 100%; }',
+        Dockerfile:
+            'FROM --platform=linux/amd64 node:20-alpine AS base\nFROM base AS deps\nRUN npm ci --omit=dev\nFROM base AS runner\nCMD ["node", "server.js"]',
+        '.dockerignore': 'node_modules\n',
+        'nginx.conf':
+            'server {\n  gzip on;\n  location / {\n    add_header Cache-Control "no-cache";\n  }\n  location ~* \\.(js|css)$ {\n    expires 1y;\n  }\n}'
+    };
+    try {
+        for (const [file, content] of Object.entries(files)) {
+            fs.mkdirSync(path.dirname(path.join(reviewRoot, file)), {recursive: true});
+            fs.writeFileSync(path.join(reviewRoot, file), content);
+        }
+        fs.mkdirSync(path.join(reviewRoot, 'img'), {recursive: true});
+        fs.writeFileSync(path.join(reviewRoot, 'img/photo.png'), png(1600, 900, 300 * 1024));
+        fs.writeFileSync(path.join(reviewRoot, 'img/card.png'), png(400, 300, 60 * 1024));
+        fs.writeFileSync(path.join(reviewRoot, 'img/bg.png'), png(1920, 1080, 3 * 1024 * 1024));
+        const review = buildInventory(reviewRoot, {isNpmAuditEnabled: false});
+
+        // A templated class and width="100%" neither crash nor count as pixels; `.card h2` does not size the img.
+        assert.deepEqual(findOversizedImages(review), []);
+        // baseball.html is a page (not a "base" template); the multi-line <img> and the CSS background count.
+        const page = measurePages(review).find((weight) => weight.page === 'pages/baseball.html');
+        assert.ok(page);
+        assert.ok(page.localBytes > 3.3 * 1024 * 1024, `measured ${page.localBytes}`);
+        // Stage references and --platform are not unpinned images; no-cache on HTML is not a disabled cache.
+        const delivery = findDeliveryFacts(review).join('\n');
+        assert.doesNotMatch(delivery, /unpinned/);
+        assert.doesNotMatch(delivery, /HTTP cache disabled/);
+    } finally {
+        fs.rmSync(reviewRoot, {recursive: true, force: true});
+    }
+});
+
+test('a hidden element toggled through a variable is not reported', () => {
+    const reviewRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'green-pages-hidden-')));
+    try {
+        fs.writeFileSync(path.join(reviewRoot, 'style.css'), '#modal { display: none; }');
+        fs.writeFileSync(
+            path.join(reviewRoot, 'app.js'),
+            'const modal = document.getElementById("modal");\nbutton.onclick = () => {\n  modal.style.display = "block";\n};'
+        );
+        assert.deepEqual(
+            findHiddenButInitialised(buildInventory(reviewRoot, {isNpmAuditEnabled: false})),
+            []
+        );
+    } finally {
+        fs.rmSync(reviewRoot, {recursive: true, force: true});
+    }
+});
+
+test('Google Fonts: italic and weight tuples, and the v1 syntax with several families', () => {
+    assert.match(
+        describeThirdPartyUrl('https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,400;0,700;1,400'),
+        /Roboto: 3 styles/
+    );
+    assert.match(
+        describeThirdPartyUrl('https://fonts.googleapis.com/css?family=Roboto:400,700|Open+Sans'),
+        /2 families \(Roboto: 2 weights; Open Sans: one weight\)/
+    );
+});

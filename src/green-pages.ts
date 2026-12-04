@@ -12,10 +12,11 @@ import {formatBytes, readLines} from './inventory.ts';
 import type {Inventory, RepoFile} from './types.ts';
 
 const MARKUP_PAGE = /\.(html?|ejs|hbs|handlebars|njk|twig|php|pug)$/;
-const SHARED_TEMPLATE =
-    /(partials?|layouts?|includes?|head|header|entete|en-tete|footer|pied|base|_app|_document)/i;
-const CODE_FILE = /\.(c|m)?(j|t)sx?$/;
-const STYLE_FILE = /\.(css|scss|sass|less)$/;
+/** Templates included by every page (a folder or a file name): what they load is loaded everywhere. */
+export const SHARED_TEMPLATE =
+    /(^|\/)(partials?|layouts?|includes?|_?head|_?header|entete|en-tete|_?footer|pied|_?base|_app|_document)(\/|\.[\w.]+$)/i;
+export const CODE_FILE = /\.(c|m)?(j|t)sx?$/;
+export const STYLE_FILE = /\.(css|scss|sass|less)$/;
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp|avif|svg)$/i;
 const MEDIA_REFERENCE =
     /["'`(]((?:\.{0,2}\/)?[\w@./-]*\.(?:png|jpe?g|gif|webp|avif|svg|mp4|webm|woff2?|ttf))["'`)]/gi;
@@ -185,25 +186,67 @@ interface PageReference {
     tag: string;
 }
 
-/** URLs loaded by a page: src/href/poster of loading tags, and url() in inline styles. */
-function pageReferences(lines: string[]): PageReference[] {
-    const references: PageReference[] = [];
-    lines.forEach((line, index) => {
-        for (const match of line.matchAll(
-            /<(img|script|link|source|video|audio|iframe|input)\b(?:<%[\s\S]*?%>|[^>])*>/gi
-        )) {
-            const tag = match[0];
-            const name = (match[1] ?? '').toLowerCase();
-            if (name === 'link' && !/rel\s*=\s*["'](stylesheet|preload|icon|modulepreload)/i.test(tag)) {
-                continue;
-            }
-            for (const attribute of tag.matchAll(/\b(src|href|poster)\s*=\s*["']([^"']+)["']/gi)) {
-                references.push({url: attribute[2] ?? '', line: index + 1, tag: name});
+/** Line number (from 1) of each offset of a text, counted once. */
+function lineCounter(text: string): (offset: number) => number {
+    const starts = [0];
+    for (let index = text.indexOf('\n'); index >= 0; index = text.indexOf('\n', index + 1)) {
+        starts.push(index + 1);
+    }
+
+    return (offset) => {
+        let low = 0;
+        let high = starts.length - 1;
+        while (low < high) {
+            const middle = (low + high + 1) >> 1;
+            if ((starts[middle] ?? 0) <= offset) {
+                low = middle;
+            } else {
+                high = middle - 1;
             }
         }
-    });
+        return low + 1;
+    };
+}
+
+const CSS_URL = /url\(\s*["']?([^"')\s]+)["']?\s*\)/gi;
+
+/**
+ * URLs loaded by a page: src/href/poster of loading tags (also when a tag spans several lines), and url() in
+ * style attributes and <style> blocks. Background images of the style sheets it loads are added by measurePages.
+ */
+function pageReferences(lines: string[]): PageReference[] {
+    const references: PageReference[] = [];
+    const text = lines.join('\n');
+    const lineAt = lineCounter(text);
+    for (const match of text.matchAll(
+        /<(img|script|link|source|video|audio|iframe|input)\b(?:<%[\s\S]*?%>|[^>])*>/gi
+    )) {
+        const tag = match[0];
+        const name = (match[1] ?? '').toLowerCase();
+        if (name === 'link' && !/rel\s*=\s*["'](stylesheet|preload|icon|modulepreload)/i.test(tag)) {
+            continue;
+        }
+        for (const attribute of tag.matchAll(/\b(src|href|poster)\s*=\s*["']([^"']+)["']/gi)) {
+            references.push({url: attribute[2] ?? '', line: lineAt(match.index ?? 0), tag: name});
+        }
+    }
+    for (const match of text.matchAll(
+        /style\s*=\s*"[^"]*"|style\s*=\s*'[^']*'|<style\b[\s\S]*?<\/style>/gi
+    )) {
+        for (const url of match[0].matchAll(CSS_URL)) {
+            references.push({url: url[1] ?? '', line: lineAt(match.index ?? 0), tag: 'style'});
+        }
+    }
 
     return references;
+}
+
+/** Files referenced by url() in a style sheet (background images, fonts). */
+function styleSheetFiles(inventory: Inventory, sheet: RepoFile): RepoFile[] {
+    const text = (readLines(inventory, sheet.path) ?? []).join('\n');
+    return [...text.matchAll(CSS_URL)].flatMap((match) =>
+        resolveLocalFiles(inventory, match[1] ?? '', sheet.path)
+    );
 }
 
 /** Templates included by a page (EJS, Handlebars, Nunjucks/Twig, PHP). */
@@ -254,7 +297,7 @@ export interface PageWeight {
  */
 export function measurePages(inventory: Inventory): PageWeight[] {
     const pages = textFiles(inventory, MARKUP_PAGE).filter(
-        (file) => !SHARED_TEMPLATE.test(file.path) || /index\.html?$/.test(file.path)
+        (file) => !SHARED_TEMPLATE.test(file.path) || /(^|\/)index\.html?$/.test(file.path)
     );
     const weights: PageWeight[] = [];
     for (const page of pages) {
@@ -277,6 +320,15 @@ export function measurePages(inventory: Inventory): PageWeight[] {
                         bytes: heaviest.bytes,
                         isTemplated: files.length > 1
                     });
+                    if (files.length === 1 && STYLE_FILE.test(heaviest.path)) {
+                        for (const asset of styleSheetFiles(inventory, heaviest)) {
+                            counted.set(asset.path, {
+                                path: asset.path,
+                                bytes: asset.bytes,
+                                isTemplated: false
+                            });
+                        }
+                    }
                 }
             }
         }
@@ -304,8 +356,14 @@ export interface CssRule {
     isInMedia: boolean;
 }
 
-/** Rules of every style sheet, with whether they sit inside an @media/@supports block. */
+const parsedCss = new WeakMap<Inventory, CssRule[]>();
+
+/** Rules of every style sheet, with whether they sit inside an @media/@supports block (parsed once per inventory). */
 export function parseCss(inventory: Inventory): CssRule[] {
+    const cached = parsedCss.get(inventory);
+    if (cached) {
+        return cached;
+    }
     const rules: CssRule[] = [];
     for (const file of textFiles(inventory, STYLE_FILE)) {
         const text = (readLines(inventory, file.path) ?? [])
@@ -313,9 +371,16 @@ export function parseCss(inventory: Inventory): CssRule[] {
             .replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ' '));
         const stack: boolean[] = [];
         let start = 0;
+        let line = 1;
+        let counted = 0;
         for (let index = 0; index < text.length; index++) {
             const character = text[index];
             if (character === '{') {
+                for (; counted < index; counted++) {
+                    if (text[counted] === '\n') {
+                        line++;
+                    }
+                }
                 const prelude = text.slice(start, index).trim();
                 const isAtRule = prelude.startsWith('@');
                 if (isAtRule) {
@@ -329,7 +394,7 @@ export function parseCss(inventory: Inventory): CssRule[] {
                 }
                 rules.push({
                     file: file.path,
-                    line: text.slice(0, index).split('\n').length,
+                    line,
                     selector: prelude,
                     body: text.slice(index + 1, end),
                     isInMedia: stack.length > 0
@@ -342,8 +407,26 @@ export function parseCss(inventory: Inventory): CssRule[] {
             }
         }
     }
+    parsedCss.set(inventory, rules);
 
     return rules;
+}
+
+/** Classes a selector applies to: those of its last compound (`.card h2` styles the h2, not .card). */
+function targetClasses(selector: string): Set<string> {
+    const classes = new Set<string>();
+    for (const part of selector.split(',')) {
+        const last =
+            part
+                .trim()
+                .split(/\s*[\s>+~]\s*/)
+                .pop() ?? '';
+        for (const match of last.matchAll(/\.([\w-]+)/g)) {
+            classes.add(match[1] ?? '');
+        }
+    }
+
+    return classes;
 }
 
 function pixels(body: string, property: 'width' | 'height'): number | undefined {
@@ -377,7 +460,6 @@ export interface OversizedImage {
 export function findOversizedImages(inventory: Inventory): OversizedImage[] {
     const rules = parseCss(inventory).filter((rule) => !rule.isInMedia);
     const results: OversizedImage[] = [];
-    const seen = new Set<string>();
     const sources = textFiles(inventory, new RegExp(`${MARKUP_PAGE.source}|\\.(jsx|tsx|vue|svelte)$`));
     for (const source of sources) {
         const lines = readLines(inventory, source.path) ?? [];
@@ -398,19 +480,23 @@ export function findOversizedImages(inventory: Inventory): OversizedImage[] {
                 if (!measured?.size) {
                     continue;
                 }
-                const classes = (/\bclass(?:Name)?\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1] ?? '').split(
-                    /\s+/
-                );
-                let width = Number(/\bwidth\s*=\s*["']?(\d+)/i.exec(tag)?.[1]) || undefined;
-                let height = Number(/\bheight\s*=\s*["']?(\d+)/i.exec(tag)?.[1]) || undefined;
+                // Templated class names (`{{#if a}}active{{/if}}`) are not class names: keep plain ones only.
+                const classes = (/\bclass(?:Name)?\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1] ?? '')
+                    .split(/\s+/)
+                    .filter((name) => /^[\w-]+$/.test(name));
+                // A percentage or a templated value is not a pixel size.
+                const attribute = (name: string) =>
+                    Number(
+                        new RegExp(`\\b${name}\\s*=\\s*(["']?)(\\d+)(?:px)?\\1(?=[\\s/>])`, 'i').exec(
+                            tag
+                        )?.[2]
+                    ) || undefined;
+                let width = attribute('width');
+                let height = attribute('height');
                 let ruleText = width || height ? 'width/height attributes' : '';
                 for (const rule of rules) {
-                    const matches = classes.some(
-                        (name) =>
-                            name &&
-                            new RegExp(`\\.${name.replace(/[-]/g, '\\-')}(?![\\w-])`).test(rule.selector)
-                    );
-                    if (!matches) {
+                    const targets = targetClasses(rule.selector);
+                    if (!classes.some((name) => targets.has(name))) {
                         continue;
                     }
                     const ruleWidth = pixels(rule.body, 'width');
@@ -430,8 +516,7 @@ export function findOversizedImages(inventory: Inventory): OversizedImage[] {
                 const previous = results.find((result) => result.key === key);
                 if (ratio >= OVERSIZE_RATIO && previous) {
                     previous.otherPages++;
-                } else if (ratio >= OVERSIZE_RATIO && !seen.has(key)) {
-                    seen.add(key);
+                } else if (ratio >= OVERSIZE_RATIO) {
                     results.push({
                         file: source.path,
                         line: index + 1,
@@ -480,18 +565,33 @@ export function findHiddenButInitialised(inventory: Inventory): HiddenElement[] 
     for (const rule of hidden) {
         const name = rule.selector.slice(1);
         const literal = new RegExp(`["'\`][#.]?${name.replace(/-/g, '\\-')}["'\`]`);
+        const toggle = /classList|style\.display|\.show\(|\.toggle\(|hidden\s*=/;
         const usages: string[] = [];
         let isToggled = false;
         for (const script of scripts) {
             const lines = readLines(inventory, script.path) ?? [];
+            // Variables that hold the element: `const modal = document.getElementById("modal")`.
+            const holders = new Set<string>();
             lines.forEach((line, index) => {
                 if (literal.test(line)) {
                     usages.push(`${script.path}:${index + 1} ${shorten(line)}`);
-                    if (/classList|style\.display|\.show\(|\.toggle\(|hidden\s*=/.test(line)) {
+                    const holder = /(?:const|let|var)\s+(\w+)\s*=|(\w+)\s*=(?!=)/.exec(line);
+                    if (holder) {
+                        holders.add(holder[1] ?? holder[2] ?? '');
+                    }
+                    if (toggle.test(line)) {
                         isToggled = true;
                     }
                 }
             });
+            if (
+                holders.size > 0 &&
+                lines.some((line) =>
+                    [...holders].some((holder) => holder && line.includes(`${holder}.`) && toggle.test(line))
+                )
+            ) {
+                isToggled = true;
+            }
         }
         if (usages.length > 0 && !isToggled) {
             results.push({
@@ -619,8 +719,24 @@ export function findDeliveryFacts(inventory: Inventory): string[] {
         const froms = lines
             .map((line, index) => ({line, index}))
             .filter(({line}) => /^\s*FROM\s/i.test(line));
+        const stages = new Set<string>();
         for (const {line, index} of froms) {
-            const image = line.trim().split(/\s+/)[1] ?? '';
+            const words = line
+                .trim()
+                .split(/\s+/)
+                .slice(1)
+                .filter((word) => !word.startsWith('--'));
+            const image = words[0] ?? '';
+            const stage = /\bAS\s+([\w.-]+)/i.exec(line)?.[1];
+            if (stage) {
+                stages.add(stage.toLowerCase());
+            }
+            // `FROM base AS runner` reuses an earlier stage, and scratch is empty: neither is an image to pin.
+            const isEarlierStage =
+                stages.has(image.toLowerCase()) && image.toLowerCase() !== stage?.toLowerCase();
+            if (isEarlierStage || image === 'scratch' || image.includes('$')) {
+                continue;
+            }
             const problems = [
                 /:latest$|^[^:]+$/.test(image) ? 'unpinned tag (latest)' : '',
                 /node|python|ruby|php|java|golang/.test(image) && !/slim|alpine|distroless/.test(image)
@@ -661,7 +777,19 @@ export function findDeliveryFacts(inventory: Inventory): string[] {
             if (/^\s*gzip\s+off/.test(line)) {
                 notes.push(`${file.path}:${index + 1} — compression disabled: ${shorten(line)}`);
             }
-            if (/no-store|no-cache|max-age=0|expires\s+(off|-1|0)/.test(line)) {
+            // no-cache on the HTML entry (revalidate, hashed assets cached) is the recommended setup: only
+            // no-store, or a cache disabled in a location of static files, is reported.
+            const location = lines
+                .slice(0, index + 1)
+                .reverse()
+                .find((candidate) => /^\s*location\b/.test(candidate));
+            const isStaticLocation = Boolean(
+                location && /\\\.\(|\.(js|css|png|jpe?g|svg|webp|woff2?)\b|assets|static/.test(location)
+            );
+            if (
+                /no-store/.test(line) ||
+                (isStaticLocation && /no-cache|max-age=0|expires\s+(off|-1|0)/.test(line))
+            ) {
                 notes.push(`${file.path}:${index + 1} — HTTP cache disabled: ${shorten(line)}`);
             }
         });
@@ -749,16 +877,24 @@ export function findDeliveryFacts(inventory: Inventory): string[] {
 export function describeThirdPartyUrl(url: string): string {
     const notes: string[] = [];
     if (/fonts\.googleapis\.com/.test(url)) {
-        const families = [...url.matchAll(/family=([^&:]+)(?::([^&]+))?/g)].map((match) => {
-            const name = decodeURIComponent((match[1] ?? '').replace(/\+/g, ' '));
-            const axis = match[2] ?? '';
+        // css2: family=Roboto:ital,wght@0,400;0,700 (one family per parameter); v1: family=Roboto:400,700|Open+Sans.
+        const specs = [...url.matchAll(/family=([^&]+)/g)].flatMap((match) =>
+            decodeURIComponent(match[1] ?? '').split('|')
+        );
+        const families = specs.map((spec) => {
+            const [rawName = '', axis = ''] = spec.split(':');
+            const name = rawName.replace(/\+/g, ' ');
             const range = /(\d+)\.\.(\d+)/.exec(axis);
+            const values = axis.includes('@')
+                ? axis.slice(axis.indexOf('@') + 1).split(';')
+                : axis.split(',');
+            const styles = values.filter(Boolean).length;
             const weights = range
                 ? `${range[1]}–${range[2]} (variable range)`
-                : axis.includes(';') || axis.includes(',')
-                  ? `${axis.split(/[;,]/).length} weights`
+                : styles > 1
+                  ? `${styles} ${axis.includes('ital') ? 'styles (weight × italic)' : 'weights'}`
                   : axis
-                    ? axis.replace(/^wght@/, 'weight ')
+                    ? `weight ${values[0]?.split(',').pop() ?? axis}`
                     : 'one weight';
             return `${name}: ${weights}`;
         });
@@ -777,9 +913,6 @@ export function describeThirdPartyUrl(url: string): string {
 
     return notes.length > 0 ? ` [${notes.join(', ')}]` : '';
 }
-
-// ---------------------------------------------------------------------------
-// Markdown
 
 /**
  * Local media referenced by string literals in scripts and components (a React
@@ -805,6 +938,9 @@ export function findMediaInCode(inventory: Inventory): {file: string; bytes: num
 
     return results.sort((a, b) => b.bytes - a.bytes);
 }
+
+// ---------------------------------------------------------------------------
+// Markdown
 
 export function formatPageFacts(inventory: Inventory): string[] {
     const lines: string[] = [

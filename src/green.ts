@@ -6,7 +6,14 @@
  * loop). These facts are measured here and given to the agent as leads: the
  * agent still reads the code and decides whether each one is a real problem.
  */
-import {HEAVY_PACKAGES, describeThirdPartyUrl, formatPageFacts} from './green-pages.ts';
+import {
+    CODE_FILE,
+    HEAVY_PACKAGES,
+    SHARED_TEMPLATE,
+    STYLE_FILE,
+    describeThirdPartyUrl,
+    formatPageFacts
+} from './green-pages.ts';
 import {formatBytes, readLines} from './inventory.ts';
 import type {Inventory, RepoFile} from './types.ts';
 
@@ -16,14 +23,9 @@ const MAX_FACTS_PER_KIND = 12;
 /** Lines scanned after a loop header to find an expensive call in its body. */
 const LOOP_BODY_LINES = 8;
 
-const CODE_FILE = /\.(c|m)?(j|t)sx?$/;
 const MARKUP_FILE = /\.(html?|ejs|hbs|handlebars|pug|vue|svelte|njk|twig|php|jsx|tsx)$/;
-const STYLE_FILE = /\.(css|scss|sass|less)$/;
 const MEDIA_FILE =
     /\.(png|jpe?g|gif|webp|avif|bmp|tiff?|svg|ico|mp4|webm|mov|mp3|wav|ogg|woff2?|ttf|otf|eot)$/i;
-/** Templates included by every page: what they load is loaded everywhere. */
-const SHARED_TEMPLATE =
-    /(partials?|layouts?|includes?|head|header|entete|en-tete|footer|pied|base|_app|_document)/i;
 
 const THIRD_PARTY_URL =
     /(?:src|href)\s*=\s*["']((?:https?:)?\/\/[^"'\s]+)["']|@import\s+(?:url\()?["']?((?:https?:)?\/\/[^"')\s]+)|url\(\s*["']?((?:https?:)?\/\/[^"')\s]+)/gi;
@@ -286,9 +288,11 @@ export function findCostlyPatterns(inventory: Inventory): GreenFact[] {
             }
             if (/<img\b/i.test(line)) {
                 const noSize = !/\bwidth\s*=/.test(line) || !/\bheight\s*=/.test(line);
-                // A templated src is usually an image repeated in a list: lazy loading matters there.
+                // A templated src is usually an image repeated in a list: lazy loading matters there. In JSX,
+                // only a member expression (`{user.avatar}`) is; `{logo}` is a single imported image.
                 const isListImage =
-                    /src\s*=\s*(["'][^"']*(<%|\{\{|\$\{)|\{)/.test(line) && !/loading\s*=/i.test(line);
+                    /src\s*=\s*(["'][^"']*(<%|\{\{|\$\{)|\{\s*\w+(\.|\[))/.test(line) &&
+                    !/loading\s*=/i.test(line);
                 if (noSize || isListImage) {
                     const notes = [
                         noSize ? 'no width/height' : '',
