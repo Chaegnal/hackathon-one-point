@@ -399,6 +399,10 @@ function renderRejectedSection(rejected: Finding[]): string[] {
     return lines;
 }
 
+/** Warning for an axis left out with --axes: its empty section is not a result. */
+export const AXIS_NOT_RUN =
+    'This axis was not run in this audit (--axes option): an empty section is not a result.';
+
 /**
  * Warning for an axis agent that stopped on an API error, or null. `quote` wraps the agent name (a backtick in
  * Markdown, nothing in HTML).
@@ -505,11 +509,11 @@ export function renderReport(data: ReportData): string {
             ''
         );
         const trace = axisTraces.find((candidate) => candidate.agent === `axis-${axis}`);
-        const failure = trace ? describeAxisFailure(trace, '`') : null;
+        const failure = trace ? describeAxisFailure(trace, '`') : AXIS_NOT_RUN;
         if (failure) {
             lines.push(`> ⚠️ **${failure}**`, '');
         }
-        if (axisFindings.length === 0) {
+        if (axisFindings.length === 0 && trace) {
             lines.push('No finding retained on this axis.', '');
         }
         for (const finding of axisFindings) {
