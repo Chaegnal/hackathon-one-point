@@ -20,8 +20,8 @@ npm run audit -- ../repos/audit-finale
 ```
 
 You need Node.js (tested with version 24) and access to the Claude API.
-[gitleaks](https://github.com/gitleaks/gitleaks) is recommended (`brew install gitleaks`): without it the
-audit still runs and the report says so.
+[gitleaks](https://github.com/gitleaks/gitleaks) and [semgrep](https://semgrep.dev/docs/getting-started/)
+are recommended (`brew install gitleaks semgrep`): without them the audit still runs and the report says so.
 
 The report is written in `reports/audit-finale/<date>_<time>/`. Open `REPORT.html` in a browser, or read
 `REPORT.md`.
@@ -98,6 +98,7 @@ Four steps: code measures, one agent per axis judges, a second agent contradicts
       file tree, weights, image dimensions,
       generated code, package.json, npm audit,
       gitleaks on the files and on the git history
+      semgrep: risky code matched by its rules           src/semgrep.ts
       accessibility pre-scan: page outlines with their   src/accessibility.ts
       includes, unnamed elements, focus, contrast ratios
       facts for one agent only, leads to check:
@@ -134,6 +135,11 @@ Four steps: code measures, one agent per axis judges, a second agent contradicts
 - **Measurable facts are not asked of the model.** The weight of an image, the presence of a lockfile, a
   secret detected by gitleaks or a known CVE come from deterministic tools. Agents start from these facts and
   check them in the code.
+- **Static analysis gives leads, not findings.** semgrep runs its `p/default` rules on the audited files and
+  its matches go into the inventory. The Security agent reads each matched line and decides: on
+  `audit-05-piscine`, semgrep flags the CORS middleware, which checks the origin against an allow-list, and
+  the agent rightly reports nothing. The repository cannot hide code from the scan with a `nosemgrep`
+  comment or a `.gitignore`, and nothing about the code is sent (`--metrics=off`).
 - **Contrast ratios are computed, not estimated.** The accessibility pre-scan parses the CSS (variables,
   ancestor backgrounds, large text threshold) and the templates (EJS includes resolved per page). The agent
   quotes the ratio and checks the context. A pair whose background is only assumed is marked as a lead, not a
@@ -260,6 +266,7 @@ A report is a list of problems that were found and checked, not the proof that t
 | `--effort <level>`     | `low`, `medium`, `high` (default), `xhigh` or `max`                                         |
 | `--no-verification`    | Do not run the verifier agent                                                               |
 | `--no-npm-audit`       | Do not run `npm audit` nor query the npm registry, deps.dev and OSV (useful offline)        |
+| `--no-semgrep`         | Do not run semgrep, which downloads its rules (useful offline)                              |
 | `--axes <list>`        | Only run these axes, comma-separated (default: all three); for evaluation runs, see `eval/` |
 
 The audit reads the `.env` file at the root of this project when there is one; it is ignored by git. A

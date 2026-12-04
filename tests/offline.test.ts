@@ -165,6 +165,7 @@ test('the report keeps multi-line fixes inside their list item and masks secrets
             effort: 'high',
             isVerificationEnabled: true,
             isNpmAuditEnabled: false,
+            isSemgrepEnabled: false,
             maxIterations: 1
         },
         retained,
@@ -235,6 +236,7 @@ test('the HTML report escapes repository content, masks secrets and needs no scr
             effort: 'high',
             isVerificationEnabled: true,
             isNpmAuditEnabled: false,
+            isSemgrepEnabled: false,
             maxIterations: 1
         },
         retained,
@@ -385,6 +387,7 @@ test('an axis agent that failed is flagged in the Markdown and HTML reports', ()
             effort: 'high' as const,
             isVerificationEnabled: true,
             isNpmAuditEnabled: false,
+            isSemgrepEnabled: false,
             maxIterations: 1
         },
         retained: [],

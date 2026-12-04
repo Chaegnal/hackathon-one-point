@@ -3,7 +3,7 @@
  *
  * Walks the repository, measures the files, spots generated code, reads the
  * npm manifests and runs the specialized tools (gitleaks on the files and on the
- * git history, npm audit). Agents
+ * git history, semgrep, npm audit). Agents
  * receive this result as their starting point: these are facts, not guesses.
  */
 import {execFileSync} from 'node:child_process';
@@ -23,6 +23,7 @@ import type {
     ToolResult,
     Vulnerability
 } from './types.ts';
+import {formatSemgrepSection, runSemgrep} from './semgrep.ts';
 
 const MAX_SECRET_SCAN_BYTES = 2 * 1024 * 1024;
 const IGNORED_DIRECTORIES = new Set(['.git', 'node_modules']);
@@ -680,7 +681,10 @@ function findPublishedCommit(root: string): string | null {
     return commit;
 }
 
-export function buildInventory(root: string, options: {isNpmAuditEnabled: boolean}): Inventory {
+export function buildInventory(
+    root: string,
+    options: {isNpmAuditEnabled: boolean; isSemgrepEnabled?: boolean}
+): Inventory {
     const files = walk(root);
     const manifests = readManifests(root, files);
     // Secrets written in the audited files are registered before anything is written to disk.
@@ -703,6 +707,9 @@ export function buildInventory(root: string, options: {isNpmAuditEnabled: boolea
         manifests,
         gitleaks: runGitleaks(root),
         gitleaksHistory: runGitleaksHistory(root),
+        semgrep: options.isSemgrepEnabled
+            ? runSemgrep(root)
+            : {isAvailable: false, note: 'semgrep disabled (--no-semgrep)', results: []},
         npmAudit: options.isNpmAuditEnabled
             ? runNpmAudit(root, manifests)
             : {
@@ -971,6 +978,8 @@ export function formatInventory(inventory: Inventory): string {
 
     lines.push('', '## gitleaks on the git history (secrets removed but still in the history)');
     lines.push(...formatHistoryLeaks(inventory.gitleaksHistory));
+
+    lines.push('', '## semgrep (static analysis of the code)', ...formatSemgrepSection(inventory.semgrep));
 
     lines.push(
         '',

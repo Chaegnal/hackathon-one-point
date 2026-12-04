@@ -190,6 +190,21 @@ export interface HistoryLeak extends SecretLeak {
     gitPath: string;
 }
 
+/** Code matched by a semgrep rule: a lead for the Security agent, not a finding. */
+export interface StaticAnalysisMatch {
+    file: string;
+    line: number;
+    /** Last part of the rule identifier, e.g. `eval-detected`. */
+    rule: string;
+    /** Severity given by the rule: ERROR, WARNING or INFO. */
+    severity: string;
+    /** How often the rule is right according to its authors (HIGH, MEDIUM, LOW), when it says so. */
+    confidence: string | null;
+    owasp: string | null;
+    cwe: string | null;
+    message: string;
+}
+
 export interface Vulnerability {
     packageName: string;
     severity: string;
@@ -226,6 +241,8 @@ export interface Inventory {
     /** Secrets removed from the files but still in the git history. */
     gitleaksHistory: ToolResult<HistoryLeak>;
     npmAudit: NpmAuditResult;
+    /** Risky code matched by the semgrep rules. */
+    semgrep: ToolResult<StaticAnalysisMatch>;
     /** Deprecated, abandoned and out-of-package.json libraries; filled after the inventory (network lookups). */
     dependencyHealth: ToolResult<DependencyHealth>;
     accessibility: AccessibilityScan;
@@ -270,5 +287,6 @@ export interface Config {
     effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
     isVerificationEnabled: boolean;
     isNpmAuditEnabled: boolean;
+    isSemgrepEnabled: boolean;
     maxIterations: number;
 }

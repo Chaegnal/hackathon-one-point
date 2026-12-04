@@ -88,6 +88,7 @@ function reportData(inventory: Inventory, retained: Finding[] = []): ReportData 
             effort: 'high',
             isVerificationEnabled: true,
             isNpmAuditEnabled: false,
+            isSemgrepEnabled: false,
             maxIterations: 1
         },
         retained,

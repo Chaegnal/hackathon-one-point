@@ -43,6 +43,7 @@ Options:
   --effort <level>       low | medium | high | xhigh | max (default: ${DEFAULT_EFFORT})
   --no-verification      Do not run the verifier agent
   --no-npm-audit         Do not run npm audit nor query the npm registry, deps.dev and OSV (useful offline)
+  --no-semgrep           Do not run semgrep, which downloads its rules (useful offline)
   --axes <list>          Only run these axes, comma-separated (default: ${AXES.join(',')}); for evaluation runs
   --help                 Show this help`;
 
@@ -74,6 +75,7 @@ async function main(): Promise<void> {
             effort: {type: 'string', default: DEFAULT_EFFORT},
             'no-verification': {type: 'boolean', default: false},
             'no-npm-audit': {type: 'boolean', default: false},
+            'no-semgrep': {type: 'boolean', default: false},
             axes: {type: 'string', default: AXES.join(',')},
             help: {type: 'boolean', default: false}
         }
@@ -102,6 +104,7 @@ async function main(): Promise<void> {
         effort: values.effort as Config['effort'],
         isVerificationEnabled: !values['no-verification'],
         isNpmAuditEnabled: !values['no-npm-audit'],
+        isSemgrepEnabled: !values['no-semgrep'],
         maxIterations: MAX_AGENT_ITERATIONS
     };
     const startedAt = new Date();
@@ -110,7 +113,10 @@ async function main(): Promise<void> {
     await client.models.retrieve(config.model);
 
     console.log(`▶ Inventory of ${root}`);
-    const inventory = buildInventory(root, {isNpmAuditEnabled: config.isNpmAuditEnabled});
+    const inventory = buildInventory(root, {
+        isNpmAuditEnabled: config.isNpmAuditEnabled,
+        isSemgrepEnabled: config.isSemgrepEnabled
+    });
     if (config.isNpmAuditEnabled) {
         try {
             inventory.dependencyHealth = await checkDependencyHealth(inventory);
@@ -121,7 +127,7 @@ async function main(): Promise<void> {
     }
     const inventoryText = formatInventory(inventory);
     console.log(
-        `  ${inventory.files.length} files, ${inventory.gitleaks.results.length} gitleaks secret(s) + ${inventory.gitleaksHistory.results.length} removed but still in the git history, ${inventory.npmAudit.results.length} vulnerable dependencies, ${countFlagged(inventory.dependencyHealth)} deprecated or vulnerable libraries beyond npm audit`
+        `  ${inventory.files.length} files, ${inventory.gitleaks.results.length} gitleaks secret(s) + ${inventory.gitleaksHistory.results.length} removed but still in the git history, ${inventory.semgrep.results.length} semgrep match(es), ${inventory.npmAudit.results.length} vulnerable dependencies, ${countFlagged(inventory.dependencyHealth)} deprecated or vulnerable libraries beyond npm audit`
     );
 
     const outputDirectory = path.resolve(
