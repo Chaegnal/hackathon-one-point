@@ -5,16 +5,17 @@ An agent that audits a code repository on three axes: **accessibility**, **secur
 Give it the path of a cloned repository. It explores the code on its own and writes a report in which every
 bad practice is sorted by axis, with a severity, the file and line, the proof and a fix ready to paste.
 
-The **[Audit Studio](#audit-studio-local-dashboard)**, a local dashboard, then shows every run: a quality
+**[The Suspense](#the-suspense-local-dashboard)**, a local dashboard, then shows every run: a quality
 gate, a grade per axis, the findings next to their code, and what changed between two runs.
 
-![The results of audit-finale in the Audit Studio: quality gate failed, grade E on the three axes, the list of problems, and one problem opened on its code](docs/studio-results.png)
+![The results of audit-finale in The Suspense: quality gate failed, grade E on the three axes, the list of problems, and one problem opened on its code](docs/studio-results.png)
 
 Built for the Epitech × onepoint hackathon of December 4, 2026.
 
-**On this page:** [Quick start](#quick-start) · [Usage](#usage) · [Audit Studio](#audit-studio-local-dashboard) ·
-[Reports](#reports) · [How it works](#how-it-works) · [Design choices](#design-choices) · [Limits](#limits) ·
-[What leaves the machine](#what-leaves-the-machine) · [Cost](#cost) · [Development](#development)
+**On this page:** [Quick start](#quick-start) · [Usage](#usage) · [The Suspense](#the-suspense-local-dashboard) ·
+[Reports](#reports) · [How it works](#how-it-works) · [Prompts](#prompts) · [Design choices](#design-choices) ·
+[Limits](#limits) · [What leaves the machine](#what-leaves-the-machine) · [Cost](#cost) ·
+[Development](#development)
 
 ## Quick start
 
@@ -44,14 +45,14 @@ npm run audit -- ../repos/audit-finale
 npm run studio                        # browse the runs: http://127.0.0.1:4173
 ```
 
-The report is written in `reports/audit-finale/<date>_<time>/`. Browse it in the Audit Studio, open
+The report is written in `reports/audit-finale/<date>_<time>/`. Browse it in The Suspense, open
 `REPORT.html` in a browser, or read `REPORT.md`.
 
 This first run uses `claude-haiku-5-5`, the cheapest model, meant for testing. For a report to deliver, add
 `--model claude-opus-5-5` (see [Which model](#which-model)).
 
 The audited repository can be anywhere on disk: the path is the only argument. The examples of this page, the
-evaluation and the Audit Studio assume the hackathon repositories (`audit-00-echauffement` to `audit-finale`)
+evaluation and The Suspense assume the hackathon repositories (`audit-00-echauffement` to `audit-finale`)
 are cloned next to this project, in `../repos/`.
 
 ### What a finding looks like
@@ -124,13 +125,26 @@ the incomplete axis, and the audit should be run again.
 
 ### Which model
 
-The default model, `claude-haiku-5-5`, is the cheapest one and is meant for testing. On
-`audit-00-echauffement` it found the same problems as `claude-opus-5-5`, with less well calibrated severities
-and a less demanding verifier. Generate the reports that are delivered with Opus:
+The default model, `claude-haiku-5-5`, is the cheapest one and is meant for testing and for iterating on
+the checklists. Generate the reports that are delivered with `claude-opus-5-5`:
 
 ```bash
 npm run audit -- ../repos/audit-finale --model claude-opus-5-5
 ```
+
+Why Opus for the delivered reports, from the runs on `audit-finale` kept in [reports/](reports/):
+
+- **Where we can measure, the two models are close.** Scored against our [evaluation sets](eval/README.md),
+  the last Haiku run and the Opus run both find 13 of the 14 expected Green IT problems and the 18 expected
+  accessibility problems, with no false positive.
+- **The difference is on the Security axis, which has no evaluation set.** Two of the three Haiku runs miss
+  the comment route open without authentication, which Opus reports. In one Haiku run the verifier rejected
+  six findings, some of them right.
+- **The price is small for a deliverable**: about $4 for the two reports, against $0.20 with Haiku (see
+  [Cost](#cost)).
+
+The Haiku runs were made on earlier versions of the checklists, so this is a comparison of runs, not a
+controlled test.
 
 ### Effort and iteration cap
 
@@ -139,7 +153,7 @@ npm run audit -- ../repos/audit-finale --model claude-opus-5-5
 - An agent stops after 80 iterations (one model request each). The report says so when that cap is reached,
   because its exploration may then be incomplete.
 
-## Audit Studio (local dashboard)
+## The Suspense (local dashboard)
 
 ```bash
 npm run studio        # http://127.0.0.1:4173
@@ -158,7 +172,7 @@ A local page to browse the runs of `reports/`. For each repository it shows:
 - **A form to launch an audit**, followed live as the four phases of [How it works](#how-it-works). Each
   step says whether it is code or an AI agent, with its status, its duration and its result.
 
-![An audit of audit-00-echauffement in the Audit Studio: the four phases, done, with the verified files](docs/studio-workflow.png)
+![An audit of audit-00-echauffement in The Suspense: the four phases, done, with the verified files](docs/studio-workflow.png)
 
 The Activity page lists the audits launched from the Studio and keeps them after a restart. When one ends, a
 notification says what changed since the previous audit. Audits run from a terminal appear in the projects
@@ -287,6 +301,22 @@ Where the other steps live:
 - **Verification:** [src/verification.ts](src/verification.ts).
 - **Report:** [src/report.ts](src/report.ts), [src/html.ts](src/html.ts), [src/secrets.ts](src/secrets.ts).
 
+### Prompts
+
+Every prompt is in the repository, in plain text:
+
+| Prompt                    | What it holds                                                                               | Where                                                             |
+| ------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Checklist of an axis      | The standards to quote and the list of problems to look for, one file per agent             | [src/checklists/](src/checklists/)                                |
+| Method and severity scale | How to explore, what a finding must contain, the severity scale; shared by the three agents | `METHOD` and `SEVERITY_SCALE` in [src/prompts.ts](src/prompts.ts) |
+| First message of an agent | The inventory of the audited repository                                                     | `buildAxisInstruction` in [src/prompts.ts](src/prompts.ts)        |
+| Verifier                  | How to contradict a finding: read the code again, then confirm, correct or reject           | `VERIFIER_SYSTEM_PROMPT` in [src/prompts.ts](src/prompts.ts)      |
+| Summary of the report     | How to write the "where to start" summary from the retained findings                        | `SUMMARY_SYSTEM_PROMPT` in [src/prompts.ts](src/prompts.ts)       |
+
+The system prompt of an axis agent is its checklist, then the method, then the severity scale. The prompts
+actually sent during a run are saved with it, in `traces/`: one file per axis agent and one per verified file
+(for example [the Security agent on `audit-finale`](reports/audit-finale/2026-12-04_15-12-22Z/traces/axis-security.json)).
+
 ## Design choices
 
 ### Code measures, the model judges
@@ -414,7 +444,7 @@ A report is a list of problems that were found and checked, not the proof that t
 | semgrep                                          | Nothing about the code (`--metrics=off`); it only downloads its rules                                         | `--no-semgrep`                      |
 | Discord, Slack (only when a webhook is set)      | The grades, counts, quality gate, priorities (secrets masked), project, run and report path; never an extract | Unset the webhook, or `--no-notify` |
 
-The Audit Studio adds nothing to this list: it has no dependency and only listens on `127.0.0.1`.
+The Suspense adds nothing to this list: it has no dependency and only listens on `127.0.0.1`.
 
 **Never sent for the dependency checks:**
 
@@ -443,6 +473,8 @@ prices of December 2026:
 | `audit-05-piscine`      | `claude-haiku-5-5` | 147 s    | 553 k (378 k)                  | 78 k          | about $0.06    |
 | `audit-finale`          | `claude-haiku-5-5` | 262 s    | 922 k (602 k)                  | 172 k         | about $0.13    |
 | `audit-00-echauffement` | `claude-opus-5-5`  | 111 s    | 154 k (104 k)                  | 26 k          | about $0.80    |
+| `audit-05-piscine`      | `claude-opus-5-5`  | 124 s    | 418 k (297 k)                  | 33 k          | about $1.30    |
+| `audit-finale`          | `claude-opus-5-5`  | 219 s    | 792 k (577 k)                  | 72 k          | about $2.50    |
 
 The inventory and the checklist are the same at every request of an agent, so they are read from the prompt
 cache: most input tokens are billed at the cache price.
@@ -463,7 +495,7 @@ DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/…   # channel settings > 
 SLACK_WEBHOOK_URL=https://hooks.slack.com/services/…      # a Slack app with Incoming Webhooks
 ```
 
-The message links to the page of the run in the Audit Studio: `STUDIO_URL` sets its address (default
+The message links to the page of the run in The Suspense: `STUDIO_URL` sets its address (default
 `http://127.0.0.1:4173`, the address of `npm run studio`).
 
 `npm run notify -- reports/<repository>/<run>` posts the notification of a run that is already written, without
