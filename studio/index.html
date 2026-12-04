@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audit Studio</title>
+<style>
+:root {
+    color-scheme: light dark;
+    --text: #14161c; --muted: #565b6b; --background: #f4f5f8; --surface: #fff; --sunken: #eef0f4;
+    --border: #dcdfe7; --accent: #3b4cca; --accent-soft: #e8ebfd;
+    --critical: #c8261b; --critical-soft: #fde7e5; --major: #b45309; --major-soft: #fdecd8;
+    --minor: #7a6300; --minor-soft: #f8efc4; --ok: #14603a; --ok-soft: #e2f4e9;
+    --grade-a: #14603a; --grade-b: #3f7d20; --grade-c: #7a6300; --grade-d: #b45309; --grade-e: #c8261b;
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --text: #e8eaf0; --muted: #a3a8b8; --background: #12141a; --surface: #1b1e26; --sunken: #242833;
+        --border: #313644; --accent: #9aa6ff; --accent-soft: #262c4d;
+        --critical: #ff8a80; --critical-soft: #3d1c1a; --major: #ffb870; --major-soft: #3a2812;
+        --minor: #e8cf5a; --minor-soft: #332d10; --ok: #7fd6a4; --ok-soft: #15301f;
+        --grade-a: #7fd6a4; --grade-b: #b5dd7c; --grade-c: #e8cf5a; --grade-d: #ffb870; --grade-e: #ff8a80;
+    }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--text); background: var(--background); }
+a { color: var(--accent); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+header.top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .75rem 1.5rem; background: var(--surface); border-bottom: 1px solid var(--border); }
+header.top a.brand { font-weight: 700; text-decoration: none; color: var(--text); }
+main { max-width: 72rem; margin: 0 auto; padding: 1.5rem; }
+h1 { font-size: 1.4rem; margin: 0 0 .25rem; }
+h2 { font-size: 1.1rem; margin: 1.75rem 0 .75rem; }
+.muted { color: var(--muted); }
+.button { display: inline-block; padding: .45rem .9rem; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--surface); text-decoration: none; font: inherit; cursor: pointer; }
+.button.secondary { background: transparent; color: var(--accent); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1rem 1.25rem; margin-bottom: 1rem; }
+.repo-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+.grades { display: flex; gap: .5rem; flex-wrap: wrap; }
+.grade { display: inline-flex; align-items: center; gap: .4rem; padding: .2rem .55rem; border-radius: 999px; background: var(--sunken); font-size: .85rem; }
+.grade b { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; color: var(--surface); font-size: .85rem; }
+.g-A b { background: var(--grade-a); } .g-B b { background: var(--grade-b); } .g-C b { background: var(--grade-c); } .g-D b { background: var(--grade-d); } .g-E b { background: var(--grade-e); }
+table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+th, td { text-align: left; padding: .45rem .5rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; }
+.sev { display: inline-block; min-width: 4.5rem; padding: .05rem .45rem; border-radius: 4px; font-size: .8rem; font-weight: 600; text-align: center; }
+.sev-critical { background: var(--critical-soft); color: var(--critical); }
+.sev-major { background: var(--major-soft); color: var(--major); }
+.sev-minor { background: var(--minor-soft); color: var(--minor); }
+.counts span { margin-right: .6rem; white-space: nowrap; }
+.filters { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0 1rem; }
+.filters button { padding: .3rem .7rem; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: .85rem; cursor: pointer; }
+.filters button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+details.finding { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; margin-bottom: .5rem; }
+details.finding summary { display: grid; grid-template-columns: auto auto 1fr auto; gap: .75rem; align-items: baseline; padding: .6rem .9rem; cursor: pointer; }
+details.finding .body { padding: 0 .9rem .9rem; border-top: 1px solid var(--border); }
+.id { font: .8rem ui-monospace, monospace; color: var(--muted); }
+.where { font: .8rem ui-monospace, monospace; }
+pre { background: var(--sunken); padding: .6rem .8rem; border-radius: 6px; overflow-x: auto; font-size: .82rem; white-space: pre-wrap; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .75rem; }
+.stat { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: .8rem 1rem; }
+.stat .value { font-size: 1.5rem; font-weight: 700; }
+.delta-fixed { color: var(--ok); } .delta-new { color: var(--critical); }
+form.launch { display: grid; gap: 1rem; max-width: 40rem; }
+label { font-weight: 600; display: block; margin-bottom: .25rem; }
+input[type="text"], select { width: 100%; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; }
+fieldset { border: 1px solid var(--border); border-radius: 8px; }
+fieldset label { display: inline-flex; gap: .35rem; font-weight: 400; margin-right: 1rem; }
+.log { background: #0f1117; color: #d7dae3; font: .8rem/1.45 ui-monospace, monospace; padding: .8rem 1rem; border-radius: 8px; max-height: 24rem; overflow: auto; white-space: pre-wrap; }
+.notice { padding: .7rem 1rem; border-radius: 8px; background: var(--accent-soft); }
+.error { background: var(--critical-soft); color: var(--critical); }
+iframe { width: 100%; height: 80vh; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<header class="top">
+    <a class="brand" href="#/">Audit Studio</a>
+    <nav aria-label="Main"><a class="button" href="#/new">New audit</a></nav>
+</header>
+<main id="view" tabindex="-1"><p class="muted">Loading…</p></main>
+<script>
+"use strict";
+const AXES = [["accessibility", "Accessibility"], ["security", "Security"], ["green-it", "Green IT"]];
+const SEVERITIES = ["critical", "major", "minor"];
+const view = document.getElementById("view");
+let state = {runs: [], repositories: {}};
+let liveSource = null;
+
+const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
+const runPath = (r) => `${encodeURIComponent(r.repository)}/${encodeURIComponent(r.run)}`;
+const formatDate = (iso) => { const d = new Date(iso); return isNaN(d) ? esc(iso) : d.toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"}); };
+const formatCost = (cost) => cost === null ? "—" : cost < 0.01 ? "< $0.01" : `≈ $${cost.toFixed(2)}`;
+const formatDuration = (ms) => ms ? `${Math.round(ms / 1000)} s` : "—";
+
+function gradeBadges(axes) {
+    return `<span class="grades">${AXES.map(([key, label]) => {
+        const a = axes[key];
+        return `<span class="grade g-${a.grade}" title="${esc(label)}: ${a.counts.critical} critical, ${a.counts.major} major, ${a.counts.minor} minor (penalty ${a.penalty})"><b>${a.grade}</b>${esc(label)}</span>`;
+    }).join("")}</span>`;
+}
+function counts(axes) {
+    const total = {critical: 0, major: 0, minor: 0};
+    for (const [key] of AXES) for (const s of SEVERITIES) total[s] += axes[key].counts[s];
+    return `<span class="counts">${SEVERITIES.map((s) => `<span><span class="sev sev-${s}">${total[s]}</span> ${s}</span>`).join("")}</span>`;
+}
+function editorLink(repository, finding) {
+    const root = state.repositories[repository];
+    const where = finding.file ? `${finding.file}${finding.line ? `:${finding.line}` : ""}` : "repository";
+    if (!root || !finding.file) return `<span class="where">${esc(where)}</span>`;
+    const href = `vscode://file/${encodeURI(`${root}/${finding.file}`)}${finding.line ? `:${finding.line}` : ""}`;
+    return `<a class="where" href="${esc(href)}" title="Open in VS Code">${esc(where)} ↗</a>`;
+}
+async function api(url) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error((await response.json()).error || response.statusText);
+    return response.json();
+}
+async function refresh() { state = await api("/api/runs"); }
+
+function renderHome() {
+    const byRepository = new Map();
+    for (const run of state.runs) {
+        if (!byRepository.has(run.repository)) byRepository.set(run.repository, []);
+        byRepository.get(run.repository).push(run);
+    }
+    if (byRepository.size === 0) {
+        view.innerHTML = `<h1>No audit yet</h1><p>Reports are read from the <code>reports/</code> folder.</p><p><a class="button" href="#/new">Run a first audit</a></p>`;
+        return;
+    }
+    view.innerHTML = `<h1>Audited repositories</h1>
+<p class="muted">${state.runs.length} runs, read from the local <code>reports/</code> folder. Nothing leaves this machine. Grades go from A (no problem) to E, from the number and severity of the findings of each axis.</p>
+${[...byRepository].map(([repository, runs]) => `<section class="card" aria-labelledby="r-${esc(repository)}">
+    <div class="repo-head"><h2 id="r-${esc(repository)}" style="margin:0">${esc(repository)}</h2>${gradeBadges(runs[0].axes)}</div>
+    <table><caption class="sr-only">Runs of ${esc(repository)}</caption>
+    <thead><tr><th scope="col">Run</th><th scope="col">Model</th><th scope="col">Findings</th><th scope="col">Duration</th><th scope="col">Cost</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+    <tbody>${runs.map((run, index) => `<tr>
+        <td><a href="#/run/${runPath(run)}">${formatDate(run.date)}</a></td>
+        <td>${esc(run.model)}</td><td>${counts(run.axes)}</td><td>${formatDuration(run.usage.durationMs)}</td><td>${formatCost(run.cost)}</td>
+        <td>${runs[index + 1] ? `<a href="#/compare/${encodeURIComponent(repository)}/${encodeURIComponent(runs[index + 1].run)}/${encodeURIComponent(run.run)}">Compare with previous</a>` : ""}</td>
+    </tr>`).join("")}</tbody></table>
+</section>`).join("")}`;
+}
+
+function findingItem(repository, finding) {
+    return `<details class="finding" data-axis="${esc(finding.axis)}" data-severity="${esc(finding.severity)}">
+    <summary><span class="sev sev-${esc(finding.severity)}">${esc(finding.severity)}</span><span class="id">${esc(finding.id)}</span><span>${esc(finding.title)}</span>${editorLink(repository, finding)}</summary>
+    <div class="body">
+        ${finding.rule ? `<p class="muted">${esc(finding.rule)}</p>` : ""}
+        <p>${esc(finding.description)}</p>
+        ${finding.extract ? `<pre>${esc(finding.extract)}</pre>` : ""}
+        <p><strong>Fix:</strong> ${esc(finding.fix)}</p>
+        ${finding.justification ? `<p class="muted"><strong>Verification:</strong> ${esc(finding.justification)}</p>` : ""}
+    </div></details>`;
+}
+
+async function renderRun(repository, run) {
+    const detail = await api(`/api/runs/${encodeURIComponent(repository)}/${encodeURIComponent(run)}`);
+    const others = state.runs.filter((r) => r.repository === repository && r.run !== run);
+    view.innerHTML = `<p><a href="#/">← All repositories</a></p>
+<h1>${esc(repository)}</h1>
+<p class="muted">${formatDate(detail.date)} · ${esc(detail.model)}${detail.commit ? ` · commit ${esc(detail.commit)}` : ""} · ${formatDuration(detail.usage.durationMs)} · ${detail.usage.requests} model requests · ${formatCost(detail.cost)}</p>
+<div class="stats">${AXES.map(([key, label]) => { const a = detail.axes[key]; return `<div class="stat"><div class="grades"><span class="grade g-${a.grade}"><b>${a.grade}</b>${esc(label)}</span></div><div class="counts" style="margin-top:.5rem">${SEVERITIES.map((s) => `<span><span class="sev sev-${s}">${a.counts[s]}</span></span>`).join("")}</div></div>`; }).join("")}</div>
+<p style="margin-top:1rem">
+    ${detail.hasHtml ? `<a class="button secondary" href="/reports/${runPath(detail)}/REPORT.html" target="_blank" rel="noopener">Full report ↗</a>` : ""}
+    ${others.length ? `<label for="compare" class="sr-only">Compare with</label><select id="compare" style="width:auto"><option value="">Compare with…</option>${others.map((o) => `<option value="${esc(o.run)}">${formatDate(o.date)} · ${esc(o.model)}</option>`).join("")}</select>` : ""}
+</p>
+<h2>${detail.findings.length} findings${detail.rejected ? ` <span class="muted">(${detail.rejected} rejected by the verifier)</span>` : ""}</h2>
+<div class="filters" role="group" aria-label="Filter by axis">${[["all", "All axes"], ...AXES].map(([k, l]) => `<button type="button" data-filter-axis="${k}" aria-pressed="${k === "all"}">${esc(l)}</button>`).join("")}</div>
+<div class="filters" role="group" aria-label="Filter by severity">${["all", ...SEVERITIES].map((s) => `<button type="button" data-filter-severity="${s}" aria-pressed="${s === "all"}">${s === "all" ? "All severities" : s}</button>`).join("")}</div>
+<div id="findings">${detail.findings.map((f) => findingItem(repository, f)).join("") || `<p class="notice">No finding retained.</p>`}</div>`;
+
+    const filters = {axis: "all", severity: "all"};
+    const apply = () => {
+        for (const item of view.querySelectorAll("details.finding")) {
+            item.hidden = (filters.axis !== "all" && item.dataset.axis !== filters.axis) || (filters.severity !== "all" && item.dataset.severity !== filters.severity);
+        }
+    };
+    for (const button of view.querySelectorAll("[data-filter-axis],[data-filter-severity]")) {
+        button.addEventListener("click", () => {
+            const kind = button.dataset.filterAxis ? "axis" : "severity";
+            filters[kind] = button.dataset.filterAxis ?? button.dataset.filterSeverity;
+            for (const other of view.querySelectorAll(`[data-filter-${kind}]`)) other.setAttribute("aria-pressed", String(other === button));
+            apply();
+        });
+    }
+    view.querySelector("#compare")?.addEventListener("change", (event) => {
+        if (event.target.value) location.hash = `#/compare/${encodeURIComponent(repository)}/${encodeURIComponent(event.target.value)}/${encodeURIComponent(run)}`;
+    });
+}
+
+async function renderCompare(repository, before, after) {
+    const data = await api(`/api/compare?repository=${encodeURIComponent(repository)}&before=${encodeURIComponent(before)}&after=${encodeURIComponent(after)}`);
+    const section = (title, findings, className) => `<h2 class="${className}">${title} (${findings.length})</h2>${findings.map((f) => findingItem(repository, f)).join("") || `<p class="muted">None.</p>`}`;
+    view.innerHTML = `<p><a href="#/run/${encodeURIComponent(repository)}/${encodeURIComponent(after)}">← Back to the run</a></p>
+<h1>${esc(repository)}: what changed</h1>
+<p class="muted">From ${formatDate(data.before.date)} (${esc(data.before.model)}) to ${formatDate(data.after.date)} (${esc(data.after.model)}). Findings are matched by axis, file, line and wording: two runs of a model never word a problem the same way.</p>
+<div class="stats">
+    <div class="stat"><div class="value delta-fixed">${data.fixed.length}</div>fixed or no longer reported</div>
+    <div class="stat"><div class="value delta-new">${data.added.length}</div>new</div>
+    <div class="stat"><div class="value">${data.persisting.length}</div>still there</div>
+</div>
+<div class="stats" style="margin-top:.75rem">${AXES.map(([key, label]) => `<div class="stat">${esc(label)}: <span class="grade g-${data.before.axes[key].grade}"><b>${data.before.axes[key].grade}</b></span> → <span class="grade g-${data.after.axes[key].grade}"><b>${data.after.axes[key].grade}</b></span></div>`).join("")}</div>
+${section("New", data.added, "delta-new")}
+${section("Fixed or no longer reported", data.fixed, "delta-fixed")}
+${section("Still there", data.persisting.map((pair) => pair.after), "")}`;
+}
+
+function renderNew() {
+    const known = Object.entries(state.repositories);
+    view.innerHTML = `<p><a href="#/">← All repositories</a></p>
+<h1>New audit</h1>
+<p class="muted">The audit runs on this machine with the CLI. The API key is read from the environment of the Studio, never from this page.</p>
+<form class="launch" id="launch">
+    <div><label for="path">Repository path</label><input type="text" id="path" name="path" list="known" required autocomplete="off" value="${esc(known[0]?.[1] ?? "")}">
+        <datalist id="known">${known.map(([name, p]) => `<option value="${esc(p)}">${esc(name)}</option>`).join("")}</datalist></div>
+    <div><label for="model">Model</label><select id="model" name="model">
+        <option value="claude-haiku-5-5">claude-haiku-5-5 — cheapest, for tests</option>
+        <option value="claude-sonnet-5-5">claude-sonnet-5-5</option>
+        <option value="claude-opus-5-5">claude-opus-5-5 — for delivered reports</option></select></div>
+    <fieldset><legend>Axes</legend>${AXES.map(([k, l]) => `<label><input type="checkbox" name="axes" value="${k}" checked> ${esc(l)}</label>`).join("")}</fieldset>
+    <div><button class="button" type="submit">Run the audit</button></div>
+</form>
+<div id="progress"></div>`;
+    view.querySelector("#launch").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const form = new FormData(event.target);
+        const progress = view.querySelector("#progress");
+        const response = await fetch("/api/audits", {method: "POST", headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({path: form.get("path"), model: form.get("model"), axes: form.getAll("axes")})});
+        const result = await response.json();
+        if (!response.ok) { progress.innerHTML = `<p class="notice error" role="alert">${esc(result.error)}</p>`; return; }
+        event.target.querySelector("button").disabled = true;
+        progress.innerHTML = `<h2>Running… <span class="muted" id="elapsed"></span></h2><div class="log" id="log" role="log"></div>`;
+        const log = progress.querySelector("#log");
+        const started = Date.now();
+        const timer = setInterval(() => { progress.querySelector("#elapsed").textContent = `${Math.round((Date.now() - started) / 1000)} s`; }, 1000);
+        liveSource = new EventSource(`/api/audits/${result.id}/events`);
+        liveSource.addEventListener("line", (e) => { log.textContent += `${JSON.parse(e.data)}\n`; log.scrollTop = log.scrollHeight; });
+        liveSource.addEventListener("end", async (e) => {
+            clearInterval(timer);
+            liveSource.close();
+            const end = JSON.parse(e.data);
+            if (end.status === "done") { await refresh(); location.hash = `#/run/${runPath(end.result)}`; }
+            else progress.insertAdjacentHTML("beforeend", `<p class="notice error" role="alert">The audit failed: see the log above.</p>`);
+        });
+    });
+}
+
+async function route() {
+    liveSource?.close();
+    const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+    try {
+        await refresh();
+        if (parts[0] === "run" && parts.length === 3) await renderRun(parts[1], parts[2]);
+        else if (parts[0] === "compare" && parts.length === 4) await renderCompare(parts[1], parts[2], parts[3]);
+        else if (parts[0] === "new") renderNew();
+        else renderHome();
+    } catch (error) {
+        view.innerHTML = `<p class="notice error" role="alert">${esc(error.message)}</p><p><a href="#/">← All repositories</a></p>`;
+    }
+    view.focus();
+}
+addEventListener("hashchange", route);
+route();
+</script>
+</body>
+</html>
