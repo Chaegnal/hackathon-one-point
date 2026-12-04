@@ -253,14 +253,15 @@ A report is a list of problems that were found and checked, not the proof that t
 
 ## Options and cost
 
-| Option                 | Effect                                                                                      |
-| ---------------------- | ------------------------------------------------------------------------------------------- |
-| `--output <directory>` | Report directory (default: `reports/<repository-name>/<date>_<time>[_<release>]`)           |
-| `--model <id>`         | Claude model (default: `claude-haiku-5-5`, or `AUDIT_MODEL` variable)                       |
-| `--effort <level>`     | `low`, `medium`, `high` (default), `xhigh` or `max`                                         |
-| `--no-verification`    | Do not run the verifier agent                                                               |
-| `--no-npm-audit`       | Do not run `npm audit` nor query the npm registry, deps.dev and OSV (useful offline)        |
-| `--axes <list>`        | Only run these axes, comma-separated (default: all three); for evaluation runs, see `eval/` |
+| Option                 | Effect                                                                                                                                                     |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--output <directory>` | Report directory (default: `reports/<repository-name>/<date>_<time>[_<release>]`)                                                                          |
+| `--model <id>`         | Claude model (default: `claude-haiku-5-5`, or `AUDIT_MODEL` variable)                                                                                      |
+| `--effort <level>`     | `low`, `medium`, `high` (default), `xhigh` or `max`                                                                                                        |
+| `--no-verification`    | Do not run the verifier agent                                                                                                                              |
+| `--baseline <path>`    | Past report directory (or its `findings.json`): only files changed since that run are audited and verified, other findings are carried over (saves tokens) |
+| `--no-npm-audit`       | Do not run `npm audit` nor query the npm registry, deps.dev and OSV (useful offline)                                                                       |
+| `--axes <list>`        | Only run these axes, comma-separated (default: all three); for evaluation runs, see `eval/`                                                                |
 
 The audit reads the `.env` file at the root of this project when there is one; it is ignored by git. A
 variable already set in the environment wins over the file.

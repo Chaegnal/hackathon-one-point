@@ -283,8 +283,8 @@ export async function verifyFindings(
 ): Promise<Trace[]> {
     const groups = new Map<string, Finding[]>();
     for (const finding of findings) {
-        // Already rejected by the deterministic check.
-        if (finding.status === 'rejected') {
+        // Already rejected by the deterministic check, or confirmed by a baseline audit (file unchanged).
+        if (finding.status !== 'unverified') {
             continue;
         }
         const key = finding.history ? HISTORY_GROUP : (finding.file ?? REPOSITORY_GROUP);
