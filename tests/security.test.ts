@@ -244,6 +244,10 @@ test('setup middleware and the arguments of a call do not count as authenticatio
     assert.equal(isAuthMiddleware('express.json({ verify: keepRaw })'), false);
     assert.equal(isAuthMiddleware('passport.authenticate("jwt")'), true);
     assert.equal(isAuthMiddleware('exigerRole("admin")'), true);
+    // A rate limiter named after the login route does not authenticate.
+    assert.equal(isAuthMiddleware('loginLimiter'), false);
+    assert.equal(isAuthMiddleware('authRateLimit'), false);
+    assert.equal(isAuthMiddleware('requireLogin'), true);
 });
 
 test('a local middleware applied with app.use protects the routers mounted after it', () => {
@@ -396,4 +400,16 @@ test('a body size limit is not a rate limit', () => {
     );
     assert.deepEqual(describeRouteRisks(route(['loginLimiter'])), []);
     assert.deepEqual(describeRouteRisks(route(['rateLimit({ max: 5 })'])), []);
+});
+
+test('a password change behind a login rate limiter still lacks authentication', () => {
+    const risks = describeRouteRisks({
+        method: 'POST',
+        path: '/password/change',
+        file: 'f.js',
+        line: 1,
+        middleware: ['loginLimiter'],
+        readsCurrentUser: false
+    });
+    assert.ok(risks.includes('no authentication middleware or check'));
 });

@@ -553,7 +553,7 @@ function middlewareNames(argumentsText: string, endsWithHandler: boolean): strin
  * Says whether a middleware authenticates, from its name only: `requireAuth`,
  * `exigerRole("admin")`, `passport.authenticate("jwt")`. Plumbing middleware
  * (`express.json({ verify })`, `passport.initialize()`) never counts, nor do
- * the arguments of a call.
+ * the arguments of a call, nor a rate limiter (`loginLimiter`).
  */
 export function isAuthMiddleware(label: string): boolean {
     if (INFRASTRUCTURE_MIDDLEWARE.test(label) || /^passport\.(?:initialize|session)\b/.test(label)) {
@@ -561,7 +561,7 @@ export function isAuthMiddleware(label: string): boolean {
     }
     const callee = /^[\w$.]+/.exec(label)?.[0] ?? '';
 
-    return AUTH_MIDDLEWARE.test(callee);
+    return AUTH_MIDDLEWARE.test(callee) && !RATE_LIMIT_MIDDLEWARE.test(callee);
 }
 
 function resolveLocalModule(inventory: Inventory, fromFile: string, specifier: string): string | null {
