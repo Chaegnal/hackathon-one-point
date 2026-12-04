@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import Anthropic from '@anthropic-ai/sdk';
 import {AgentRunError, AXIS_FACTS, AXIS_RETRY_DELAY_MS, runAxisAgentWithRetry} from './agents.ts';
+import {carryOverFindings, dropBaselineDuplicates, loadBaseline} from './baseline.ts';
 import {historyLeakFindings} from './history.ts';
 import {renderHtmlReport} from './html.ts';
 import {checkDependencyHealth, countFlagged} from './dependencies.ts';
@@ -21,7 +22,7 @@ import {
     type ReportData
 } from './report.ts';
 import {maskSecrets, maskSecretsDeep} from './secrets.ts';
-import {AXES, AXIS_LABELS, type Config, type Finding, type Trace} from './types.ts';
+import {AXES, AXIS_LABELS, type Axis, type Config, type Finding, type Trace} from './types.ts';
 import {checkExtracts, checkNewDependencies, verifyFindings} from './verification.ts';
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -45,6 +46,8 @@ Options:
   --no-npm-audit         Do not run npm audit nor query the npm registry, deps.dev and OSV (useful offline)
   --no-semgrep           Do not run semgrep, which downloads its rules (useful offline)
   --axes <list>          Only run these axes, comma-separated (default: ${AXES.join(',')}); for evaluation runs
+  --baseline <path>      Past report directory (or its findings.json) to iterate on: only the files changed since
+                         are audited and verified again, the other findings are carried over (saves tokens)
   --help                 Show this help`;
 
 /** Writes a JSON file after masking the secrets it may quote: these files are meant to be committed. */
@@ -77,6 +80,7 @@ async function main(): Promise<void> {
             'no-npm-audit': {type: 'boolean', default: false},
             'no-semgrep': {type: 'boolean', default: false},
             axes: {type: 'string', default: AXES.join(',')},
+            baseline: {type: 'string'},
             help: {type: 'boolean', default: false}
         }
     });
@@ -99,6 +103,7 @@ async function main(): Promise<void> {
         throw new Error(`Unknown axis "${unknownAxis}", expected some of: ${AXES.join(', ')}`);
     }
 
+    const baseline = values.baseline ? loadBaseline(values.baseline, root) : undefined;
     const config: Config = {
         model: values.model ?? process.env.AUDIT_MODEL ?? DEFAULT_MODEL,
         effort: values.effort as Config['effort'],
@@ -112,6 +117,11 @@ async function main(): Promise<void> {
     // Fails before the inventory when nobody is logged in or when the model name is wrong.
     await client.models.retrieve(config.model);
 
+    if (baseline) {
+        console.log(
+            `▶ Baseline: commit ${baseline.commit}, ${baseline.changedFiles.size} file(s) changed since, ${baseline.retained.length} finding(s) to carry over or redo`
+        );
+    }
     console.log(`▶ Inventory of ${root}`);
     const inventory = buildInventory(root, {
         isNpmAuditEnabled: config.isNpmAuditEnabled,
@@ -164,7 +174,8 @@ async function main(): Promise<void> {
                 (message) =>
                     console.log(
                         `  ${AXIS_LABELS[axis]}: API error (${message}), restarting the agent in ${AXIS_RETRY_DELAY_MS / 1000} s`
-                    )
+                    ),
+                baseline
             );
             const seconds = Math.round(result.trace.durationMs / 1000);
             console.log(
@@ -176,15 +187,19 @@ async function main(): Promise<void> {
         })
     );
     // The secrets of the git history are findings built by code: they are verified and graded like the others.
-    const findings: Finding[] = [
+    const carried: Finding[] = baseline ? carryOverFindings(baseline, axes as Axis[]) : [];
+    const reported: Finding[] = [
+        ...carried,
         ...axisResults.flatMap((result) => result.findings),
         ...historyLeakFindings(inventory)
     ];
-    findings.forEach((finding, index) => (finding.id = `C${index + 1}`));
     const axisTraces: Trace[] = axisResults.map((result) => result.trace);
 
-    checkExtracts(inventory, findings);
-    checkNewDependencies(inventory, findings);
+    checkExtracts(inventory, reported);
+    checkNewDependencies(inventory, reported);
+    // An agent that reported again in an unchanged file duplicates a finding carried over from the baseline.
+    const findings: Finding[] = baseline ? dropBaselineDuplicates(carried, reported) : reported;
+    findings.forEach((finding, index) => (finding.id = `C${index + 1}`));
     const missingExtracts = findings.filter((finding) => finding.isExtractFound === false).length;
     console.log(
         `▶ Extract check: ${missingExtracts} extract(s) not found out of ${findings.length} findings`

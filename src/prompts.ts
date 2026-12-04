@@ -46,8 +46,8 @@ export function buildAxisSystemPrompt(axis: Axis): string {
     return `${CHECKLISTS[axis]}\n\n${METHOD}\n\n${SEVERITY_SCALE}${axisSeverity}`;
 }
 
-export function buildAxisInstruction(inventoryText: string): string {
-    return `Audit this repository on your axis. Here is its inventory, produced automatically.\n\n<inventory>\n${inventoryText}\n</inventory>`;
+export function buildAxisInstruction(inventoryText: string, baselineInstruction = ''): string {
+    return `Audit this repository on your axis. Here is its inventory, produced automatically.\n\n<inventory>\n${inventoryText}\n</inventory>${baselineInstruction}`;
 }
 
 export const VERIFIER_SYSTEM_PROMPT = `You are the verifier of a code audit. Other agents produced findings on three axes (accessibility, security, green IT). Your role is to contradict them: look for the reason why each finding would be wrong, and confirm it only if you find none.

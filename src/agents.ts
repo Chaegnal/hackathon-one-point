@@ -7,6 +7,7 @@
  */
 import Anthropic from '@anthropic-ai/sdk';
 import {betaZodTool} from '@anthropic-ai/sdk/helpers/beta/zod';
+import {buildBaselineInstruction, type Baseline} from './baseline.ts';
 import {formatGreenFacts} from './green.ts';
 import {formatSecurityFacts} from './security.ts';
 import {buildAxisInstruction, buildAxisSystemPrompt} from './prompts.ts';
@@ -167,7 +168,8 @@ export async function runAxisAgent(
     config: Config,
     inventory: Inventory,
     inventoryText: string,
-    axis: Axis
+    axis: Axis,
+    baseline?: Baseline
 ): Promise<{findings: Finding[]; trace: Trace}> {
     const findings: Finding[] = [];
     const axisFacts = AXIS_FACTS[axis]?.(inventory) ?? [];
@@ -177,7 +179,8 @@ export async function runAxisAgent(
         system: buildAxisSystemPrompt(axis),
         // Some agents also get facts computed by code, that only they need.
         instruction: buildAxisInstruction(
-            axisFacts.length > 0 ? `${inventoryText}\n${axisFacts.join('\n')}` : inventoryText
+            axisFacts.length > 0 ? `${inventoryText}\n${axisFacts.join('\n')}` : inventoryText,
+            baseline ? buildBaselineInstruction(baseline, axis) : ''
         ),
         tools: (journal: Journal) => [
             ...createReadTools(inventory, journal),
@@ -259,9 +262,10 @@ export function runAxisAgentWithRetry(
     inventory: Inventory,
     inventoryText: string,
     axis: Axis,
-    onRetry: (message: string) => void
+    onRetry: (message: string) => void,
+    baseline?: Baseline
 ): Promise<AxisResult> {
-    return retryAxisAgent(() => runAxisAgent(client, config, inventory, inventoryText, axis), {
+    return retryAxisAgent(() => runAxisAgent(client, config, inventory, inventoryText, axis, baseline), {
         attempts: AXIS_ATTEMPTS,
         delayMs: AXIS_RETRY_DELAY_MS,
         onRetry
