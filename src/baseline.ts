@@ -12,6 +12,7 @@
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import {compareFindings} from './studio/runs.ts';
 import type {Axis, Finding} from './types.ts';
 
 export interface Baseline {
@@ -29,6 +30,9 @@ interface BaselineFile {
     retained?: Finding[];
     rejected?: Finding[];
 }
+
+/** A commit hash, short or full: the value comes from a file and is passed to git as an argument. */
+const COMMIT_HASH = /^[0-9a-f]{4,64}$/i;
 
 function git(root: string, args: string[]): string | null {
     try {
@@ -91,6 +95,9 @@ export function loadBaseline(source: string, root: string): Baseline {
             `Baseline "${source}": no commit recorded, the files that changed since cannot be known`
         );
     }
+    if (typeof data.commit !== 'string' || !COMMIT_HASH.test(data.commit)) {
+        throw new Error(`Baseline "${source}": the recorded commit is not a commit hash`);
+    }
     const changedFiles = listChangedFiles(root, data.commit);
     if (!changedFiles) {
         throw new Error(
@@ -107,10 +114,14 @@ export function loadBaseline(source: string, root: string): Baseline {
     };
 }
 
+/** Note added by a previous carry-over, removed before a new one is added. */
+const CARRIED_OVER_NOTE = / \(Carried over from the baseline audit of commit [^)]*\)$/;
+
 /**
  * Baseline findings of an axis kept as they are: tied to a file that did not change. Findings about the
  * repository as a whole, built from the git history, or in a changed file are left to the agents and the
- * verifier. The final identifier is dropped, `numberFindings` assigns a new one.
+ * verifier. The final identifier is dropped, `numberFindings` assigns a new one. The status is kept: a
+ * finding the baseline audit did not verify (`--no-verification`) goes to the verifier of this run.
  */
 export function carryOverFindings(baseline: Baseline, axes: readonly Axis[]): Finding[] {
     return baseline.retained
@@ -124,10 +135,32 @@ export function carryOverFindings(baseline: Baseline, axes: readonly Axis[]): Fi
         .map((finding) => ({
             ...finding,
             id: '',
-            status: 'confirmed' as const,
             isExtractFound: null,
-            justification: `${finding.justification ?? 'Confirmed.'} (Carried over from the baseline audit of commit ${baseline.commit}: file unchanged.)`
+            justification:
+                finding.status === 'confirmed'
+                    ? `${(finding.justification ?? 'Confirmed.').replace(CARRIED_OVER_NOTE, '')} (Carried over from the baseline audit of commit ${baseline.commit}: file unchanged.)`
+                    : finding.justification
         }));
+}
+
+/**
+ * The agents are only told not to report again in unchanged files: when one does, its finding duplicates a
+ * carried-over one. Returns `findings` without those duplicates; the carried-over finding is the one kept.
+ * Call it after the extract check, which normalises the file paths.
+ */
+export function dropBaselineDuplicates(carried: Finding[], findings: Finding[]): Finding[] {
+    const kept = new Set(carried);
+    const reported = findings.filter(
+        (finding) => !kept.has(finding) && !finding.history && finding.status === 'unverified'
+    );
+    const duplicates = new Set(
+        compareFindings(
+            carried.filter((finding) => finding.status !== 'rejected'),
+            reported
+        ).persisting.map((pair) => pair.after)
+    );
+
+    return findings.filter((finding) => !duplicates.has(finding));
 }
 
 const MAX_LISTED_FILES = 300;

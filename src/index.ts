@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import Anthropic from '@anthropic-ai/sdk';
 import {AgentRunError, AXIS_FACTS, AXIS_RETRY_DELAY_MS, runAxisAgentWithRetry} from './agents.ts';
-import {carryOverFindings, loadBaseline} from './baseline.ts';
+import {carryOverFindings, dropBaselineDuplicates, loadBaseline} from './baseline.ts';
 import {historyLeakFindings} from './history.ts';
 import {renderHtmlReport} from './html.ts';
 import {checkDependencyHealth, countFlagged} from './dependencies.ts';
@@ -181,16 +181,19 @@ async function main(): Promise<void> {
         })
     );
     // The secrets of the git history are findings built by code: they are verified and graded like the others.
-    const findings: Finding[] = [
-        ...(baseline ? carryOverFindings(baseline, axes as Axis[]) : []),
+    const carried: Finding[] = baseline ? carryOverFindings(baseline, axes as Axis[]) : [];
+    const reported: Finding[] = [
+        ...carried,
         ...axisResults.flatMap((result) => result.findings),
         ...historyLeakFindings(inventory)
     ];
-    findings.forEach((finding, index) => (finding.id = `C${index + 1}`));
     const axisTraces: Trace[] = axisResults.map((result) => result.trace);
 
-    checkExtracts(inventory, findings);
-    checkNewDependencies(inventory, findings);
+    checkExtracts(inventory, reported);
+    checkNewDependencies(inventory, reported);
+    // An agent that reported again in an unchanged file duplicates a finding carried over from the baseline.
+    const findings: Finding[] = baseline ? dropBaselineDuplicates(carried, reported) : reported;
+    findings.forEach((finding, index) => (finding.id = `C${index + 1}`));
     const missingExtracts = findings.filter((finding) => finding.isExtractFound === false).length;
     console.log(
         `▶ Extract check: ${missingExtracts} extract(s) not found out of ${findings.length} findings`

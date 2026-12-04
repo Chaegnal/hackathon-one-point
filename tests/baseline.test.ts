@@ -5,7 +5,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
-import {buildBaselineInstruction, carryOverFindings, loadBaseline} from '../src/baseline.ts';
+import {
+    buildBaselineInstruction,
+    carryOverFindings,
+    dropBaselineDuplicates,
+    loadBaseline
+} from '../src/baseline.ts';
 import type {Finding} from '../src/types.ts';
 
 function finding(file: string | null, axis: Finding['axis'] = 'security'): Finding {
@@ -61,6 +66,49 @@ test('only findings in unchanged files are carried over, and changed files are l
     assert.match(instruction, /b\.js\nc\.js/);
     assert.match(instruction, /b\.js:3 Problem in b\.js/);
     assert.doesNotMatch(instruction, /a\.js:3/);
+});
+
+test('a carried-over finding keeps its status, and its note is not stacked', () => {
+    const baseline = {
+        commit: 'abc1234',
+        date: null,
+        retained: [finding('a.js'), {...finding('b.js'), status: 'unverified' as const, justification: null}],
+        rejected: [],
+        changedFiles: new Set<string>()
+    };
+    const [confirmed, unverified] = carryOverFindings(baseline, ['security']);
+    assert.equal(confirmed!.status, 'confirmed');
+    assert.equal(unverified!.status, 'unverified');
+    assert.equal(unverified!.justification, null);
+
+    const [again] = carryOverFindings({...baseline, retained: [confirmed!]}, ['security']);
+    assert.equal(again!.justification!.match(/Carried over/g)!.length, 1);
+});
+
+test('an agent finding that repeats a carried-over one is dropped', () => {
+    const carried = [finding('a.js')];
+    const repeated = {...finding('a.js'), status: 'unverified' as const, line: 4};
+    const other = {
+        ...finding('a.js'),
+        status: 'unverified' as const,
+        title: 'Missing rate limit',
+        rule: 'x',
+        line: 40,
+        extract: 'y'
+    };
+    const elsewhere = {...finding('b.js'), status: 'unverified' as const};
+
+    const kept = dropBaselineDuplicates(carried, [...carried, repeated, other, elsewhere]);
+    assert.deepEqual(kept, [carried[0], other, elsewhere]);
+});
+
+test('a baseline whose commit is not a hash is refused', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'baseline-'));
+    fs.writeFileSync(
+        path.join(dir, 'findings.json'),
+        JSON.stringify({commit: '--output=x', retained: [], rejected: []})
+    );
+    assert.throws(() => loadBaseline(dir, dir), /not a commit hash/);
 });
 
 test('a baseline without commit is refused', () => {
