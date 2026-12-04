@@ -89,6 +89,29 @@ export function checkExtracts(inventory: Inventory, findings: Finding[]): void {
     }
 }
 
+/**
+ * Deterministic check: a fix does not add a dependency that a package.json of the repository already
+ * declares. Mutates the findings in place.
+ */
+export function checkNewDependencies(inventory: Inventory, findings: Finding[]): void {
+    const declared = new Set(
+        inventory.manifests.flatMap((manifest) =>
+            [...Object.keys(manifest.dependencies), ...Object.keys(manifest.devDependencies)].map((name) =>
+                name.toLowerCase()
+            )
+        )
+    );
+    for (const finding of findings) {
+        // "helmet@7" or "helmet (npm)" name the package "helmet"; a scope keeps its leading "@".
+        const word = finding.new_dependency?.trim().split(/\s/)[0]?.toLowerCase() ?? '';
+        const versionAt = word.indexOf('@', 1);
+        const name = versionAt > 0 ? word.slice(0, versionAt) : word;
+        if (!name || declared.has(name)) {
+            finding.new_dependency = null;
+        }
+    }
+}
+
 function describeExtractCheck(finding: Finding): string {
     if (finding.isExtractFound === null) {
         return 'not applicable';

@@ -141,6 +141,90 @@ function formatLocation(finding: Finding, repositoryLabel: string): string {
     return `\`${finding.file}${finding.line ? `:${finding.line}` : ''}\``;
 }
 
+/**
+ * Web link to the quoted line in the audited commit, or null when the remote is unknown or the file is
+ * not tracked by git (the link would lead nowhere).
+ */
+export function buildFileUrl(inventory: Inventory, finding: Finding): string | null {
+    if (!inventory.fileUrlBase || finding.file === null) {
+        return null;
+    }
+    const file = inventory.files.find((candidate) => candidate.path === finding.file);
+    if (file?.isGitTracked === false) {
+        return null;
+    }
+    const filePath = finding.file
+        .split('/')
+        .map((segment) => encodeURIComponent(segment))
+        .join('/');
+
+    return `${inventory.fileUrlBase}/${filePath}${finding.line ? `#L${finding.line}` : ''}`;
+}
+
+/** Location of a finding, linked to the file when possible: [`index.html:40`](https://…#L40). */
+function formatLinkedLocation(finding: Finding, inventory: Inventory): string {
+    const location = formatLocation(finding, 'repository as a whole');
+    const url = buildFileUrl(inventory, finding);
+
+    return url ? `[${location}](${url})` : location;
+}
+
+const CODE_LANGUAGES: Record<string, string> = {
+    html: 'html',
+    htm: 'html',
+    ejs: 'html',
+    hbs: 'html',
+    vue: 'vue',
+    svelte: 'svelte',
+    css: 'css',
+    scss: 'scss',
+    js: 'js',
+    mjs: 'js',
+    cjs: 'js',
+    jsx: 'jsx',
+    ts: 'ts',
+    tsx: 'tsx',
+    json: 'json',
+    yml: 'yaml',
+    yaml: 'yaml',
+    conf: 'nginx',
+    sh: 'sh',
+    py: 'python',
+    sql: 'sql'
+};
+const SHELL_COMMAND = /^(?:npm|npx|yarn|pnpm|git|docker|brew|rm|mv)\s/;
+
+/** Language of a code block, from the file it belongs to; a fix may also be a shell command. */
+export function guessCodeLanguage(file: string | null, code = ''): string {
+    if (SHELL_COMMAND.test(code.trim())) {
+        return 'sh';
+    }
+    const name = file?.split('/').at(-1)?.toLowerCase() ?? '';
+    if (name === 'dockerfile' || name.endsWith('.dockerfile')) {
+        return 'dockerfile';
+    }
+    if (name.startsWith('.env')) {
+        return 'ini';
+    }
+
+    return CODE_LANGUAGES[name.split('.').at(-1) ?? ''] ?? '';
+}
+
+/** Fenced code block, its fence longer than any backtick run of the code, indented into a list item. */
+function renderCodeBlock(code: string, language: string): string[] {
+    const longestRun = Math.max(2, ...(code.match(/`+/g) ?? []).map((run) => run.length));
+    const fence = '`'.repeat(longestRun + 1);
+
+    return [`${fence}${language}`, ...code.split('\n'), fence].map((line) =>
+        line ? `${LIST_ITEM_INDENT}${line}` : ''
+    );
+}
+
+/** First line of the extract, masked and cut: the extract proves the finding, the link gives the rest. */
+export function formatExtract(extract: string): string {
+    return maskSecrets(extract.trim().split('\n')[0] ?? '').slice(0, MAX_EXTRACT_CHARACTERS);
+}
+
 const escapeTableCell = (text: string): string => text.replace(/\|/g, '\\|').replace(/\n+/g, ' ');
 
 /** Masks secrets and indents the following lines so that code blocks stay inside the list item. */
@@ -159,29 +243,73 @@ function describeVerification(finding: Finding): string {
     return `confirmed by review${severityChange}${justification}`;
 }
 
-function renderFinding(finding: Finding): string {
+/**
+ * Fix code as displayed: secrets masked, blank lines around it dropped, and the indentation the lines share
+ * removed, since the model often copies the indentation of the file. null when there is no code.
+ */
+export function formatFixCode(code: string | null): string | null {
+    const lines = (code ?? '').replaceAll('\t', '    ').split('\n');
+    while (lines.length > 0 && !lines[0]!.trim()) {
+        lines.shift();
+    }
+    while (lines.length > 0 && !lines.at(-1)!.trim()) {
+        lines.pop();
+    }
+    if (lines.length === 0) {
+        return null;
+    }
+    const indent = Math.min(
+        ...lines.filter((line) => line.trim()).map((line) => line.length - line.trimStart().length)
+    );
+
+    return maskSecrets(lines.map((line) => line.slice(indent).trimEnd()).join('\n'));
+}
+
+function renderFix(finding: Finding): string[] {
+    const note = finding.fix_note?.trim() ? formatListItemText(finding.fix_note.trim()) : null;
+    const code = formatFixCode(finding.fix_code);
+    if (!code) {
+        return [`- **Fix:** ${note ?? '—'}`, ...renderDependencyWarning(finding)];
+    }
+    const lines = ['- **Fix:**', '', ...renderCodeBlock(code, guessCodeLanguage(finding.file, code))];
+    if (note) {
+        lines.push('', `${LIST_ITEM_INDENT}${note}`);
+    }
+
+    return [...lines, ...renderDependencyWarning(finding)];
+}
+
+function renderDependencyWarning(finding: Finding): string[] {
+    if (!finding.new_dependency) {
+        return [];
+    }
+
+    return [
+        '',
+        `${LIST_ITEM_INDENT}> ⚠️ **New dependency:** this fix adds \`${finding.new_dependency.replaceAll('`', '')}\` to the project.`
+    ];
+}
+
+function renderFinding(finding: Finding, inventory: Inventory): string {
+    const location = formatLinkedLocation(finding, inventory);
     const lines: string[] = [
         `### ${finding.id} · ${SEVERITY_LABELS[finding.severity]} · ${finding.title}`,
-        '',
-        `- **Where:** ${formatLocation(finding, 'repository as a whole')}`,
-        `- **Rule:** ${finding.rule}`,
-        `- **Finding:** ${formatListItemText(finding.description)}`
+        ''
     ];
     if (finding.extract) {
-        const extract = maskSecrets(finding.extract.trim().split('\n')[0] ?? '').slice(
-            0,
-            MAX_EXTRACT_CHARACTERS
-        );
+        const extract = formatExtract(finding.extract);
         lines.push(
-            '- **Extract:**',
+            `- **Extract** · ${location}`,
             '',
-            `${LIST_ITEM_INDENT}\`\`\``,
-            `${LIST_ITEM_INDENT}${extract}`,
-            `${LIST_ITEM_INDENT}\`\`\``
+            ...renderCodeBlock(extract, guessCodeLanguage(finding.file))
         );
+    } else {
+        lines.push(`- **Where:** ${location}`);
     }
     lines.push(
-        `- **Fix:** ${formatListItemText(finding.fix)}`,
+        `- **Finding:** ${formatListItemText(finding.description)}`,
+        ...renderFix(finding),
+        `- **Rule:** ${finding.rule}`,
         `- **Verification:** ${describeVerification(finding)}`
     );
 
@@ -353,7 +481,7 @@ export function renderReport(data: ReportData): string {
             lines.push('No finding retained on this axis.', '');
         }
         for (const finding of axisFindings) {
-            lines.push(renderFinding(finding), '');
+            lines.push(renderFinding(finding, inventory), '');
         }
     }
 

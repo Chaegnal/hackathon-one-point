@@ -10,11 +10,18 @@
  * Every text that comes from the audited repository or from the model is
  * escaped: an extract is often a piece of HTML.
  */
-import {sumUsage, type ReportData} from './report.ts';
+import {buildFileUrl, formatExtract, formatFixCode, sumUsage, type ReportData} from './report.ts';
 import {maskSecrets} from './secrets.ts';
-import {AXES, AXIS_LABELS, SEVERITIES, type Axis, type Finding, type Severity} from './types.ts';
+import {
+    AXES,
+    AXIS_LABELS,
+    SEVERITIES,
+    type Axis,
+    type Finding,
+    type Inventory,
+    type Severity
+} from './types.ts';
 
-const MAX_EXTRACT_CHARACTERS = 300;
 const CODE_FENCE = '```';
 
 const STYLES = `
@@ -131,6 +138,8 @@ caption { text-align: left; font-weight: 700; padding: 0.8rem 0.9rem; }
 .finding dd { margin: 0; min-width: 0; }
 .finding dd p { margin: 0 0 0.4rem; max-width: 80ch; }
 .finding dd > :last-child { margin-bottom: 0; }
+.extract-location { margin: 0 0 0.3rem; }
+.dependency { margin: 0.5rem 0 0; padding: 0.45rem 0.75rem; border-left: 4px solid var(--major); border-radius: 0.3rem; background: var(--major-soft); color: var(--major-text); }
 .back { margin: 0; padding: 0 1.25rem 0.9rem; font-size: 0.875rem; }
 details { margin: 0.6rem 0; padding: 0.7rem 1rem; }
 summary { cursor: pointer; font-weight: 600; }
@@ -206,6 +215,24 @@ function renderLocation(finding: Finding): string {
     return `<code>${escapeHtml(`${finding.file}${finding.line ? `:${finding.line}` : ''}`)}</code>`;
 }
 
+/** Location linked to the quoted line in the audited commit, when the remote is known. */
+function renderLinkedLocation(finding: Finding, inventory: Inventory): string {
+    const url = buildFileUrl(inventory, finding);
+
+    return url ? `<a href="${escapeHtml(url)}">${renderLocation(finding)}</a>` : renderLocation(finding);
+}
+
+function renderFix(finding: Finding): string {
+    const fixCode = formatFixCode(finding.fix_code);
+    const code = fixCode ? `<pre><code>${escapeHtml(fixCode)}</code></pre>` : '';
+    const note = finding.fix_note?.trim() ? renderRichText(finding.fix_note) : '';
+    const dependency = finding.new_dependency
+        ? `<p class="dependency"><strong>⚠️ New dependency:</strong> this fix adds <code>${escapeHtml(finding.new_dependency)}</code> to the project.</p>`
+        : '';
+
+    return code || note || dependency ? `${code}${note}${dependency}` : '<p>—</p>';
+}
+
 function describeVerification(finding: Finding): string {
     if (finding.status !== 'confirmed') {
         return '<p>Not verified (the review gave no verdict on this finding).</p>';
@@ -217,23 +244,22 @@ function describeVerification(finding: Finding): string {
     return `<p><span class="badge confirmed">Confirmed by review</span>${severityChange}</p>${renderRichText(finding.justification ?? '')}`;
 }
 
-function renderFinding(finding: Finding): string {
+function renderFinding(finding: Finding, inventory: Inventory): string {
+    const location = renderLinkedLocation(finding, inventory);
     const extract = finding.extract
-        ? `<dt>Extract</dt><dd><pre><code>${escapeHtml(
-              maskSecrets(finding.extract.trim().split('\n')[0] ?? '').slice(0, MAX_EXTRACT_CHARACTERS)
-          )}</code></pre></dd>`
-        : '';
+        ? `<dt>Extract</dt><dd><p class="extract-location">${location}</p><pre><code>${escapeHtml(formatExtract(finding.extract))}</code></pre></dd>`
+        : `<dt>Where</dt><dd>${location}</dd>`;
 
     return `<article class="finding card" id="${finding.id}" data-axis="${finding.axis}" data-severity="${finding.severity}">
 <header class="finding-header">
-<p class="finding-tags"><span class="finding-id">${finding.id}</span> ${renderBadge(finding.severity)} ${renderLocation(finding)}</p>
+<p class="finding-tags"><span class="finding-id">${finding.id}</span> ${renderBadge(finding.severity)}</p>
 <h3>${escapeHtml(finding.title)}</h3>
 </header>
 <dl>
-<dt>Rule</dt><dd>${escapeHtml(finding.rule)}</dd>
-<dt>Finding</dt><dd>${renderRichText(finding.description)}</dd>
 ${extract}
-<dt>Fix</dt><dd>${renderRichText(finding.fix)}</dd>
+<dt>Finding</dt><dd>${renderRichText(finding.description)}</dd>
+<dt>Fix</dt><dd>${renderFix(finding)}</dd>
+<dt>Rule</dt><dd>${escapeHtml(finding.rule)}</dd>
 <dt>Review</dt><dd>${describeVerification(finding)}</dd>
 </dl>
 <p class="back"><a href="#findings">Back to the list</a></p>
@@ -376,7 +402,7 @@ export function renderHtmlReport(data: ReportData): string {
         const findings = retained.filter((finding) => finding.axis === axis);
         const body =
             findings.length > 0
-                ? findings.map(renderFinding).join('\n')
+                ? findings.map((finding) => renderFinding(finding, inventory)).join('\n')
                 : '<p class="muted">No finding retained on this axis.</p>';
 
         return `<section data-axis="${axis}"><h2 id="axis-${axis}">${AXIS_LABELS[axis]} <span class="section-count">— ${findings.length} finding${findings.length > 1 ? 's' : ''}</span></h2>\n${body}</section>`;

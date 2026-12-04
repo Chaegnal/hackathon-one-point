@@ -317,6 +317,36 @@ function runNpmAudit(root: string, manifests: PackageManifest[]): ToolResult<Vul
     return {isAvailable: auditedManifests > 0, note, results};
 }
 
+/**
+ * Turns a git remote into the web address of the files of one commit, for GitHub and GitLab:
+ * `git@github.com:owner/repo.git` → `https://github.com/owner/repo/blob/<commit>`. Credentials that an
+ * https remote may carry are left out: the address is written in reports that are committed.
+ */
+export function buildFileUrlBase(remote: string | null, commit: string | null): string | null {
+    if (!remote || !commit) {
+        return null;
+    }
+    // Drop the scheme and the user part: `https://token@host/…`, `ssh://git@host/…`, `git@host:…`.
+    const address = remote
+        .trim()
+        .replace(/^[a-z+]+:\/\//, '')
+        .replace(/^[^@/]+@/, '');
+    const match = /^([^/:]+)(?::\d+\/|[:/])(.+)$/.exec(address);
+    if (!match) {
+        return null;
+    }
+    const host = match[1];
+    const repositoryPath = match[2]?.replace(/\/$/, '').replace(/\.git$/, '');
+    if (host === 'github.com') {
+        return `https://${host}/${repositoryPath}/blob/${commit}`;
+    }
+    if (host?.includes('gitlab')) {
+        return `https://${host}/${repositoryPath}/-/blob/${commit}`;
+    }
+
+    return null;
+}
+
 export function buildInventory(root: string, options: {isNpmAuditEnabled: boolean}): Inventory {
     const files = walk(root);
     const manifests = readManifests(root, files);
@@ -332,6 +362,10 @@ export function buildInventory(root: string, options: {isNpmAuditEnabled: boolea
         name: path.basename(root),
         commit: runGit(root, ['rev-parse', '--short', 'HEAD'])?.trim() ?? null,
         release: runGit(root, ['describe', '--tags'])?.trim() || null,
+        fileUrlBase: buildFileUrlBase(
+            runGit(root, ['remote', 'get-url', 'origin']),
+            runGit(root, ['rev-parse', 'HEAD'])?.trim() ?? null
+        ),
         files,
         manifests,
         gitleaks: runGitleaks(root),
