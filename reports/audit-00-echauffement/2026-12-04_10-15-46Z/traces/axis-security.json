@@ -5,10 +5,6 @@
   "instruction": "Audit this repository on your axis. Here is its inventory, produced automatically.\n\n<inventory>\nRepository: audit-00-echauffement (commit 21e195e)\n9 files, 4.59 MB in total (excluding .git and node_modules).\n\n## Files\n- .gitattributes — 32 B, 3 lines\n- horaires.json — 19 B, 2 lines\n- img/devanture.png — 3.83 MB, binary, image 1600×1100 px\n- img/logo.png — 775.2 kB, binary, image 600×600 px\n- img/separateur.svg — 196 B, 2 lines\n- index.html — 2.1 kB, 67 lines\n- README.md — 267 B, 14 lines\n- script.js — 1.6 kB, 61 lines\n- style.css — 967 B, 81 lines\n\n## npm manifests\nNo package.json.\n\n## gitleaks (secret detection)\n- script.js:1 — gcp-api-key — Uncovered a GCP API key, which could lead to unauthorized access to Google Cloud services and data breaches.\n\n## npm audit (known vulnerabilities of the dependencies)\nNote: no package.json with dependencies: npm audit not applicable.\n</inventory>",
   "events": [
     {
-      "type": "text",
-      "text": "I'll start with the files most relevant to my axis: the script flagged by gitleaks, the HTML page, and the JSON data."
-    },
-    {
       "type": "tool",
       "tool": "read_file",
       "input": {
@@ -65,33 +61,29 @@
       "characters": 200
     },
     {
-      "type": "text",
-      "text": "I've read every text file on my axis. Two findings are clear from the code: a Maps key committed in source, and a DOM XSS in the greeting. Reporting them now."
-    },
-    {
       "type": "finding",
       "finding": {
-        "title": "Google Maps API key hardcoded and committed in client-side script",
-        "severity": "major",
+        "title": "DOM XSS: URL parameter \"prenom\" injected into innerHTML",
+        "severity": "critical",
         "file": "script.js",
-        "line": 1,
-        "extract": "const MAPS_API_KEY = \"AIz************\";",
-        "rule": "OWASP A07:2021 – Identification and Authentication Failures (CWE-798: hardcoded credentials); OWASP Cheat Sheet: Secrets Management",
-        "description": "A Google Cloud API key is committed in plain text in the public script, and gitleaks flags it as a GCP API key. The key is also concatenated into the Maps loader URL at line 41 (`\"https://maps.googleapis.com/maps/api/js?key=\" + MAPS_API_KEY`), so anyone who opens the page can read it. Without HTTP-referrer restrictions or API restrictions, it can be reused to consume the project's Maps quota and billing or to call other enabled Google services.",
-        "fix": "Restrict the key in Google Cloud Console (HTTP referrer restriction to the production domain, and API restriction to \"Maps JavaScript API\" only), then rotate it if it has ever been public. Do not keep it in the repository: load it from a server-side config or build-time variable that is not committed, for example a `config.local.js` listed in .gitignore, and remove the value from git history (git filter-repo or BFG). Also add a gitleaks check in CI so a key cannot be committed again."
+        "line": 13,
+        "extract": "  document.getElementById(\"message-accueil\").innerHTML =",
+        "rule": "OWASP A03:2021 – Injection (DOM-based XSS); OWASP Cheat Sheet: DOM based XSS Prevention",
+        "description": "The value of the \"prenom\" query parameter (read from window.location.search on line 11) is concatenated into a string and assigned to innerHTML. A link such as index.html?prenom=<img src=x onerror=...> executes arbitrary JavaScript in the site origin, so an attacker can steal data or act on behalf of any visitor who opens a crafted link (for example sent by e-mail or social media). The same sink is the only innerHTML use in the repository.",
+        "fix": "Use textContent, which never parses HTML:\n  document.getElementById(\"message-accueil\").textContent =\n    \"Bonjour \" + prenom + \", ravi de vous revoir !\";\nOptionally also validate prenom against a strict pattern (e.g. /^[\\p{L} '-]{1,40}$/u) before displaying it."
       }
     },
     {
       "type": "finding",
       "finding": {
-        "title": "DOM-based XSS: URL parameter \"prenom\" written with innerHTML",
+        "title": "Google Maps API key hardcoded in committed client-side script",
         "severity": "major",
         "file": "script.js",
-        "line": 13,
-        "extract": "    document.getElementById(\"message-accueil\").innerHTML =",
-        "rule": "OWASP A03:2021 – Injection (XSS); OWASP Cheat Sheet: Cross Site Scripting Prevention, DOM-based XSS Prevention",
-        "description": "The value of the `prenom` query parameter (line 11) is concatenated into a string and assigned to `innerHTML` (lines 13-14), without escaping. A link such as `index.html?prenom=<img src=x onerror=alert(document.domain)>` runs attacker-chosen JavaScript in the site's origin when a victim opens it, for example from a phishing e-mail or a shared link. The page has no session cookie or CSP to limit the impact, but the script can still alter the page or phish the visitor.",
-        "fix": "Write the value as text, not HTML. Replace lines 13-14 with:\n```js\nconst messageEl = document.getElementById(\"message-accueil\");\nmessageEl.textContent = \"Bonjour \" + prenom + \", ravi de vous revoir !\";\n```\nOptionally also limit the length and allowed characters of `prenom` (for example `/^[\\p{L} '-]{1,40}$/u`) before displaying it."
+        "line": 1,
+        "extract": "const MAPS_API_KEY = \"AIz************\";",
+        "rule": "OWASP A07:2021 – Identification and Authentication Failures (hardcoded credential); OWASP Cheat Sheet: Secrets Management",
+        "description": "A GCP API key is committed in plain text in the repository (confirmed by gitleaks rule gcp-api-key) and is sent to every visitor's browser. Any third party can reuse it to consume the project's Maps quota and billing, and to call other Google APIs if the key is not restricted. Maps JavaScript keys must be public in the browser, but this one is versioned in the source and nothing in the repository restricts it.",
+        "fix": "Restrict the key in Google Cloud Console (HTTP referrer restriction to the production domain, API restriction to \"Maps JavaScript API\" only, and a daily quota), then rotate it if it was ever public. Keep the key out of the repository: inject it at build/deploy time from a secret, or load it from a server-side endpoint, and add a quota alert. Do not rely on the key being hidden: it stays visible in the browser."
       }
     },
     {
@@ -103,35 +95,35 @@
         "line": 9,
         "extract": "  <script src=\"https://code.jquery.com/jquery-3.7.1.js\"></script>",
         "rule": "OWASP A08:2021 – Software and Data Integrity Failures; OWASP Cheat Sheet: Third Party JavaScript Management",
-        "description": "The script runs jQuery from a third-party CDN with no `integrity` attribute and no `crossorigin`. If the CDN or its delivery is compromised, the attacker runs arbitrary code on every visit to the page with full access to the DOM and the Maps and form data. Also, the uncompressed build `jquery-3.7.1.js` is used where the minified build would be lighter.",
-        "fix": "Pin the exact file with an SRI hash and CORS mode. Use the minified build from the official jQuery CDN:\n```html\n<script src=\"https://code.jquery.com/jquery-3.7.1.min.js\"\n        integrity=\"sha384-<hash of the file, generated with: openssl dgst -sha384 -binary jquery-3.7.1.min.js | openssl base64 -A>\"\n        crossorigin=\"anonymous\"></script>\n```\nOr vendor jQuery in the repository and serve it from the same origin."
+        "description": "The jQuery library is loaded from a third-party host without an integrity attribute or crossorigin. If the CDN or the file is tampered with, the injected code runs with full access to the page and to the DOM of every visitor, since script.js relies on the same global $. The version is pinned, but pinning alone does not verify the content.",
+        "fix": "Add the SRI hash of the exact file and crossorigin, for example:\n  <script src=\"https://code.jquery.com/jquery-3.7.1.min.js\" integrity=\"sha384-<hash published by jQuery for 3.7.1>\" crossorigin=\"anonymous\"></script>\nOr better, self-host jquery-3.7.1.min.js in the repository and drop the external dependency."
       }
     },
     {
       "type": "finding",
       "finding": {
-        "title": "No Content-Security-Policy or other security headers defined",
+        "title": "No Content-Security-Policy to limit the impact of XSS",
         "severity": "minor",
         "file": "index.html",
-        "line": 3,
-        "extract": "<head>",
-        "rule": "OWASP A05:2021 – Security Misconfiguration; OWASP Cheat Sheet: Content Security Policy, HTTP Headers",
-        "description": "The page sets no Content-Security-Policy, X-Frame-Options or Referrer-Policy, neither as a meta tag nor in the server configuration (the repo has none). A CSP would have limited the impact of the XSS above and blocked injected inline scripts. Without X-Frame-Options or frame-ancestors, the page can be embedded in another site for clickjacking.",
-        "fix": "Send the headers from the hosting server (nginx, Netlify _headers, or similar). For example:\n```\nContent-Security-Policy: default-src 'self'; script-src 'self' https://code.jquery.com https://maps.googleapis.com; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://*.googleapis.com https://*.gstatic.com; frame-ancestors 'none'\nX-Content-Type-Options: nosniff\nReferrer-Policy: strict-origin-when-cross-origin\n```\nNote: the current inline `onclick` on line 40 needs to move to `addEventListener` for `script-src` to stay free of `'unsafe-inline'`."
+        "line": 5,
+        "extract": "  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">",
+        "rule": "OWASP A05:2021 – Security Misconfiguration; OWASP Cheat Sheet: Content Security Policy",
+        "description": "The page sets no Content-Security-Policy, neither as an HTTP header nor as a meta tag, and no other hardening header is defined in the repository. The page also uses an inline onclick handler and loads scripts from several third-party hosts. Without CSP, the DOM XSS above is not contained by the browser.",
+        "fix": "Add a restrictive policy in the server headers (preferred) or as a meta tag, for example:\n  <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self' https://code.jquery.com https://maps.googleapis.com; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; frame-ancestors 'none'\">\nAlso send X-Content-Type-Options: nosniff and Referrer-Policy: strict-origin-when-cross-origin. Note that the inline onclick on index.html line 40 would need to move to script.js to comply with script-src 'self'."
       }
     },
     {
       "type": "text",
-      "text": "## Security audit summary\n\n**Examined:** I read all text files in full: `script.js`, `index.html`, `horaires.json`, `README.md`, `.gitattributes`, `style.css` and `img/separateur.svg`. The binary images (`devanture.png`, `logo.png`) were not read, as the method requires. There is no backend, no `package.json`, no lockfile, no CI configuration, no Dockerfile and no server configuration in the repository.\n\n**Findings reported (4):**\n1. **Major, OWASP A07:2021:** the Google Maps API key is hardcoded in `script.js` line 1 (the gitleaks hit) and placed in the public Maps loader URL at line 41.\n2. **Major, OWASP A03:2021:** DOM XSS. The `prenom` URL parameter is written to `innerHTML` at `script.js` line 13, so a crafted link executes script in the site's origin.\n3. **Major, OWASP A08:2021:** jQuery 3.7.1 is loaded from `code.jquery.com` in `index.html` line 9 without an SRI `integrity` attribute.\n4. **Minor, OWASP A05:2021:** no Content-Security-Policy, `X-Frame-Options` or `Referrer-Policy` is defined, which removes a second line of defence against the XSS.\n\n**Checked, no finding:**\n- **Secrets:** besides the Maps key, no other credentials, tokens or `.env` files are present.\n- **Injection:** no SQL, no shell, no `eval`, no file paths controlled by the user. The `horaires.json` fetch uses a fixed path.\n- **Authentication and sessions:** not applicable, there is no login or cookie.\n- **Access control and input validation:** the newsletter form and the order panel send nothing to any server; there is no mass assignment, redirect or SSRF surface.\n- **Dependencies:** no npm manifest, so `npm audit` does not apply. jQuery 3.7.1 has no known vulnerability that I am aware of, so I did not report it.\n- **Data and logs:** no logging and no personal data are returned by the code.\n\n**Not verifiable from the repository:**\n- Whether the Maps key is still active and whether it has HTTP-referrer or API restrictions in Google Cloud. This decides whether finding 1 is a real quota or billing risk.\n- Whether the key also appears in git history beyond the current commit. I only had the working tree.\n- The actual HTTP headers served in production. The repo has no server configuration, so finding 4 depends on the hosting setup.\n- The XSS in finding 2 should be confirmed in a browser with a test URL. The code path is clear, but I did not execute it."
+      "text": "Summary of the security audit (axis: secrets, injections, XSS, configuration, dependencies and build chain).\n\n**Examined in full:** `script.js`, `index.html`, `horaires.json`, `README.md`, `.gitattributes`, `style.css` and `img/separateur.svg`. The two PNG images are binary, so I checked only their presence and weight, not their content.\n\n**Findings reported (4):**\n1. **Critical, DOM XSS** (`script.js` line 13): the `prenom` URL parameter is concatenated into a string assigned to `innerHTML`, so a crafted link runs JavaScript in the site origin.\n2. **Major, hardcoded Google Maps API key** (`script.js` line 1): confirmed by gitleaks. The key is committed and visible to every visitor, with no restriction in the repository.\n3. **Major, jQuery loaded from a CDN without SRI** (`index.html` line 9): a tampered CDN file would run with full page access.\n4. **Minor, no Content-Security-Policy** (`index.html`): nothing limits the impact of the XSS above; I proposed a concrete policy.\n\n**Checked, no finding:**\n- No `eval`, `new Function`, SQL, shell commands, forms sent to a server, cookies, authentication, uploads or redirects exist in the repository, so those checklist items do not apply.\n- The other `$()` calls use `.text()` and `.removeAttr()`, which are safe.\n- The newsletter form only calls `alert()` and sends nothing.\n- No `package.json` exists, so npm audit does not apply. The repository has no dependency manifest or lockfile, and the only third-party code is the CDN scripts and the Google Fonts stylesheet (no SRI possible there for a stylesheet that varies by user agent, so I did not report it).\n\n**Not verified (would need running or console access):**\n- Whether the Maps key has HTTP-referrer and API restrictions in Google Cloud Console. The repository cannot show this.\n- Which HTTP headers the production server sends. The README suggests `python -m http.server`, which sends no security headers, but the actual deployment is unknown.\n- Whether the XSS is actually triggered in a browser. The finding is based on code reading.\n\n**Out of my axis (not reported):** `setInterval(rafraichirStatut, 1000)` in `script.js` line 59 re-fetches `horaires.json` every second, which is a performance and Green IT problem. Also, `horaires.json` has no `ouvert` field update path, and `README.md` says \"ne pas déployer\", which is worth noting for the functional axis."
     }
   ],
   "stopReason": "end_turn",
   "usage": {
     "inputTokens": 8,
-    "outputTokens": 6144,
-    "cacheReadTokens": 11352,
-    "cacheWriteTokens": 12368,
+    "outputTokens": 5851,
+    "cacheReadTokens": 11311,
+    "cacheWriteTokens": 12176,
     "requests": 3
   },
-  "durationMs": 28212
+  "durationMs": 26447
 }

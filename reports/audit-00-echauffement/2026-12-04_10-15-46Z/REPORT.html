@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Audit report — audit-00-echauffement</title>
+<style>
+:root {
+    color-scheme: light dark;
+    --text: #14161c; --muted: #565b6b; --background: #f4f5f8; --surface: #ffffff; --sunken: #f0f1f5;
+    --border: #dcdfe7; --accent: #3b4cca; --accent-soft: #e8ebfd; --shadow: 0 1px 2px rgb(20 22 28 / 6%), 0 4px 16px rgb(20 22 28 / 5%);
+    --critical: #c8261b; --critical-text: #8c1d18; --critical-soft: #fde7e5;
+    --major: #c2590a; --major-text: #7a3b00; --major-soft: #fdecd8;
+    --minor: #8f7400; --minor-text: #5a4b00; --minor-soft: #f8efc4;
+    --ok-text: #14603a; --ok-soft: #e2f4e9;
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --text: #eceef4; --muted: #a9aebd; --background: #0e1014; --surface: #181b22; --sunken: #10131a;
+        --border: #2c313d; --accent: #a5b4ff; --accent-soft: #232a52; --shadow: 0 1px 2px rgb(0 0 0 / 40%);
+        --critical: #ff6b5e; --critical-text: #ffb4ab; --critical-soft: #451613;
+        --major: #ff9d45; --major-text: #ffcf9e; --major-soft: #40250b;
+        --minor: #e3c64a; --minor-text: #f0df8a; --minor-soft: #383007;
+        --ok-text: #8fe0b0; --ok-soft: #12321f;
+    }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 5.5rem; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+    margin: 0 auto; padding: 2.5rem 1.25rem 5rem; max-width: 68rem;
+    font: 1rem/1.6 system-ui, -apple-system, 'Segoe UI', sans-serif; color: var(--text); background: var(--background);
+}
+a { color: var(--accent); text-underline-offset: 0.15em; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 0.25rem; }
+.skip-link { position: absolute; left: -999rem; }
+.skip-link:focus { position: static; }
+.eyebrow { margin: 0; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); line-height: 1.15; letter-spacing: -0.02em; margin: 0.25rem 0 0.4rem; overflow-wrap: anywhere; }
+h2 { font-size: 1.4rem; letter-spacing: -0.01em; margin: 3rem 0 1rem; }
+h3 { font-size: 1.05rem; margin: 0; }
+.lead { margin: 0 0 1rem; color: var(--muted); }
+.muted { color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.chip { padding: 0.2rem 0.7rem; border: 1px solid var(--border); border-radius: 2rem; background: var(--surface); font-size: 0.875rem; color: var(--muted); }
+.chip strong { color: var(--text); font-weight: 600; }
+code, pre { font: 0.875em/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; }
+code { background: var(--sunken); padding: 0.12em 0.35em; border-radius: 0.3rem; overflow-wrap: anywhere; }
+pre { background: var(--sunken); border: 1px solid var(--border); padding: 0.75rem 0.9rem; border-radius: 0.5rem; overflow-x: auto; margin: 0.4rem 0; }
+pre code { background: none; padding: 0; overflow-wrap: normal; font-size: 1em; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 0.9rem; box-shadow: var(--shadow); }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.9rem; margin: 2rem 0 0.9rem; padding: 0; list-style: none; }
+.tile { padding: 1rem 1.15rem; border-top: 4px solid var(--border); }
+.tile.critical { border-top-color: var(--critical); }
+.tile.major { border-top-color: var(--major); }
+.tile.minor { border-top-color: var(--minor); }
+.tile.total { border-top-color: var(--accent); }
+.tile-value { display: block; font-size: 2.3rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.tile-label { color: var(--muted); font-size: 0.9rem; }
+.axes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.9rem; margin: 0; padding: 0; list-style: none; }
+.axis-card { padding: 1rem 1.15rem; }
+.axis-card a { font-weight: 700; font-size: 1.05rem; }
+.axis-total { float: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bar { display: flex; gap: 2px; height: 0.6rem; margin: 0.75rem 0 0.6rem; border-radius: 1rem; overflow: hidden; background: var(--sunken); }
+.bar span { min-width: 0.4rem; }
+.bar .critical { background: var(--critical); }
+.bar .major { background: var(--major); }
+.bar .minor { background: var(--minor); }
+.axis-detail { margin: 0; font-size: 0.875rem; color: var(--muted); }
+.summary { margin-top: 0.9rem; padding: 1.25rem 1.4rem; }
+.summary p { margin: 0 0 1rem; max-width: 75ch; }
+.summary h3 { margin-bottom: 0.75rem; }
+.summary .eyebrow { margin: 0 0 0.6rem; }
+.priorities { margin: 0; padding: 0; list-style: none; counter-reset: priority; }
+.priorities li { counter-increment: priority; position: relative; padding: 0.55rem 0 0.55rem 2.6rem; border-top: 1px solid var(--border); }
+.priorities li::before {
+    content: counter(priority); position: absolute; left: 0; top: 0.55rem; width: 1.7rem; height: 1.7rem; border-radius: 50%;
+    background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 0.875rem; line-height: 1.7rem; text-align: center;
+}
+.filters {
+    position: sticky; top: 0.6rem; z-index: 1; display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; padding: 0.6rem 0.9rem; margin: 0 0 1rem;
+}
+fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; border: 0; margin: 0; padding: 0; min-width: 0; }
+legend { float: left; padding: 0; margin-right: 0.5rem; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+fieldset label {
+    display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.25rem 0.75rem; border: 1px solid var(--border);
+    border-radius: 2rem; font-size: 0.9rem; cursor: pointer; user-select: none;
+}
+fieldset label:has(input:checked) { background: var(--accent-soft); border-color: var(--accent); }
+fieldset label:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
+fieldset input { accent-color: var(--accent); margin: 0; }
+.table-card { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 0.55rem 0.9rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+thead th { font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); background: var(--sunken); }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover { background: var(--sunken); }
+td p { margin: 0; }
+caption { text-align: left; font-weight: 700; padding: 0.8rem 0.9rem; }
+.badge { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.1rem 0.6rem; border-radius: 2rem; font-size: 0.8rem; font-weight: 700; white-space: nowrap; }
+.badge::before { content: ''; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: currentColor; }
+.badge.critical { color: var(--critical-text); background: var(--critical-soft); }
+.badge.major { color: var(--major-text); background: var(--major-soft); }
+.badge.minor { color: var(--minor-text); background: var(--minor-soft); }
+.badge.confirmed { color: var(--ok-text); background: var(--ok-soft); }
+.section-count { color: var(--muted); font-weight: 400; }
+.finding { margin: 0 0 1rem; border-left: 5px solid var(--border); overflow: hidden; }
+.finding[data-severity='critical'] { border-left-color: var(--critical); }
+.finding[data-severity='major'] { border-left-color: var(--major); }
+.finding[data-severity='minor'] { border-left-color: var(--minor); }
+.finding:target { outline: 3px solid var(--accent); outline-offset: 2px; }
+.finding-header { padding: 1rem 1.25rem 0.9rem; border-bottom: 1px solid var(--border); }
+.finding-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0 0 0.45rem; font-size: 0.875rem; }
+.finding-id { font: 700 0.875rem ui-monospace, 'SF Mono', Menlo, Consolas, monospace; color: var(--muted); }
+.finding h3 { font-size: 1.15rem; line-height: 1.35; }
+.finding dl { margin: 0; padding: 1rem 1.25rem; display: grid; grid-template-columns: 6.5rem 1fr; gap: 0.75rem 1rem; }
+.finding dt { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding-top: 0.15rem; }
+.finding dd { margin: 0; min-width: 0; }
+.finding dd p { margin: 0 0 0.4rem; max-width: 80ch; }
+.finding dd > :last-child { margin-bottom: 0; }
+.back { margin: 0; padding: 0 1.25rem 0.9rem; font-size: 0.875rem; }
+details { margin: 0.6rem 0; padding: 0.7rem 1rem; }
+summary { cursor: pointer; font-weight: 600; }
+details[open] summary { margin-bottom: 0.5rem; }
+@media (max-width: 46rem) {
+    .tiles { grid-template-columns: repeat(2, 1fr); }
+    .axes { grid-template-columns: 1fr; }
+    .filters { position: static; }
+    .finding dl { grid-template-columns: 1fr; gap: 0.15rem; }
+    .finding dd { margin-bottom: 0.6rem; }
+}
+@media print {
+    body { background: none; max-width: none; padding: 0; }
+    .filters, .back { display: none; }
+    .card { box-shadow: none; }
+    .finding { break-inside: avoid; }
+}
+body:has(#filter-axis-accessibility:not(:checked)) main [data-axis="accessibility"],
+body:has(#filter-axis-security:not(:checked)) main [data-axis="security"],
+body:has(#filter-axis-green-it:not(:checked)) main [data-axis="green-it"],
+body:has(#filter-severity-critical:not(:checked)) main [data-severity="critical"],
+body:has(#filter-severity-major:not(:checked)) main [data-severity="major"],
+body:has(#filter-severity-minor:not(:checked)) main [data-severity="minor"] { display: none; }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#findings">Skip to the findings</a>
+<header>
+<p class="eyebrow">Audit report</p>
+<h1>audit-00-echauffement</h1>
+<p class="lead">Automatic audit on three axes: accessibility, security, green IT.</p>
+<ul class="chips"><li class="chip">Commit <strong>21e195e</strong></li><li class="chip"><strong>9</strong> files</li><li class="chip">Model <strong>claude-haiku-5-5</strong></li><li class="chip"><strong>2026-12-04 at 10:15 UTC</strong></li><li class="chip">Every finding reviewed by a verifier agent</li></ul>
+</header>
+<main>
+<ul class="tiles">
+<li class="tile card total"><span class="tile-value">22</span> <span class="tile-label">findings retained</span></li>
+<li class="tile card critical"><span class="tile-value">3</span> <span class="tile-label">critical</span></li>
+<li class="tile card major"><span class="tile-value">13</span> <span class="tile-label">major</span></li>
+<li class="tile card minor"><span class="tile-value">6</span> <span class="tile-label">minor</span></li>
+</ul>
+<ul class="axes">
+<li class="axis-card card"><span class="axis-total">11</span><a href="#axis-accessibility">Accessibility</a>
+<div class="bar" aria-hidden="true"><span class="critical" style="flex-grow:1"></span><span class="major" style="flex-grow:7"></span><span class="minor" style="flex-grow:3"></span></div>
+<p class="axis-detail">1 critical · 7 major · 3 minor</p></li>
+<li class="axis-card card"><span class="axis-total">4</span><a href="#axis-security">Security</a>
+<div class="bar" aria-hidden="true"><span class="critical" style="flex-grow:1"></span><span class="major" style="flex-grow:1"></span><span class="minor" style="flex-grow:2"></span></div>
+<p class="axis-detail">1 critical · 1 major · 2 minor</p></li>
+<li class="axis-card card"><span class="axis-total">7</span><a href="#axis-green-it">Green IT</a>
+<div class="bar" aria-hidden="true"><span class="critical" style="flex-grow:1"></span><span class="major" style="flex-grow:5"></span><span class="minor" style="flex-grow:1"></span></div>
+<p class="axis-detail">1 critical · 5 major · 1 minor</p></li>
+</ul>
+<section class="summary card" aria-labelledby="summary-title"><h2 id="summary-title" class="eyebrow">Summary</h2><p>The audit verified 22 findings across the three axes (11 accessibility, 4 security, 7 green IT), including three critical ones. The most serious risk is a DOM XSS through the prenom URL parameter, which lets a crafted link run JavaScript on the site. Accessibility is held back mainly by the order button being an unreachable clickable div, missing focus indicators, low-contrast text and missing labels. Green IT problems concentrate on oversized images (a 3.83 MB hero PNG and a 775 kB logo shown at 120 px), per-second polling and unnecessary third-party loads.</p><h3>Where to start</h3><ol class="priorities"><li>Fix the DOM XSS by replacing the innerHTML injection of the prenom parameter with safe text insertion (SEC-01).</li><li>Turn the order action into a real button reachable and activatable by keyboard, and announce the revealed phone number to assistive technologies (A11Y-01).</li><li>Add a Content-Security-Policy and a Subresource Integrity attribute on the jQuery script to contain any script injection (SEC-03, SEC-02).</li><li>Replace the 3.83 MB hero PNG and the 775 kB logo with optimized WebP or AVIF versions sized to their display dimensions (GREEN-01, GREEN-04).</li><li>Add the lang attribute to the html element, an alt text to the logo, a label to the newsletter email field, and restore visible focus styles (A11Y-02, A11Y-03, A11Y-05, A11Y-07).</li><li>Stop the one-second status polling, load only the font weights in use, and defer the Google Maps API until the map section is needed (GREEN-05, GREEN-02, GREEN-06).</li></ol></section>
+<h2 id="findings">Findings</h2>
+<div class="filters card">
+<fieldset><legend>Axes</legend><label><input type="checkbox" id="filter-axis-accessibility" checked> Accessibility</label><label><input type="checkbox" id="filter-axis-security" checked> Security</label><label><input type="checkbox" id="filter-axis-green-it" checked> Green IT</label></fieldset>
+<fieldset><legend>Severities</legend><label><input type="checkbox" id="filter-severity-critical" checked> Critical</label><label><input type="checkbox" id="filter-severity-major" checked> Major</label><label><input type="checkbox" id="filter-severity-minor" checked> Minor</label></fieldset>
+</div>
+<div class="table-card card"><table>
+<caption>List of findings</caption>
+<thead><tr><th scope="col">Id</th><th scope="col">Severity</th><th scope="col">Finding</th><th scope="col">Location</th></tr></thead>
+<tbody><tr data-axis="accessibility" data-severity="critical"><td><a href="#A11Y-01">A11Y-01</a></td><td><span class="badge critical">Critical</span></td><td>Clickable div used as the &quot;Commander&quot; button, not keyboard accessible</td><td><code>index.html:40</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-02">A11Y-02</a></td><td><span class="badge major">Major</span></td><td>Document has no lang attribute on the html element</td><td><code>index.html:2</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-03">A11Y-03</a></td><td><span class="badge major">Major</span></td><td>Logo image has no alt attribute</td><td><code>index.html:13</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-04">A11Y-04</a></td><td><span class="badge major">Major</span></td><td>Opening status updated without live region</td><td><code>index.html:33</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-05">A11Y-05</a></td><td><span class="badge major">Major</span></td><td>Newsletter email field has no label, only a placeholder</td><td><code>index.html:49</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-06">A11Y-06</a></td><td><span class="badge major">Major</span></td><td>Slogan text has insufficient contrast (about 1.74:1)</td><td><code>style.css:28</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-07">A11Y-07</a></td><td><span class="badge major">Major</span></td><td>Focus outline removed on inputs and buttons without replacement</td><td><code>style.css:64</code></td></tr><tr data-axis="accessibility" data-severity="major"><td><a href="#A11Y-08">A11Y-08</a></td><td><span class="badge major">Major</span></td><td>Footer legal text has insufficient contrast (about 1.47:1)</td><td><code>style.css:78</code></td></tr><tr data-axis="accessibility" data-severity="minor"><td><a href="#A11Y-09">A11Y-09</a></td><td><span class="badge minor">Minor</span></td><td>Heading level skipped: h1 followed directly by h4</td><td><code>index.html:24</code></td></tr><tr data-axis="accessibility" data-severity="minor"><td><a href="#A11Y-10">A11Y-10</a></td><td><span class="badge minor">Minor</span></td><td>Email input has no autocomplete attribute</td><td><code>index.html:49</code></td></tr><tr data-axis="accessibility" data-severity="minor"><td><a href="#A11Y-11">A11Y-11</a></td><td><span class="badge minor">Minor</span></td><td>Map container has no accessible name or text alternative</td><td><code>index.html:56</code></td></tr><tr data-axis="security" data-severity="critical"><td><a href="#SEC-01">SEC-01</a></td><td><span class="badge critical">Critical</span></td><td>DOM XSS: URL parameter &quot;prenom&quot; injected into innerHTML</td><td><code>script.js:13</code></td></tr><tr data-axis="security" data-severity="major"><td><a href="#SEC-02">SEC-02</a></td><td><span class="badge major">Major</span></td><td>jQuery loaded from a CDN without Subresource Integrity</td><td><code>index.html:9</code></td></tr><tr data-axis="security" data-severity="minor"><td><a href="#SEC-03">SEC-03</a></td><td><span class="badge minor">Minor</span></td><td>No Content-Security-Policy to limit the impact of XSS</td><td><code>index.html:5</code></td></tr><tr data-axis="security" data-severity="minor"><td><a href="#SEC-04">SEC-04</a></td><td><span class="badge minor">Minor</span></td><td>Google Maps API key hardcoded in committed client-side script</td><td><code>script.js:1</code></td></tr><tr data-axis="green-it" data-severity="critical"><td><a href="#GREEN-01">GREEN-01</a></td><td><span class="badge critical">Critical</span></td><td>Hero photo is a 3.83 MB PNG, displayed at under 740 px wide</td><td><code>index.html:20</code></td></tr><tr data-axis="green-it" data-severity="major"><td><a href="#GREEN-02">GREEN-02</a></td><td><span class="badge major">Major</span></td><td>Three Google Fonts families loaded with full weight ranges, of which only default weights are used</td><td><code>index.html:7</code></td></tr><tr data-axis="green-it" data-severity="major"><td><a href="#GREEN-03">GREEN-03</a></td><td><span class="badge major">Major</span></td><td>Full jQuery (unminified) loaded from a CDN to perform three DOM operations</td><td><code>index.html:9</code></td></tr><tr data-axis="green-it" data-severity="major"><td><a href="#GREEN-04">GREEN-04</a></td><td><span class="badge major">Major</span></td><td>Logo is a 775 kB PNG (600×600) displayed at 120 px</td><td><code>index.html:13</code></td></tr><tr data-axis="green-it" data-severity="major"><td><a href="#GREEN-05">GREEN-05</a></td><td><span class="badge major">Major</span></td><td>Status polled every second, forever, from a static file</td><td><code>script.js:59</code></td></tr><tr data-axis="green-it" data-severity="major"><td><a href="#GREEN-06">GREEN-06</a></td><td><span class="badge major">Major</span></td><td>Interactive Google Maps API loaded on every visit to show one address</td><td><code>script.js:60</code></td></tr><tr data-axis="green-it" data-severity="minor"><td><a href="#GREEN-07">GREEN-07</a></td><td><span class="badge minor">Minor</span></td><td>Images declared without width and height attributes</td><td><code>index.html:13</code></td></tr></tbody>
+</table></div>
+<section data-axis="accessibility"><h2 id="axis-accessibility">Accessibility <span class="section-count">— 11 findings</span></h2>
+<article class="finding card" id="A11Y-01" data-axis="accessibility" data-severity="critical">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-01</span> <span class="badge critical">Critical</span> <code>index.html:40</code></p>
+<h3>Clickable div used as the &quot;Commander&quot; button, not keyboard accessible</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 7.3 (WCAG 2.1.1 Keyboard, 4.1.2 Name, Role, Value)</dd>
+<dt>Finding</dt><dd><p>The order action is a &lt;div&gt; with only an onclick handler: it has no role=&quot;button&quot;, no tabindex, and no Enter/Space key handling, so keyboard and screen reader users cannot reach or activate it. The phone number revealed by ouvrirCommande() (line 41 panel) is therefore unreachable for them. The reveal is also not announced, since the panel has no live region or focus management.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;div class=&quot;bouton&quot; onclick=&quot;ouvrirCommande()&quot;&gt;Commander&lt;/div&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Use a real button and keep the reveal logic:<br>&lt;button type=&quot;button&quot; class=&quot;bouton&quot; aria-controls=&quot;panneau-commande&quot; aria-expanded=&quot;false&quot; onclick=&quot;ouvrirCommande()&quot;&gt;Commander&lt;/button&gt;<br>and in ouvrirCommande() set aria-expanded=&quot;true&quot; on the button, or move focus to the revealed panel. The CSS class can keep the same styling.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 40 is a plain div with only an onclick handler and no role, tabindex or key handling, and style.css has no alternative. The only route to the phone number (panel at line 41, shown by ouvrirCommande in script.js line 35-37) is therefore unavailable to keyboard users, which blocks an essential feature.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-02" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-02</span> <span class="badge major">Major</span> <code>index.html:2</code></p>
+<h3>Document has no lang attribute on the html element</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 8.3 (WCAG 3.1.1 Language of Page)</dd>
+<dt>Finding</dt><dd><p>The &lt;html&gt; element has no lang attribute, so screen readers cannot select the French voice and pronunciation rules and may read the French content with the default language. This affects the whole page.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;html&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Declare the language on the root element:<br>&lt;html lang=&quot;fr&quot;&gt;</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 2 is a bare &amp;lt;html&amp;gt; tag with no lang attribute, and no other lang declaration exists in the repository. This affects the whole French page for screen readers.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-03" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-03</span> <span class="badge major">Major</span> <code>index.html:13</code></p>
+<h3>Logo image has no alt attribute</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 1.1 (WCAG 1.1.1 Non-text Content)</dd>
+<dt>Finding</dt><dd><p>The logo is a meaningful image in the header but has no alt attribute at all, so assistive technologies fall back on the file name (&quot;logo.png&quot;) or skip it inconsistently. The bakery&#39;s brand image is therefore not conveyed to screen reader users. The impact stays partial because the h1 repeats the business name.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;img src=&quot;img/logo.png&quot; class=&quot;logo&quot;&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Give the logo a meaningful or, since the h1 already names the shop, an empty alt:<br>&lt;img src=&quot;img/logo.png&quot; alt=&quot;&quot; class=&quot;logo&quot;&gt;<br>(if it is kept as a brand image, use alt=&quot;Logo Au Fournil des Lilas&quot; instead).</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The logo at line 13 has no alt attribute, unlike the hero image at line 20 which has one. The h1 on line 14 repeats the name, so the impact is partial, but the missing alt is a real RGAA 1.1 failure.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-04" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-04</span> <span class="badge major">Major</span> <code>index.html:33</code></p>
+<h3>Opening status updated without live region</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 7.5 (WCAG 4.1.3 Status Messages)</dd>
+<dt>Finding</dt><dd><p>The open/closed status is injected asynchronously by script.js (lines 27-33, via a fetch run every second). The container has no role=&quot;status&quot; or aria-live, so screen reader users are never told that the status has loaded or changed. Note that the 1-second polling also re-renders the text every second, which compounds the problem.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;p id=&quot;statut-ouverture&quot;&gt;Chargement…&lt;/p&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Declare the container as a live region:<br>&lt;p id=&quot;statut-ouverture&quot; role=&quot;status&quot; aria-live=&quot;polite&quot;&gt;Chargement…&lt;/p&gt;<br>and, in the same change, reduce polling (for example to a few minutes) so the region is not re-rendered every second.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The #statut-ouverture paragraph at line 33 has no role=&quot;status&quot; or aria-live, and script.js lines 27-33 fill it through jQuery .text() on each fetch, which setInterval (line 59) runs every second. Status changes are therefore not announced.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-05" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-05</span> <span class="badge major">Major</span> <code>index.html:49</code></p>
+<h3>Newsletter email field has no label, only a placeholder</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 11.1 (WCAG 1.3.1, 3.3.2 Labels or Instructions, 4.1.2)</dd>
+<dt>Finding</dt><dd><p>The only input of the newsletter form has no &lt;label&gt;, aria-label or aria-labelledby. The placeholder disappears once the user types and is not reliably exposed as a name, so screen reader users hear an unnamed edit field and users with cognitive impairments lose the instruction. The form is therefore not usable as is for part of the audience.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;input type=&quot;email&quot; name=&quot;email&quot; placeholder=&quot;Votre e-mail&quot;&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Add a visible label linked to the input:<br>&lt;label for=&quot;email-newsletter&quot;&gt;Votre adresse e-mail&lt;/label&gt;<br>&lt;input type=&quot;email&quot; id=&quot;email-newsletter&quot; name=&quot;email&quot; placeholder=&quot;ex. nom@exemple.fr&quot; autocomplete=&quot;email&quot; required&gt;<br>The placeholder may stay as a hint, but the label must be present.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span> Severity revised from critical to major.</p><p>The input at line 49 has no label, aria-label or aria-labelledby; the only accessible hint is the placeholder. The newsletter is a secondary feature and the field remains usable, so the impact is partial and I downgraded it from critical to major.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-06" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-06</span> <span class="badge major">Major</span> <code>style.css:28</code></p>
+<h3>Slogan text has insufficient contrast (about 1.74:1)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 3.2 (WCAG 1.4.3 Contrast Minimum)</dd>
+<dt>Finding</dt><dd><p>The slogan &quot;Pains au levain et viennoiseries depuis 1987&quot; uses #c9bfb3 on the body background #fffaf2. Relative luminances are L≈0.529 and L≈0.959, giving a ratio of about 1.74:1, against 4.5:1 required for normal text (the text is italic and normal size, so 3:1 does not apply). It is hard to read for low-vision users.</p></dd>
+<dt>Extract</dt><dd><pre><code>color: #c9bfb3;</code></pre></dd>
+<dt>Fix</dt><dd><p>Use a darker colour with at least 4.5:1 on #fffaf2, for example #6b5a4a (ratio about 6.5:1):<br>  color: #6b5a4a;</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The .slogan rule (line 28) sets color #c9bfb3 on body background #fffaf2, and index.html line 15 applies the class to the slogan paragraph. Recomputing the WCAG relative luminances gives about 0.529 and 0.960, a ratio of about 1.74:1, well below the 4.5:1 minimum for normal text; no override was found.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-07" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-07</span> <span class="badge major">Major</span> <code>style.css:64</code></p>
+<h3>Focus outline removed on inputs and buttons without replacement</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 10.7 (WCAG 2.4.7 Focus Visible)</dd>
+<dt>Finding</dt><dd><p>The rule &quot;outline: none&quot; (line 64) applies to every input and button, and no other focus style is defined. The newsletter field and submit button therefore give no visible indicator when focused by keyboard, so keyboard users cannot tell where they are in the form.</p></dd>
+<dt>Extract</dt><dd><pre><code>input:focus, button:focus {</code></pre></dd>
+<dt>Fix</dt><dd><p>Replace the outline removal with a visible focus style:<br>input:focus-visible, button:focus-visible {<br>  outline: 3px solid #8b4513;<br>  outline-offset: 2px;<br>}</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Lines 63-64 set &quot;outline: none&quot; on input:focus and button:focus, and no other focus style exists in style.css or index.html. The newsletter input and submit button (index.html lines 49-50) therefore lose their default focus indicator. The line is 64 (the declaration), not 63 (the selector).</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-08" data-axis="accessibility" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-08</span> <span class="badge major">Major</span> <code>style.css:78</code></p>
+<h3>Footer legal text has insufficient contrast (about 1.47:1)</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 3.2 (WCAG 1.4.3 Contrast Minimum)</dd>
+<dt>Finding</dt><dd><p>The .mentions text (address and copyright, 0.8rem ≈ 12.8px) is #d8d0c6 on #fffaf2. Relative luminances are L≈0.638 and L≈0.959, for a ratio of about 1.47:1, far below the 4.5:1 minimum for small text. The address is hard or impossible to read for many users.</p></dd>
+<dt>Extract</dt><dd><pre><code>color: #d8d0c6;</code></pre></dd>
+<dt>Fix</dt><dd><p>Use a colour with at least 4.5:1 on #fffaf2, for example:<br>  color: #6b5a4a;</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The .mentions rule (line 78) sets color #d8d0c6 with font-size 0.8rem on the page background #fffaf2, and index.html line 61 applies the class to the address and copyright paragraph. Recomputing the luminances gives about 0.638 and 0.960, a ratio of about 1.47:1, far below the 4.5:1 minimum; no override was found.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-09" data-axis="accessibility" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-09</span> <span class="badge minor">Minor</span> <code>index.html:24</code></p>
+<h3>Heading level skipped: h1 followed directly by h4</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 9.1 (WCAG 1.3.1 Info and Relationships)</dd>
+<dt>Finding</dt><dd><p>The heading outline goes from h1 (line 14) to h4 &quot;Bienvenue&quot; with no h2 or h3 in between, which breaks the document outline. The h4 is also styled in the same way as the other h2 section headings (style.css line 19), so the level is chosen for looks rather than structure. Screen reader users navigating by headings get an inconsistent outline.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;h4&gt;Bienvenue&lt;/h4&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Use the level that matches the outline, since this section is at the same level as &quot;Nos horaires&quot;:<br>&lt;h2&gt;Bienvenue&lt;/h2&gt;</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The h1 at line 14 is followed by an h4 at line 24 with no h2 or h3 in between, and style.css line 19 styles h2 and h4 alike. This breaks the heading outline, a minor RGAA 9.1 deviation.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-10" data-axis="accessibility" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-10</span> <span class="badge minor">Minor</span> <code>index.html:49</code></p>
+<h3>Email input has no autocomplete attribute</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 11.13 (WCAG 1.3.5 Identify Input Purpose)</dd>
+<dt>Finding</dt><dd><p>The field collects personal data (an e-mail address) but has no autocomplete=&quot;email&quot; attribute, so browsers and password/identity tools cannot auto-fill it reliably. This burdens users with motor or cognitive difficulties.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;input type=&quot;email&quot; name=&quot;email&quot; placeholder=&quot;Votre e-mail&quot;&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Add the autocomplete token: &lt;input type=&quot;email&quot; name=&quot;email&quot; autocomplete=&quot;email&quot; placeholder=&quot;Vot*********&quot;&gt;</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The email input at line 49 has no autocomplete=&quot;email&quot; attribute, which is a valid WCAG 1.3.5 point for a field collecting personal data. This is a distinct issue from the missing label in A11Y-05, so it is kept as a separate minor finding.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="A11Y-11" data-axis="accessibility" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">A11Y-11</span> <span class="badge minor">Minor</span> <code>index.html:56</code></p>
+<h3>Map container has no accessible name or text alternative</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGAA 1.1 (WCAG 1.1.1 Non-text Content)</dd>
+<dt>Finding</dt><dd><p>The &quot;Nous trouver&quot; section injects a Google Map into an unlabelled div (script.js lines 39-50). The map has no name, and the shop&#39;s location is only given in the footer, not next to the map. Screen reader users get an unnamed widget and no textual description of where the shop is. If the map fails to load, the area stays an empty grey box (#eee).</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;div id=&quot;carte&quot;&gt;&lt;/div&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Add a role and a name and print the address as text next to the map:<br>&lt;div id=&quot;carte&quot; role=&quot;img&quot; aria-label=&quot;Carte de localisation : 12 rue des Lilas, 75019 Paris&quot;&gt;&lt;/div&gt;<br>&lt;p&gt;12 rue des Lilas, 75019 Paris&lt;/p&gt;</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The empty div at line 56 has no accessible name or text alternative, and script.js lines 45-50 inject the Google Map into it. The address appears only in the footer (line 61), and the #carte rule in style.css (lines 67-70) sets the grey background described.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article></section>
+<section data-axis="security"><h2 id="axis-security">Security <span class="section-count">— 4 findings</span></h2>
+<article class="finding card" id="SEC-01" data-axis="security" data-severity="critical">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-01</span> <span class="badge critical">Critical</span> <code>script.js:13</code></p>
+<h3>DOM XSS: URL parameter &quot;prenom&quot; injected into innerHTML</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A03:2021 – Injection (DOM-based XSS); OWASP Cheat Sheet: DOM based XSS Prevention</dd>
+<dt>Finding</dt><dd><p>The value of the &quot;prenom&quot; query parameter (read from window.location.search on line 11) is concatenated into a string and assigned to innerHTML. A link such as index.html?prenom=&lt;img src=x onerror=...&gt; executes arbitrary JavaScript in the site origin, so an attacker can steal data or act on behalf of any visitor who opens a crafted link (for example sent by e-mail or social media). The same sink is the only innerHTML use in the repository.</p></dd>
+<dt>Extract</dt><dd><pre><code>document.getElementById(&quot;message-accueil&quot;).innerHTML =</code></pre></dd>
+<dt>Fix</dt><dd><p>Use textContent, which never parses HTML:<br>  document.getElementById(&quot;message-accueil&quot;).textContent =<br>    &quot;Bonjour &quot; + prenom + &quot;, ravi de vous revoir !&quot;;<br>Optionally also validate prenom against a strict pattern (e.g. /^[\p{L} &#39;-]{1,40}$/u) before displaying it.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The &quot;prenom&quot; query parameter (read on line 11 via URLSearchParams) is concatenated without escaping and assigned to innerHTML on line 13, targeting #message-accueil defined in index.html line 25. A crafted link would execute script in the site origin, so the DOM XSS is real and exploitable.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-02" data-axis="security" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-02</span> <span class="badge major">Major</span> <code>index.html:9</code></p>
+<h3>jQuery loaded from a CDN without Subresource Integrity</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A08:2021 – Software and Data Integrity Failures; OWASP Cheat Sheet: Third Party JavaScript Management</dd>
+<dt>Finding</dt><dd><p>The jQuery library is loaded from a third-party host without an integrity attribute or crossorigin. If the CDN or the file is tampered with, the injected code runs with full access to the page and to the DOM of every visitor, since script.js relies on the same global $. The version is pinned, but pinning alone does not verify the content.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;script src=&quot;https://code.jquery.com/jquery-3.7.1.js&quot;&gt;&lt;/script&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Add the SRI hash of the exact file and crossorigin, for example:<br>  &lt;script src=&quot;https://code.jquery.com/jquery-3.7.1.min.js&quot; integrity=&quot;sha384-&lt;hash published by jQuery for 3.7.1&gt;&quot; crossorigin=&quot;anonymous&quot;&gt;&lt;/script&gt;<br>Or better, self-host jquery-3.7.1.min.js in the repository and drop the external dependency.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 9 loads jQuery from code.jquery.com with no integrity or crossorigin attribute, and script.js depends on the global $. The README says the project is for teaching and not to be deployed, which limits the impact, but the missing SRI is still a real gap.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-03" data-axis="security" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-03</span> <span class="badge minor">Minor</span> <code>index.html:5</code></p>
+<h3>No Content-Security-Policy to limit the impact of XSS</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A05:2021 – Security Misconfiguration; OWASP Cheat Sheet: Content Security Policy</dd>
+<dt>Finding</dt><dd><p>The page sets no Content-Security-Policy, neither as an HTTP header nor as a meta tag, and no other hardening header is defined in the repository. The page also uses an inline onclick handler and loads scripts from several third-party hosts. Without CSP, the DOM XSS above is not contained by the browser.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot;&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Add a restrictive policy in the server headers (preferred) or as a meta tag, for example:<br>  &lt;meta http-equiv=&quot;Content-Security-Policy&quot; content=&quot;default-src &#39;self&#39;; script-src &#39;self&#39; https://code.jquery.com https://maps.googleapis.com; style-src &#39;self&#39; https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src &#39;self&#39; data:; frame-ancestors &#39;none&#39;&quot;&gt;<br>Also send X-Content-Type-Options: nosniff and Referrer-Policy: strict-origin-when-cross-origin. Note that the inline onclick on index.html line 40 would need to move to script.js to comply with script-src &#39;self&#39;.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>A search of the repository finds no Content-Security-Policy in index.html or any server config file, so no CSP exists. The quoted line 5 is only the viewport meta, so the finding is about the whole file; the README&#39;s &quot;ne pas déployer&quot; note lowers its practical impact.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="SEC-04" data-axis="security" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">SEC-04</span> <span class="badge minor">Minor</span> <code>script.js:1</code></p>
+<h3>Google Maps API key hardcoded in committed client-side script</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>OWASP A07:2021 – Identification and Authentication Failures (hardcoded credential); OWASP Cheat Sheet: Secrets Management</dd>
+<dt>Finding</dt><dd><p>A GCP API key is committed in plain text in the repository (confirmed by gitleaks rule gcp-api-key) and is sent to every visitor&#39;s browser. Any third party can reuse it to consume the project&#39;s Maps quota and billing, and to call other Google APIs if the key is not restricted. Maps JavaScript keys must be public in the browser, but this one is versioned in the source and nothing in the repository restricts it.</p></dd>
+<dt>Extract</dt><dd><pre><code>const MAPS_API_KEY = &quot;AIz************&quot;;</code></pre></dd>
+<dt>Fix</dt><dd><p>Restrict the key in Google Cloud Console (HTTP referrer restriction to the production domain, API restriction to &quot;Maps JavaScript API&quot; only, and a daily quota), then rotate it if it was ever public. Keep the key out of the repository: inject it at build/deploy time from a secret, or load it from a server-side endpoint, and add a quota alert. Do not rely on the key being hidden: it stays visible in the browser.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span> Severity revised from major to minor.</p><p>The key literal is present on line 1 and is reused in the Maps script URL on line 41. A Maps JavaScript key is necessarily visible to every browser by design, so the real risk is only quota abuse if the key is unrestricted, which cannot be verified from the repository; the hardcoded, versioned key is a hygiene deviation rather than a major secret leak.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article></section>
+<section data-axis="green-it"><h2 id="axis-green-it">Green IT <span class="section-count">— 7 findings</span></h2>
+<article class="finding card" id="GREEN-01" data-axis="green-it" data-severity="critical">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-01</span> <span class="badge critical">Critical</span> <code>index.html:20</code></p>
+<h3>Hero photo is a 3.83 MB PNG, displayed at under 740 px wide</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (images: format and dimensions adapted to display); CNUMR BP on modern image formats (WebP/AVIF) and responsive images (srcset)</dd>
+<dt>Finding</dt><dd><p>img/devanture.png weighs 3.83 MB for a 1600×1100 px photograph saved as PNG, a lossless format poorly suited to photos. The CSS (style.css line 32-35, <code>.hero img { width: 100%; }</code>) inside a section capped at 48rem (about 736 px of content width) means the file is downloaded in full on every visit, including on mobile, with no srcset or sizes. A WebP or AVIF version at the same display size would typically weigh a few hundred kB, so several MB per visit are wasted.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;img src=&quot;img/devanture.png&quot; alt=&quot;La devanture de la boulangerie, rue des Lilas&quot;&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Convert the photo to WebP (or AVIF) at quality around 75-80 and provide several widths, then declare the explicit dimensions:<br>&lt;picture&gt;<br>  &lt;source type=&quot;image/avif&quot; srcset=&quot;img/devanture-800.avif 800w, img/devanture-1600.avif 1600w&quot; sizes=&quot;(max-width: 768px) 100vw, 736px&quot;&gt;<br>  &lt;source type=&quot;image/webp&quot; srcset=&quot;img/devanture-800.webp 800w, img/devanture-1600.webp 1600w&quot; sizes=&quot;(max-width: 768px) 100vw, 736px&quot;&gt;<br>  &lt;img src=&quot;img/devanture-800.jpg&quot; width=&quot;1600&quot; height=&quot;1100&quot; alt=&quot;La devanture de la boulangerie, rue des Lilas&quot;&gt;<br>&lt;/picture&gt;<br>Keep the PNG out of the repository or delete it once the derived files are in place.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The file list confirms img/devanture.png at 3.83 MB and 1600×1100 px. The img at line 20 has no srcset, and style.css lines 32-35 set width 100% inside a section capped at 48rem with 1rem padding, so about 736 px is displayed. Several MB are downloaded on every visit, which fits the critical Green IT scale.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-02" data-axis="green-it" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-02</span> <span class="badge major">Major</span> <code>index.html:7</code></p>
+<h3>Three Google Fonts families loaded with full weight ranges, of which only default weights are used</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (fonts: limit families, weights and subsets); CNUMR BP on web fonts (subsetting, limited variants)</dd>
+<dt>Finding</dt><dd><p>The page loads three font families from a third-party CSS: Playfair Display as a variable font across the full 100-900 range, Lobster, and Roboto in six weights. The stylesheet only uses Lobster for the h1 (style.css line 14), Playfair for h2/h4 (line 20) and Roboto as the body font (line 3), and never sets a font-weight, so the 100, 300, 500 and 900 Roboto weights and most of the Playfair range are downloaded for nothing. The request is also render-blocking and goes to a third-party origin.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;link rel=&quot;stylesheet&quot; href=&quot;https://fonts.googleapis.com/css2?family=Playfair+Display:wght@100..900&amp;family=Lobster&amp;family=Roboto:wght@100;300;400;500;700;900&amp;display=swap&quot;&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Keep only the used variants and a latin subset, and serve the fonts from the same origin if possible:<br>&lt;link rel=&quot;stylesheet&quot; href=&quot;https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&amp;family=Lobster&amp;family=Roboto:wght@400&amp;display=swap&amp;subset=latin&quot;&gt;<br>Or drop one family (for example use Playfair only, and Lobster only for the h1 logo text) to reduce requests further.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 7 requests Playfair over the full 100-900 range, Lobster, and six Roboto weights. style.css uses only the default weights (no font-weight is set, and no b or strong tags exist), so several requested weights are unused. The blocking third-party CSS request adds to the impact.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-03" data-axis="green-it" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-03</span> <span class="badge major">Major</span> <code>index.html:9</code></p>
+<h3>Full jQuery (unminified) loaded from a CDN to perform three DOM operations</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (third-party resources and libraries: load only what is needed); CNUMR BP on heavy libraries for simple needs</dd>
+<dt>Finding</dt><dd><p>jQuery 3.7.1 is loaded in full, unminified (<code>jquery-3.7.1.js</code>, not <code>.min.js</code>), synchronously in the head from a third-party CDN. The whole site uses it for three calls: <code>.text()</code> at script.js line 31, <code>.removeAttr()</code> at line 36 and <code>.on(&quot;submit&quot;)</code> at line 52. This library, which weighs roughly 280 kB uncompressed (not measured in this audit), is parsed and executed on every visit, and it is render-blocking. The <code>.js</code> build is also larger than necessary.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;script src=&quot;https://code.jquery.com/jquery-3.7.1.js&quot;&gt;&lt;/script&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Remove jQuery and use the DOM API in script.js:<br>document.getElementById(&quot;statut-ouverture&quot;).textContent = data.ouvert ? &quot;Ouvert en ce moment&quot; : &quot;Fermé en ce moment&quot;;<br>document.getElementById(&quot;panneau-commande&quot;).removeAttribute(&quot;hidden&quot;);<br>document.getElementById(&quot;form-newsletter&quot;).addEventListener(&quot;submit&quot;, function (e) { ... });<br>Then delete the &lt;script src=&quot;https://code.jquery.com/...&quot;&gt; line.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 9 loads the unminified jquery-3.7.1.js synchronously in the head, and script.js uses only $ for .text() (line 31), .removeAttr() (line 36) and .on() (line 52). The weight figure was not measured, but the heavy-library-for-simple-needs issue is real.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-04" data-axis="green-it" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-04</span> <span class="badge major">Major</span> <code>index.html:13</code></p>
+<h3>Logo is a 775 kB PNG (600×600) displayed at 120 px</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (images: dimensions adapted to display); CNUMR BP on image weight and responsive images</dd>
+<dt>Finding</dt><dd><p>img/logo.png is 775.2 kB at 600×600 px, but style.css line 23-25 (<code>.logo { width: 120px; }</code>) displays it at 120 px, i.e. five times smaller per side than the source (about 25 times more pixels than displayed). Even on a 2x screen only 240 px are needed. The file is downloaded in full on every visit for a few tens of pixels on screen.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;img src=&quot;img/logo.png&quot; class=&quot;logo&quot;&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Export the logo at 240×240 px (2x of the 120 px display) as WebP or optimised PNG (target well under 20 kB), and declare its size: &lt;img src=&quot;img/logo-240.webp&quot; width=&quot;120&quot; height=&quot;120&quot; alt=&quot;Logo Au Fournil des Lilas&quot; class=&quot;logo&quot;&gt;.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>The file list confirms img/logo.png at 775.2 kB and 600×600 px, and style.css lines 23-25 set .logo to width 120px. The image is downloaded at far more pixels than it needs, but the waste is under 1 MB, so major fits.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-05" data-axis="green-it" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-05</span> <span class="badge major">Major</span> <code>script.js:59</code></p>
+<h3>Status polled every second, forever, from a static file</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (client-side network: limit periodic requests); CNUMR BP on avoiding unnecessary requests and polling</dd>
+<dt>Finding</dt><dd><p>rafraichirStatut() fetches horaires.json and rewrites #statut-ouverture every second, without ever stopping, even when the tab is in the background. That is 3,600 HTTP requests per hour per open tab for a file of 19 bytes (<code>{ &quot;ouvert&quot;: true }</code>) that never changes during a session. The open-hours data it reads is also hard-coded in HORAIRES (lines 3-7), so the poll adds requests without adding information.</p></dd>
+<dt>Extract</dt><dd><pre><code>setInterval(rafraichirStatut, 1000);</code></pre></dd>
+<dt>Fix</dt><dd><p>Remove the interval and load the status once, or at most every few minutes while the page is visible:<br>rafraichirStatut();<br>setInterval(function () { if (!document.hidden) rafraichirStatut(); }, 5 * 60 * 1000);<br>Better still, compute &quot;ouvert&quot; from HORAIRES in the browser and drop the fetch altogether.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>Line 59 calls setInterval(rafraichirStatut, 1000) with no clearing, and horaires.json is confirmed at 19 bytes, so the poll requests a static file every second indefinitely. This is a real, systematic waste, but its byte volume is modest, so major is appropriate.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-06" data-axis="green-it" data-severity="major">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-06</span> <span class="badge major">Major</span> <code>script.js:60</code></p>
+<h3>Interactive Google Maps API loaded on every visit to show one address</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (third-party resources: avoid superfluous third-party scripts and gadgets); CNUMR BP on costly gadgets for a simple need</dd>
+<dt>Finding</dt><dd><p>chargerCarte() injects the full Google Maps JavaScript API from maps.googleapis.com at page load (script.js lines 39-43, triggered on line 60) to display a single fixed point at 12 rue des Lilas in a 300 px box (style.css lines 67-70). The need is &quot;find the bakery&quot;, which a static image or a link covers. The script adds a third-party origin, a heavy JS bundle, and map tile requests, and it runs even for visitors who never scroll to the map.</p></dd>
+<dt>Extract</dt><dd><pre><code>chargerCarte();</code></pre></dd>
+<dt>Fix</dt><dd><p>Replace the eager map by a link or a static image, and load the interactive map only on demand:<br>&lt;a href=&quot;https://www.openstreetmap.org/?mlat=48.8771&amp;mlon=2.3925#map=16/48.8771/2.3925&quot;&gt;Voir le plan&lt;/a&gt;<br>or keep the map but call chargerCarte() only when #plan enters the viewport (IntersectionObserver), not at load.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>chargerCarte() (lines 39-43) unconditionally injects the Google Maps JS API script on line 60 for every visit, while the only use is a single fixed point in #carte (index.html line 56, styled 300px tall in style.css lines 67-70). The third-party heavy script for a simple address display is confirmed.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article>
+<article class="finding card" id="GREEN-07" data-axis="green-it" data-severity="minor">
+<header class="finding-header">
+<p class="finding-tags"><span class="finding-id">GREEN-07</span> <span class="badge minor">Minor</span> <code>index.html:13</code></p>
+<h3>Images declared without width and height attributes</h3>
+</header>
+<dl>
+<dt>Rule</dt><dd>RGESN (images: explicit dimensions to avoid layout shift); CNUMR BP on declaring image dimensions</dd>
+<dt>Finding</dt><dd><p>None of the three images (logo line 13, hero line 20, separator line 28) carries width and height attributes. The browser cannot reserve their space before download, so the layout is recalculated when the 3.83 MB and 775 kB files arrive, which costs rendering work and increases layout shifts. The same applies to img/separateur.svg, whose intrinsic size (128×8) is known.</p></dd>
+<dt>Extract</dt><dd><pre><code>&lt;img src=&quot;img/logo.png&quot; class=&quot;logo&quot;&gt;</code></pre></dd>
+<dt>Fix</dt><dd><p>Add the intrinsic dimensions to each img tag, for example &lt;img src=&quot;img/logo.png&quot; width=&quot;600&quot; height=&quot;600&quot; class=&quot;logo&quot;&gt; (the CSS still sets 120 px) and &lt;img src=&quot;img/separateur.svg&quot; width=&quot;128&quot; height=&quot;8&quot; alt=&quot;&quot; class=&quot;separateur&quot;&gt;.</p></dd>
+<dt>Review</dt><dd><p><span class="badge confirmed">Confirmed by review</span></p><p>None of the three img elements (lines 13, 20, 28) has width or height attributes, and separateur.svg is confirmed as 128×8 in its viewBox and width/height. This causes layout shift and reflow, a minor deviation with a cosmetic-to-moderate impact.</p></dd>
+</dl>
+<p class="back"><a href="#findings">Back to the list</a></p>
+</article></section>
+<h2>Findings rejected by the verification</h2>
+<p>These findings were proposed by an axis agent then rejected by the review. They are listed for transparency: they do not count in the summary.</p>
+<div class="table-card card"><table>
+<thead><tr><th scope="col">Id</th><th scope="col">Axis</th><th scope="col">Proposed finding</th><th scope="col">Location</th><th scope="col">Reason for rejection</th></tr></thead>
+<tbody><tr><td>REJ-01</td><td>Green IT</td><td>No HTTP compression or cache policy defined for static assets</td><td>Repository as a whole</td><td><p>The repo has no server or deployment config, and the README (line 5) says &quot;ne pas déployer&quot;, with <code>python -m http.server</code> (line 10) as the only serving path, so the finding is speculative about a delivery that does not exist. The polled horaires.json is 19 bytes, so compression would save almost nothing, and the absence of headers from a local dev server is not a real green IT waste.</p></td></tr></tbody>
+</table></div>
+<h2>Method and limits</h2>
+<ol>
+<li><strong>Inventory</strong> (code, no model): file tree, weight and dimensions of the files, detection of generated code, npm manifests, <code>gitleaks</code> and <code>npm audit</code>.</li>
+<li><strong>One agent per axis</strong>: each one explores the repository on its own with read tools and a checklist taken from the standards (RGAA/WCAG, OWASP, RGESN/CNUMR).</li>
+<li><strong>Verification</strong>: an automatic check finds each quoted extract in its file and realigns the line number; then a contradicting agent reads the code again and confirms, corrects or rejects each finding.</li>
+<li><strong>Report</strong>: sorted by axis and severity, with a summary written from the retained findings only.</li>
+</ol>
+<p>The audit is static: the code is neither run nor rendered in a browser. Contrasts are computed from the colors declared in the CSS, and weights are those of the repository files, not those of a loaded page. The values of the quoted secrets are masked.</p>
+<ul><li>no package.json with dependencies: npm audit not applicable.</li></ul>
+<details class="card"><summary>Accessibility agent summary</summary><p>## Accessibility audit summary</p><p>**Examined:** I read <code>index.html</code>, <code>style.css</code>, <code>script.js</code> and <code>img/separateur.svg</code> in full. The checklist was applied to each: images, forms, structure, page metadata, keyboard, links, colour contrast, motion, ARIA and dynamic content. I also checked the inventory&#39;s tool output. <code>horaires.json</code>, <code>README.md</code>, <code>.gitattributes</code> and the two PNGs are not accessibility-relevant. I did not read the PNGs, since their alt text is already in the HTML.</p><p>**Findings reported (11):**<br>- **Critical (2):** the &quot;Commander&quot; action is a clickable <code>&lt;div&gt;</code> with no keyboard access or role (RGAA 7.3); the newsletter email field has only a placeholder and no label (RGAA 11.1).<br>- **Major (6):** logo has no <code>alt</code> (RGAA 1.1); <code>&lt;html&gt;</code> has no <code>lang</code> (RGAA 8.3); <code>outline: none</code> on inputs and buttons with no replacement focus style (RGAA 10.7); slogan contrast about 1.74:1 (RGAA 3.2); footer text contrast about 1.47:1 (RGAA 3.2); the opening-status region has no live region and is re-rendered every second (RGAA 7.5).<br>- **Minor (3):** email field has no <code>autocomplete</code> (RGAA 11.13); map container has no name or text address (RGAA 1.1); the heading jumps from h1 to h4 (RGAA 9.1).</p><p>**Checked and found compliant:**<br>- The hero image has a meaningful alt, and the separator SVG has <code>alt=&quot;&quot;</code>.<br>- The button colour (white on #8b4513, about 7.1:1) and body text (about 13.2:1) pass.<br>- The viewport meta does not block zoom.<br>- The page has a specific <code>&lt;title&gt;</code>.<br>- There are no duplicate ids, no positive <code>tabindex</code>, no ARIA attributes, no tables and no autoplay or carousel.<br>- The <code>&lt;main&gt;</code>, <code>&lt;header&gt;</code> and <code>&lt;footer&gt;</code> landmarks are present.</p><p>**Not reported, out of my axis:**<br>- The Google Maps API key hard-coded in <code>script.js</code> line 1 (flagged by gitleaks) belongs to the security audit.<br>- <code>script.js</code> line 13 sets <code>innerHTML</code> from a URL parameter, which is a security issue and is not in my scope.<br>- The 1-second polling is a Green IT issue, which I mentioned only as context for the live-region finding.</p><p>**Could not verify without running the code in a browser:**<br>- Contrast ratios are computed from the CSS hex values using the WCAG relative-luminance formula. They are not measured on rendered pixels.<br>- The actual screen reader output, the focus order when the panel opens, and the map widget&#39;s internal accessibility (it is injected by Google&#39;s API) need a browser and assistive technology.<br>- Whether the <code>hidden</code> panel and the <code>alert()</code> confirmation are announced correctly depends on the browser and screen reader.</p></details><details class="card"><summary>Security agent summary</summary><p>Summary of the security audit (axis: secrets, injections, XSS, configuration, dependencies and build chain).</p><p>**Examined in full:** <code>script.js</code>, <code>index.html</code>, <code>horaires.json</code>, <code>README.md</code>, <code>.gitattributes</code>, <code>style.css</code> and <code>img/separateur.svg</code>. The two PNG images are binary, so I checked only their presence and weight, not their content.</p><p>**Findings reported (4):**<br>1. **Critical, DOM XSS** (<code>script.js</code> line 13): the <code>prenom</code> URL parameter is concatenated into a string assigned to <code>innerHTML</code>, so a crafted link runs JavaScript in the site origin.<br>2. **Major, hardcoded Google Maps API key** (<code>script.js</code> line 1): confirmed by gitleaks. The key is committed and visible to every visitor, with no restriction in the repository.<br>3. **Major, jQuery loaded from a CDN without SRI** (<code>index.html</code> line 9): a tampered CDN file would run with full page access.<br>4. **Minor, no Content-Security-Policy** (<code>index.html</code>): nothing limits the impact of the XSS above; I proposed a concrete policy.</p><p>**Checked, no finding:**<br>- No <code>eval</code>, <code>new Function</code>, SQL, shell commands, forms sent to a server, cookies, authentication, uploads or redirects exist in the repository, so those checklist items do not apply.<br>- The other <code>$()</code> calls use <code>.text()</code> and <code>.removeAttr()</code>, which are safe.<br>- The newsletter form only calls <code>alert()</code> and sends nothing.<br>- No <code>package.json</code> exists, so npm audit does not apply. The repository has no dependency manifest or lockfile, and the only third-party code is the CDN scripts and the Google Fonts stylesheet (no SRI possible there for a stylesheet that varies by user agent, so I did not report it).</p><p>**Not verified (would need running or console access):**<br>- Whether the Maps key has HTTP-referrer and API restrictions in Google Cloud Console. The repository cannot show this.<br>- Which HTTP headers the production server sends. The README suggests <code>python -m http.server</code>, which sends no security headers, but the actual deployment is unknown.<br>- Whether the XSS is actually triggered in a browser. The finding is based on code reading.</p><p>**Out of my axis (not reported):** <code>setInterval(rafraichirStatut, 1000)</code> in <code>script.js</code> line 59 re-fetches <code>horaires.json</code> every second, which is a performance and Green IT problem. Also, <code>horaires.json</code> has no <code>ouvert</code> field update path, and <code>README.md</code> says &quot;ne pas déployer&quot;, which is worth noting for the functional axis.</p></details><details class="card"><summary>Green IT agent summary</summary><p>## Green IT audit: summary</p><p>**Examined:** all 7 text files in full (<code>index.html</code>, <code>script.js</code>, <code>style.css</code>, <code>README.md</code>, <code>horaires.json</code>, <code>img/separateur.svg</code>, <code>.gitattributes</code>), plus the inventory for the binary images (<code>devanture.png</code>, <code>logo.png</code>). There is no <code>package.json</code>, no server or build configuration, no server code and no scheduled task, so the server-side and dependency-manifest parts of the checklist do not apply. The minified bundles and source maps are absent. I did not run <code>search</code> because the files are short and every relevant line was already read.</p><p>**Findings reported (8):**<br>- **Critical:** <code>devanture.png</code> is a 3.83 MB PNG for a 1600×1100 photo shown at about 736 px wide. No WebP/AVIF and no srcset.<br>- **Major:** <code>logo.png</code> is 775 kB at 600×600, displayed at 120 px.<br>- **Major:** <code>horaires.json</code> is polled every second, indefinitely, for a 19-byte static value.<br>- **Major:** unminified jQuery 3.7.1 is loaded render-blocking from a CDN for three DOM calls.<br>- **Major:** the full Google Maps JS API is loaded on every visit to show one fixed address.<br>- **Major:** Google Fonts loads Playfair across its full weight range and six Roboto weights, but the CSS only uses default weights.<br>- **Minor:** no <code>width</code>/<code>height</code> attributes on the images.<br>- **Minor (repository-wide):** no compression or cache configuration; the only documented server is <code>python -m http.server</code>.</p><p>**Out of my axis (passed to the other agents):**<br>- The Google API key in <code>script.js</code> line 1 (gitleaks hit), and the key is also exposed to the browser through the Maps script URL.<br>- <code>innerHTML</code> built from the <code>prenom</code> URL parameter (<code>script.js</code> lines 13-14), an XSS risk.<br>- The Maps and jQuery CDN hosts are also a supply-chain and privacy concern.</p><p>**Not verified (needs a browser or the deployed server):**<br>- The real transfer size of jQuery (I cited about 280 kB uncompressed from general knowledge, not measured) and of the Maps and Fonts requests.<br>- Actual HTTP headers (compression, ETag, Cache-Control) of the served files.<br>- Whether the browser&#39;s cache already reduces the repeated <code>horaires.json</code> requests, and the rendering cost of the layout shifts.<br>- The CNUMR best-practice numbers: I did not have the référentiel text, so I cited the criteria by theme rather than inventing BP numbers. They should be checked against the official list before the report is issued.</p></details>
+<p class="muted">Cost of the audit: 27 model requests in 110 s, 207,652 input tokens (including 110,306 read from the cache) and 50,075 output tokens.</p>
+<details class="card"><summary>Inventory given to the agents</summary><pre><code>Repository: audit-00-echauffement (commit 21e195e)
+9 files, 4.59 MB in total (excluding .git and node_modules).
+
+## Files
+- .gitattributes — 32 B, 3 lines
+- horaires.json — 19 B, 2 lines
+- img/devanture.png — 3.83 MB, binary, image 1600×1100 px
+- img/logo.png — 775.2 kB, binary, image 600×600 px
+- img/separateur.svg — 196 B, 2 lines
+- index.html — 2.1 kB, 67 lines
+- README.md — 267 B, 14 lines
+- script.js — 1.6 kB, 61 lines
+- style.css — 967 B, 81 lines
+
+## npm manifests
+No package.json.
+
+## gitleaks (secret detection)
+- script.js:1 — gcp-api-key — Uncovered a GCP API key, which could lead to unauthorized access to Google Cloud services and data breaches.
+
+## npm audit (known vulnerabilities of the dependencies)
+Note: no package.json with dependencies: npm audit not applicable.</code></pre></details>
+</main>
+</body>
+</html>
