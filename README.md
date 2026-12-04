@@ -17,7 +17,8 @@ directory contains:
 - `REPORT.html`: the same report as a single self-contained page (no script, no external resource), with
   filters by axis and severity. GitHub shows its source, not the page: download it to read it;
 - `findings.json`: the retained and rejected findings, as data;
-- `inventory.md`: the inventory given to the agents, followed by the facts computed for the Green IT agent;
+- `inventory.md`: the inventory given to the agents, followed by the facts computed for the Security and Green IT
+  agents;
 - `traces/`: for each agent, the prompts sent, all its tool calls and its answers.
 
 Test runs on the training repositories. The Haiku runs are baselines to compare a checklist change against:
@@ -52,6 +53,12 @@ demanding. The delivered reports will be generated with `claude-opus-5-5`:
       generated code, package.json, gitleaks, npm audit
       accessibility pre-scan: page outlines with their   src/accessibility.ts
       includes, unnamed elements, focus, contrast ratios
+      facts for one agent only, leads to check:
+      - Security: Express routes with their full path   src/security.ts
+        and middleware, user input reaching dangerous
+        calls, server settings, risky patterns
+      - Green IT: dependency usage, third-party         src/green.ts
+        resources, server delivery, calls in loops
              │
    2. ONE AGENT PER AXIS, in parallel                   src/agents.ts
       ┌──────────────┬──────────────┬──────────────┐    src/prompts.ts
