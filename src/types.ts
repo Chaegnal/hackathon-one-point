@@ -58,9 +58,26 @@ export const FindingSchema = z.object({
     description: z
         .string()
         .describe(
-            'What is wrong and its concrete impact, in 1 to 3 sentences. Mention the other occurrences if any.'
+            'What is wrong and who it affects, in plain words: 1 or 2 short sentences, at most 40 words. Do not repeat the title or the extract. Other occurrences as line numbers only, e.g. "Also lines 12 and 30."'
         ),
-    fix: z.string().describe('Concrete fix, with a code example when useful.')
+    fix_code: z
+        .string()
+        .nullable()
+        .describe(
+            'The corrected code, ready to paste: code only, no prose, no Markdown fence. Always whole statements or elements: when the faulty statement spans several lines (e.g. an assignment continued on the next line, a multi-line tag), give all of its lines fixed, never a fragment that ends mid-statement. A shell command when the fix is one (e.g. "git rm --cached .env"). null only if no code applies.'
+        ),
+    fix_note: z
+        .string()
+        .nullable()
+        .describe(
+            'Only if the code is not self-explanatory: 1 or 2 short sentences, at most 30 words, on what the code changes or what else to do. null otherwise.'
+        ),
+    new_dependency: z
+        .string()
+        .nullable()
+        .describe(
+            'Name of the package, library or external service the fix adds to the project: the name only, no command and no version (e.g. "helmet", or "helmet, cors" for several). null if the fix only uses what the project already has.'
+        )
 });
 export type RawFinding = z.infer<typeof FindingSchema>;
 
@@ -74,7 +91,21 @@ export const VerdictSchema = z.object({
         .int()
         .nullable()
         .describe('Exact line number of the problem, or null if the finding is not about a line.'),
-    justification: z.string().describe('One or two factual sentences: what you checked and what you saw.')
+    justification: z
+        .string()
+        .describe('One short factual sentence, at most 30 words: what you checked and what you saw.'),
+    fix_code: z
+        .string()
+        .nullable()
+        .describe(
+            'Corrected fix code, ready to paste, only when the "fix_code" of the finding is wrong, incomplete or does not fit the surrounding code. null to keep it.'
+        ),
+    new_dependency: z
+        .string()
+        .nullable()
+        .describe(
+            'Only read when you give "fix_code": name of the package, library or external service your corrected code adds to the project, the name only. null if it adds none.'
+        )
 });
 
 /** Executive summary written from the retained findings. */
@@ -153,6 +184,12 @@ export interface Inventory {
     commit: string | null;
     /** Release of the audited commit (`git describe --tags`), or null when the repository has no tag. */
     release: string | null;
+    /**
+     * Web address of the audited commit's files, e.g. `https://github.com/owner/repo/blob/<sha>`: a file
+     * link is this base, the path and `#L<line>`. null when the remote is not on GitHub or GitLab, when no
+     * remote branch contains the audited commit, or when the tracked files have local changes.
+     */
+    fileUrlBase: string | null;
     files: RepoFile[];
     manifests: PackageManifest[];
     gitleaks: ToolResult<SecretLeak>;

@@ -21,7 +21,7 @@ import {
 } from './report.ts';
 import {maskSecrets, maskSecretsDeep} from './secrets.ts';
 import {AXES, AXIS_LABELS, type Config, type Finding, type Trace} from './types.ts';
-import {checkExtracts, verifyFindings} from './verification.ts';
+import {checkExtracts, checkNewDependencies, verifyFindings} from './verification.ts';
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -49,7 +49,21 @@ function writeJson(filePath: string, data: unknown): void {
     fs.writeFileSync(filePath, `${JSON.stringify(maskSecretsDeep(data), null, 2)}\n`);
 }
 
+/**
+ * Loads `.env` at the root of this project, when there is one, so the API key does not have to be exported
+ * in every terminal. Variables already set in the environment win. The file is ignored by git.
+ */
+function loadEnvFile(): void {
+    const envFile = path.join(PROJECT_ROOT, '.env');
+    if (!fs.existsSync(envFile)) {
+        return;
+    }
+    // Node does not override a variable that is already set.
+    process.loadEnvFile(envFile);
+}
+
 async function main(): Promise<void> {
+    loadEnvFile();
     const {values, positionals} = parseArgs({
         allowPositionals: true,
         options: {
@@ -142,6 +156,7 @@ async function main(): Promise<void> {
     const axisTraces: Trace[] = axisResults.map((result) => result.trace);
 
     checkExtracts(inventory, findings);
+    checkNewDependencies(inventory, findings);
     const missingExtracts = findings.filter((finding) => finding.isExtractFound === false).length;
     console.log(
         `▶ Extract check: ${missingExtracts} extract(s) not found out of ${findings.length} findings`
