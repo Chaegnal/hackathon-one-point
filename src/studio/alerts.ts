@@ -11,7 +11,7 @@ import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {AXES, AXIS_LABELS, type Axis, type Finding} from '../types.ts';
-import {compareFindings, listRuns, readRun, type RunDetail} from './runs.ts';
+import {compareFindings, listRuns, readRun, type RunDetail, type RunSummary} from './runs.ts';
 
 export type AlertLevel = 'critical' | 'warning' | 'info';
 
@@ -96,10 +96,16 @@ function secretFindings(findings: Finding[]): Finding[] {
     );
 }
 
-function previousRun(reportsRoot: string, repository: string, run: string): RunDetail | null {
-    const runs = listRuns(reportsRoot).filter((candidate) => candidate.repository === repository);
-    const index = runs.findIndex((candidate) => candidate.run === run);
-    const previous = index >= 0 ? runs[index + 1] : undefined;
+/** The run before `run` in its repository, read in full. `runs` is the output of listRuns: most recent first. */
+function previousRun(
+    reportsRoot: string,
+    repository: string,
+    run: string,
+    runs: RunSummary[]
+): RunDetail | null {
+    const ofRepository = runs.filter((candidate) => candidate.repository === repository);
+    const index = ofRepository.findIndex((candidate) => candidate.run === run);
+    const previous = index >= 0 ? ofRepository[index + 1] : undefined;
 
     return previous ? readRun(reportsRoot, repository, previous.run) : null;
 }
@@ -109,7 +115,20 @@ export function summarizeOutcome(reportsRoot: string, repository: string, run: s
     if (!current) {
         return null;
     }
-    const previous = previousRun(reportsRoot, repository, run);
+
+    return compareWithPrevious(
+        reportsRoot,
+        current,
+        previousRun(reportsRoot, repository, run, listRuns(reportsRoot))
+    );
+}
+
+function compareWithPrevious(
+    reportsRoot: string,
+    current: RunDetail,
+    previous: RunDetail | null
+): RunOutcome {
+    const {repository, run} = current;
     const comparison = previous ? compareFindings(previous.findings, current.findings) : null;
     const gradeChanges = previous
         ? AXES.filter((axis) => previous.axes[axis].grade !== current.axes[axis].grade).map((axis) => ({
@@ -137,6 +156,7 @@ export function summarizeOutcome(reportsRoot: string, repository: string, run: s
 }
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+const enumeration = new Intl.ListFormat('en', {type: 'conjunction'});
 const route = (...parts: string[]) => `#/${parts.map(encodeURIComponent).join('/')}`;
 
 /** The alerts of the latest run of every repository, most serious first. */
@@ -145,8 +165,10 @@ export function listAlerts(
     repositoryRoots: Record<string, string>,
     commitsSince: CommitsSince = gitCommitsSince
 ): Alert[] {
+    // Read once: listing the runs parses every findings.json of the reports folder.
+    const runs = listRuns(reportsRoot);
     const latest = new Map<string, string>();
-    for (const run of listRuns(reportsRoot)) {
+    for (const run of runs) {
         if (!latest.has(run.repository)) {
             latest.set(run.repository, run.run);
         }
@@ -158,8 +180,8 @@ export function listAlerts(
             continue;
         }
         const id = (kind: Alert['kind']) => `${repository}/${run}/${kind}`;
-        const outcome = summarizeOutcome(reportsRoot, repository, run)!;
-        const previous = previousRun(reportsRoot, repository, run);
+        const previous = previousRun(reportsRoot, repository, run, runs);
+        const outcome = compareWithPrevious(reportsRoot, current, previous);
 
         const drops = outcome.gradeChanges.filter((change) => change.after > change.before);
         const gateLost = outcome.previousGatePassed === true && !outcome.gatePassed;
@@ -167,7 +189,7 @@ export function listAlerts(
             const parts = [
                 outcome.newCritical > 0 ? `${plural(outcome.newCritical, 'new critical problem')}` : '',
                 ...drops.map((change) => `${change.label} ${change.before} → ${change.after}`),
-                gateLost ? 'the quality gate failed again' : ''
+                gateLost ? 'the quality gate no longer passes' : ''
             ].filter(Boolean);
             alerts.push({
                 id: id('regression'),
@@ -189,7 +211,11 @@ export function listAlerts(
                 kind: 'incomplete',
                 level: 'warning',
                 title: 'Incomplete audit',
-                detail: `The ${outcome.failedAxes.join(' and ')} agent failed: its grade only counts the problems found before the error.`,
+                detail: `${
+                    outcome.failedAxes.length === 1
+                        ? `The ${outcome.failedAxes[0]} agent failed: its grade only counts`
+                        : `The ${enumeration.format(outcome.failedAxes)} agents failed: their grades only count`
+                } the problems found before the error.`,
                 action: {label: 'Audit again', href: route('new', repository)}
             });
         }

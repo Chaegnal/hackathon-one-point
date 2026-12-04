@@ -2422,6 +2422,8 @@ ${gradeHelp()}`;
             }
             function paintAlerts() {
                 const active = activeAlerts();
+                // Ids dismissed on older runs are still stored: only the alerts listed now count.
+                const hidden = allAlerts.length - active.length;
                 const button = document.getElementById('alerts-button');
                 const isCritical = active.some((alert) => alert.level === 'critical');
                 button.innerHTML = `${icon('bell', '1.15rem')}<span class="bell-count${isCritical ? ' critical' : ''}" aria-hidden="true">${active.length || ''}</span>`;
@@ -2444,7 +2446,7 @@ ${gradeHelp()}`;
                               )
                               .join('')
                         : '<p class="muted">No alert: nothing needs your attention in the latest audits.</p>'
-                }${dismissed.size ? `<p class="footer"><button type="button" class="link-button" id="restore-alerts">Show the ${plural(dismissed.size, 'dismissed alert')} again</button></p>` : ''}`;
+                }${hidden ? `<p class="footer"><button type="button" class="link-button" id="restore-alerts">Show the ${plural(hidden, 'dismissed alert')} again</button></p>` : ''}`;
                 for (const list of document.querySelectorAll('[data-alerts-for]'))
                     list.innerHTML = cardAlerts(list.dataset.alertsFor);
                 for (const slot of document.querySelectorAll('[data-page-alerts]'))
@@ -2473,10 +2475,13 @@ ${gradeHelp()}`;
                 if (dismiss) {
                     dismissed.add(dismiss.dataset.dismiss);
                     saveDismissed();
-                    const inPanel = dismiss.closest('#alerts-panel');
+                    // The dismissed button is gone after the repaint: focus goes to what follows it, or to the bell.
+                    const container = dismiss.closest('#alerts-panel, [data-page-alerts]');
                     paintAlerts();
                     announce('Alert dismissed.');
-                    if (inPanel) document.getElementById('alerts-panel').querySelector('a, button')?.focus();
+                    (
+                        container?.querySelector('a, button') ?? document.getElementById('alerts-button')
+                    ).focus();
                     return;
                 }
                 if (event.target.closest?.('#restore-alerts')) {
@@ -2760,13 +2765,16 @@ ${workflowGraph(audit)}`;
                         parts.push(`${change.label} ${change.before} → ${change.after}`);
                     if (!parts.length) parts.push('no change in the problems');
                 }
-                if (o.failedAxes.length) parts.push(`${o.failedAxes.join(' and ')} incomplete`);
+                if (o.failedAxes.length)
+                    parts.push(
+                        `${new Intl.ListFormat('en', {type: 'conjunction'}).format(o.failedAxes)} incomplete`
+                    );
                 const gate = o.gatePassed
                     ? o.previousGatePassed === false
                         ? 'The quality gate passes now.'
                         : 'Quality gate passed.'
                     : o.previousGatePassed
-                      ? 'The quality gate failed again.'
+                      ? 'The quality gate no longer passes.'
                       : `Quality gate failed (${plural(o.critical, 'critical problem')}).`;
                 return `${parts.join(', ')}. ${gate}`;
             }

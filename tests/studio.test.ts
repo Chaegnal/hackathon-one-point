@@ -325,7 +325,10 @@ test('listAlerts and summarizeOutcome: regression, incomplete axis, secret and o
         alerts.map((alert) => `${alert.level} ${alert.kind}`),
         ['critical regression', 'critical secret', 'warning incomplete', 'info outdated']
     );
-    assert.equal(alerts[0]!.detail, '1 new critical problem, Security A → C, the quality gate failed again.');
+    assert.equal(
+        alerts[0]!.detail,
+        '1 new critical problem, Security A → C, the quality gate no longer passes.'
+    );
     assert.equal(alerts[0]!.action.href, '#/compare/shop/2026-12-04_10-00-00Z/2026-12-04_11-00-00Z');
     assert.equal(
         alerts[0]!.id,
