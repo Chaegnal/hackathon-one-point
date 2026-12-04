@@ -36,6 +36,8 @@ Test runs on the warm-up repository (the evaluated repositories are not audited 
    1. INVENTORY (code, no model)                        src/inventory.ts
       file tree, weights, image dimensions,
       generated code, package.json, gitleaks, npm audit
+      accessibility pre-scan: page outlines with their   src/accessibility.ts
+      includes, unnamed elements, focus, contrast ratios
              │
    2. ONE AGENT PER AXIS, in parallel                   src/agents.ts
       ┌──────────────┬──────────────┬──────────────┐    src/prompts.ts
@@ -59,6 +61,9 @@ A few design choices:
 - **Measurable facts are not asked of the model.** The weight of an image, the presence of a lockfile, a
   secret detected by gitleaks or a known CVE come from deterministic tools. Agents start from these facts
   and check them in the code.
+- **Contrast ratios are computed, not estimated.** The accessibility pre-scan parses the CSS (variables, ancestor
+  backgrounds, large text threshold) and the templates (EJS includes resolved per page). The agent quotes the ratio
+  and checks the context; a pair whose background is only assumed is marked as a lead, not a fact.
 - **Short, verifiable checklists** per axis, taken from the standards, rather than a vague instruction.
   There is one file per axis in [src/checklists/](src/checklists/); the method and the severity scale shared
   by the three agents are in [src/prompts.ts](src/prompts.ts).
