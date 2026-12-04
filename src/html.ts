@@ -15,8 +15,6 @@ import {
     describeAxisFailure,
     formatExtract,
     formatFixCode,
-    HISTORY_LEAKS_ADVICE,
-    HISTORY_LEAKS_TITLE,
     sumUsage,
     type ReportData
 } from './report.ts';
@@ -350,35 +348,14 @@ function renderRejected(rejected: Finding[]): string {
 </table></div>`;
 }
 
-/** Secrets that only `gitleaks git` found: reported by the code, since no current file holds them. */
-function renderHistoryLeaks(inventory: Inventory): string {
-    const leaks = inventory.gitleaksHistory.results;
-    if (leaks.length === 0) {
-        return '';
-    }
-    const rows = leaks
-        .map(
-            (leak) =>
-                `<tr><td><code>${escapeHtml(leak.file)}:${leak.line}</code></td><td>${escapeHtml(leak.rule)}</td><td><code>${escapeHtml(leak.commit)}</code> (${escapeHtml(leak.date)})</td></tr>`
-        )
-        .join('');
-
-    return `<h3 id="history-leaks">${HISTORY_LEAKS_TITLE} <span class="section-count">— ${leaks.length}</span></h3>
-<p>${escapeHtml(HISTORY_LEAKS_ADVICE)}</p>
-<div class="table-card card"><table>
-<thead><tr><th scope="col">File</th><th scope="col">Secret type</th><th scope="col">Added in commit</th></tr></thead>
-<tbody>${rows}</tbody>
-</table></div>`;
-}
-
 function renderMethod(data: ReportData): string {
     const {inventory, axisTraces} = data;
     const notes: string[] = [];
     if (!inventory.gitleaks.isAvailable) {
         notes.push(`gitleaks did not run: ${inventory.gitleaks.note}.`);
     }
-    // When gitleaks did not run at all, the line above already says why.
-    if (inventory.gitleaks.isAvailable && inventory.gitleaksHistory.note) {
+    // When gitleaks is missing, both scans fail for the same reason: the line above already says it.
+    if (inventory.gitleaksHistory.note && inventory.gitleaksHistory.note !== inventory.gitleaks.note) {
         notes.push(`gitleaks on the git history: ${inventory.gitleaksHistory.note}.`);
     }
     if (inventory.npmAudit.note) {
@@ -448,9 +425,7 @@ export function renderHtmlReport(data: ReportData): string {
                 ? findings.map((finding) => renderFinding(finding, inventory)).join('\n')
                 : '<p class="muted">No finding retained on this axis.</p>';
 
-        const historyLeaks = axis === 'security' ? renderHistoryLeaks(inventory) : '';
-
-        return `<section data-axis="${axis}"><h2 id="axis-${axis}">${AXIS_LABELS[axis]} <span class="section-count">— ${findings.length} finding${findings.length > 1 ? 's' : ''}</span></h2>\n${warning}${body}${historyLeaks}</section>`;
+        return `<section data-axis="${axis}"><h2 id="axis-${axis}">${AXIS_LABELS[axis]} <span class="section-count">— ${findings.length} finding${findings.length > 1 ? 's' : ''}</span></h2>\n${warning}${body}</section>`;
     }).join('\n');
     const chips = [
         inventory.release ? `Release <strong>${escapeHtml(inventory.release)}</strong>` : '',

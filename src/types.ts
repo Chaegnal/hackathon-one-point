@@ -128,6 +128,11 @@ export interface Finding extends RawFinding {
     justification: string | null;
     /** Optional severity proposed by the axis agent, set when the verifier changed it. */
     initialSeverity?: Severity;
+    /**
+     * Built by code from the git history, not by an axis agent: its file no longer holds the secret, so the
+     * extract check, the link to the file and `read_file` do not apply to it.
+     */
+    history?: {commit: string; date: string; gitPath: string};
 }
 
 export interface RepoFile {
@@ -167,12 +172,14 @@ export interface SecretLeak {
     description: string;
 }
 
-/** Secret found by `gitleaks git` in a past commit and no longer in the current files. */
+/** Secret found by `gitleaks git` in a past commit and no longer in the committed files. */
 export interface HistoryLeak extends SecretLeak {
     /** Short hash of the oldest commit that added the secret. */
     commit: string;
     /** Date of that commit, `YYYY-MM-DD`. */
     date: string;
+    /** Path at that commit, relative to the top of the git repository: the argument of `git show`. */
+    gitPath: string;
 }
 
 export interface Vulnerability {

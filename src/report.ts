@@ -142,11 +142,11 @@ function formatLocation(finding: Finding, repositoryLabel: string): string {
 }
 
 /**
- * Web link to the quoted line in the audited commit, or null when the remote is unknown or the file is
- * not tracked by git (the link would lead nowhere).
+ * Web link to the quoted line in the audited commit, or null when the remote is unknown, the file is not
+ * tracked by git or was deleted (a finding of the git history): the link would lead nowhere.
  */
 export function buildFileUrl(inventory: Inventory, finding: Finding): string | null {
-    if (!inventory.fileUrlBase || finding.file === null) {
+    if (!inventory.fileUrlBase || finding.file === null || finding.history) {
         return null;
     }
     const file = inventory.files.find((candidate) => candidate.path === finding.file);
@@ -226,41 +226,6 @@ export function formatExtract(extract: string): string {
 }
 
 const escapeTableCell = (text: string): string => text.replace(/\|/g, '\\|').replace(/\n+/g, ' ');
-
-/** Inline code that stays whole when the text holds backticks: the fence is longer than any run inside. */
-export function formatCodeSpan(text: string): string {
-    const longestRun = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
-    const fence = '`'.repeat(longestRun + 1);
-    const padding = longestRun > 0 ? ' ' : '';
-
-    return `${fence}${padding}${text}${padding}${fence}`;
-}
-
-export const HISTORY_LEAKS_TITLE = 'Secrets removed but still in the git history';
-export const HISTORY_LEAKS_ADVICE =
-    'These secrets are no longer in the files tracked by git, but a later commit does not erase them: anyone who can clone the repository reads them in the history. Revoke and replace each one; rewriting the history (git filter-repo) only helps once it is revoked.';
-
-/** Secrets that only `gitleaks git` found: reported by the code, since no current file holds them. */
-function renderHistoryLeaksSection(inventory: Inventory): string[] {
-    const leaks = inventory.gitleaksHistory.results;
-    if (leaks.length === 0) {
-        return [];
-    }
-
-    return [
-        `### ${HISTORY_LEAKS_TITLE} — ${leaks.length}`,
-        '',
-        HISTORY_LEAKS_ADVICE,
-        '',
-        '| File | Secret type | Added in commit |',
-        '|---|---|---|',
-        ...leaks.map(
-            (leak) =>
-                `| ${formatCodeSpan(`${escapeTableCell(leak.file)}:${leak.line}`)} | ${escapeTableCell(leak.rule)} | ${formatCodeSpan(escapeTableCell(leak.commit))} (${escapeTableCell(leak.date)}) |`
-        ),
-        ''
-    ];
-}
 
 /** Masks secrets and indents the following lines so that code blocks stay inside the list item. */
 const formatListItemText = (text: string): string =>
@@ -463,8 +428,8 @@ function renderMethodSection(inventory: Inventory, axisTraces: Trace[]): string[
     if (!inventory.gitleaks.isAvailable) {
         lines.push(`- gitleaks did not run: ${inventory.gitleaks.note}.`);
     }
-    // When gitleaks did not run at all, the line above already says why.
-    if (inventory.gitleaks.isAvailable && inventory.gitleaksHistory.note) {
+    // When gitleaks is missing, both scans fail for the same reason: the line above already says it.
+    if (inventory.gitleaksHistory.note && inventory.gitleaksHistory.note !== inventory.gitleaks.note) {
         lines.push(`- gitleaks on the git history: ${inventory.gitleaksHistory.note}.`);
     }
     if (inventory.npmAudit.note) {
@@ -553,9 +518,6 @@ export function renderReport(data: ReportData): string {
         }
         for (const finding of axisFindings) {
             lines.push(renderFinding(finding, inventory), '');
-        }
-        if (axis === 'security') {
-            lines.push(...renderHistoryLeaksSection(inventory));
         }
     }
 

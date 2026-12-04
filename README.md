@@ -104,9 +104,12 @@ A few design choices:
   `findings.json` and in the traces. This masking relies on usual patterns: it does not cover every way of
   writing a secret.
 - **A deleted secret is still leaked.** gitleaks also scans the history of the audited commit
-  (`gitleaks git`). A secret committed then deleted is no longer in the tracked files, so no agent can quote
-  it: the report lists it in the Security section as "removed but still in the history", with the commit
-  that added it. A local copy in an untracked file (a `.env` taken out of git) does not hide it.
+  (`gitleaks git`). A secret committed then deleted is no longer in the committed files, so no agent can
+  quote it: the code turns it into a critical Security finding, with the commit that added it. It counts in
+  the grade and the quality gate like any finding, and the contradicting agent reads the deleted file as it
+  was in that commit (secret masked) to reject a false positive. "Deleted" means absent from every committed
+  file of the repository, not only of the audited folder; a local copy in an untracked file (a `.env` taken
+  out of git) does not hide it.
 
 ## Running an audit
 

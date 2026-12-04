@@ -1,7 +1,7 @@
 /**
  * Secrets of the git history: `gitleaks git` finds a secret committed then deleted, the inventory keeps
- * only those that are no longer in the files, and both reports list them as "removed but still in the
- * history".
+ * only those that are no longer committed anywhere in the repository, and each one becomes a Security
+ * finding: graded, gated and verified like the others.
  */
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
@@ -9,11 +9,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {after, test} from 'node:test';
+import {createHistoryTools, historyLeakFindings} from '../src/history.ts';
 import {renderHtmlReport} from '../src/html.ts';
 import {buildInventory, formatInventory, selectHistoryLeaks} from '../src/inventory.ts';
-import {formatCodeSpan, HISTORY_LEAKS_TITLE, renderReport, type ReportData} from '../src/report.ts';
+import {numberFindings, renderReport, type ReportData} from '../src/report.ts';
 import {maskSecrets} from '../src/secrets.ts';
-import {emptyUsage, type Inventory} from '../src/types.ts';
+import {grade, qualityGate} from '../src/studio/runs.ts';
+import {emptyUsage, type Finding, type Inventory} from '../src/types.ts';
+import {checkExtracts} from '../src/verification.ts';
 
 // Built at run time so that this file does not hold a secret that a scanner of this repository would flag.
 const REMOVED_SECRET = ['AKIA', 'Z3MSJV4WWNKWW5FG'].join('');
@@ -71,7 +74,7 @@ function commitAll(root: string, message: string, date: string): string {
     return git(root, 'rev-parse', 'HEAD').trim();
 }
 
-function reportData(inventory: Inventory): ReportData {
+function reportData(inventory: Inventory, retained: Finding[] = []): ReportData {
     return {
         inventory,
         inventoryText: formatInventory(inventory),
@@ -82,7 +85,7 @@ function reportData(inventory: Inventory): ReportData {
             isNpmAuditEnabled: false,
             maxIterations: 1
         },
-        retained: [],
+        retained,
         rejected: [],
         summary: null,
         axisTraces: [],
@@ -121,10 +124,18 @@ test('a secret still in the files is not reported again from the history', () =>
                 Date: '2026-01-02T00:00:00Z'
             }
         ],
-        {root: '/repo', gitTopLevel: '/repo', currentSecrets: new Set(['still-here'])}
+        {root: '/repo', gitTopLevel: '/repo', isStillCommitted: (secret) => secret === 'still-here'}
     );
     assert.deepEqual(leaks, [
-        {file: 'old.js', line: 3, rule: 'r', description: 'd', commit: 'bbbbbbb', date: '2026-01-02'}
+        {
+            file: 'old.js',
+            line: 3,
+            rule: 'r',
+            description: 'd',
+            commit: 'bbbbbbb',
+            date: '2026-01-02',
+            gitPath: 'old.js'
+        }
     ]);
 });
 
@@ -136,7 +147,7 @@ test('a secret added in several commits is reported once, at its oldest commit',
             {...entry, Commit: 'a'.repeat(40), Date: '2026-01-01T00:00:00Z'},
             {...entry, RuleID: 'other-rule', Commit: 'b'.repeat(40), Date: '2026-02-01T00:00:00Z'}
         ],
-        {root: '/repo', gitTopLevel: '/repo', currentSecrets: new Set()}
+        {root: '/repo', gitTopLevel: '/repo', isStillCommitted: () => false}
     );
     assert.deepEqual(
         leaks.map((leak) => [leak.rule, leak.commit, leak.date]),
@@ -162,11 +173,11 @@ test('history paths are made relative to an audited sub-directory, others and no
             {...entry, File: 'other-app/key.js'},
             {...entry, File: 'app/node_modules/lib/key.js'}
         ],
-        {root: '/repo/app', gitTopLevel: '/repo', currentSecrets: new Set()}
+        {root: '/repo/app', gitTopLevel: '/repo', isStillCommitted: () => false}
     );
     assert.deepEqual(
-        leaks.map((leak) => leak.file),
-        ['src/key.js']
+        leaks.map((leak) => [leak.file, leak.gitPath]),
+        [['src/key.js', 'app/src/key.js']]
     );
 });
 
@@ -189,21 +200,19 @@ test('outside a git repository, the history is not scanned', () => {
     assert.deepEqual(inventory.gitleaksHistory.results, []);
 });
 
-test('the reports list no history section when the history holds no removed secret', () => {
+test('a history without removed secret gives no finding', () => {
     const root = makeDirectory();
     fs.writeFileSync(path.join(root, 'index.js'), 'console.log(1);\n');
     git(root, 'init', '-q');
     commitAll(root, 'init', '2026-01-01T00:00:00Z');
     const inventory = buildInventory(root, {isNpmAuditEnabled: false});
-    const data = reportData(inventory);
-    assert.doesNotMatch(renderReport(data), new RegExp(HISTORY_LEAKS_TITLE));
-    assert.doesNotMatch(renderHtmlReport(data), new RegExp(HISTORY_LEAKS_TITLE));
+    assert.deepEqual(historyLeakFindings(inventory), []);
 });
 
 test(
-    'a secret committed then deleted is reported as removed but still in the history',
+    'a secret committed then deleted becomes a Security finding of the history',
     {skip: !isGitleaksInstalled && 'gitleaks is not installed'},
-    () => {
+    async () => {
         const root = makeDirectory();
         git(root, 'init', '-q');
         fs.writeFileSync(path.join(root, 'old-config.js'), `const awsKey = "${REMOVED_SECRET}";\n`);
@@ -235,38 +244,83 @@ test(
         assert.match(
             formatInventory(inventory),
             new RegExp(
-                `- old-config\\.js:1 — aws-access-token — added in commit ${addingCommit.slice(0, 7)} \\(2026-01-15\\), no longer in the tracked files`
+                `- old-config\\.js:1 — aws-access-token — added in commit ${addingCommit.slice(0, 7)} \\(2026-01-15\\), no longer in the committed files`
             )
         );
 
-        const data = reportData(inventory);
+        // A finding of the Security axis, that the extract check does not reject although its file is gone.
+        const findings = historyLeakFindings(inventory);
+        findings.forEach((finding, index) => (finding.id = `C${index + 1}`));
+        checkExtracts(inventory, findings);
+        assert.equal(findings.length, 1);
+        const [finding] = findings;
+        assert.equal(finding?.axis, 'security');
+        assert.equal(finding?.severity, 'critical');
+        assert.equal(finding?.status, 'unverified');
+        assert.equal(finding?.file, 'old-config.js');
+        assert.equal(finding?.line, 1);
+        assert.deepEqual(finding?.history, {
+            commit: addingCommit.slice(0, 7),
+            date: '2026-01-15',
+            gitPath: 'old-config.js'
+        });
+        assert.match(finding?.fix_code ?? '', /git filter-repo --invert-paths --path old-config\.js/);
+
+        // The verifier reads the deleted file as it was, with the secret masked.
+        const tool = createHistoryTools(inventory, findings, () => {}).find(
+            (candidate) => candidate.name === 'read_history_file'
+        );
+        const read = String(await tool?.run({id: 'C1'}, undefined as never));
+        assert.match(read, new RegExp(`^old-config\\.js in commit ${addingCommit.slice(0, 7)}`));
+        assert.match(read, /1\tconst awsKey = "AKI\*+";/);
+        assert.doesNotMatch(read, new RegExp(REMOVED_SECRET));
+        assert.match(
+            String(await tool?.run({id: 'C9'}, undefined as never)),
+            /^Error: "C9" is not a finding of the git history\. Valid identifiers: C1\./
+        );
+
+        // In the report, it is a numbered Security finding, without a link to a file that no longer exists.
+        const {retained} = numberFindings(findings);
+        const data = reportData(inventory, retained);
         const markdown = renderReport(data);
-        const securityStart = markdown.indexOf('## Security');
-        const historyStart = markdown.indexOf(`### ${HISTORY_LEAKS_TITLE} — 1`);
-        assert.ok(
-            securityStart >= 0 && historyStart > securityStart,
-            'the history section is in the Security section'
-        );
-        assert.match(
-            markdown,
-            new RegExp(
-                `\\| \`old-config\\.js:1\` \\| aws-access-token \\| \`${addingCommit.slice(0, 7)}\` \\(2026-01-15\\) \\|`
-            )
-        );
+        assert.match(markdown, /### SEC-01 · 🔴 Critical · Secret removed from the files but still readable/);
+        assert.match(markdown, /- \*\*Where:\*\* `old-config\.js:1`\n/);
         assert.doesNotMatch(markdown, new RegExp(`${REMOVED_SECRET}|${CURRENT_SECRET}`));
-
-        const html = renderHtmlReport(data);
-        assert.match(
-            html,
-            new RegExp(
-                `<h3 id="history-leaks">${HISTORY_LEAKS_TITLE} <span class="section-count">— 1</span></h3>`
-            )
-        );
-        assert.match(html, /<section data-axis="security">[\s\S]*id="history-leaks"[\s\S]*<\/section>/);
-        assert.match(html, /<td><code>old-config\.js:1<\/code><\/td><td>aws-access-token<\/td>/);
-        assert.doesNotMatch(html, new RegExp(`${REMOVED_SECRET}|${CURRENT_SECRET}`));
+        assert.doesNotMatch(renderHtmlReport(data), new RegExp(`${REMOVED_SECRET}|${CURRENT_SECRET}`));
     }
 );
+
+test('a secret of the history lowers the Security grade and fails the quality gate', () => {
+    const inventory = {
+        gitleaksHistory: {
+            isAvailable: true,
+            note: null,
+            results: [
+                {
+                    file: 'old.js',
+                    line: 2,
+                    rule: 'aws-access-token',
+                    description: 'AWS key',
+                    commit: 'abcdef1',
+                    date: '2026-01-15',
+                    gitPath: 'old.js'
+                }
+            ]
+        }
+    } as Inventory;
+    const counts = {critical: 0, major: 0, minor: 0};
+    for (const finding of historyLeakFindings(inventory)) {
+        counts[finding.severity]++;
+    }
+    const security = {counts, ...grade(counts)};
+    const clean = {counts: {critical: 0, major: 0, minor: 0}, ...grade({critical: 0, major: 0, minor: 0})};
+    assert.notEqual(security.grade, 'A');
+    assert.equal(
+        qualityGate({accessibility: clean, security, 'green-it': clean}).passed,
+        false,
+        'a repository with a secret in its history does not pass the gate'
+    );
+});
 
 test('two commits of the same day are ordered by their full timestamp', () => {
     const entry = {Secret: 's', File: 'a.js', StartLine: 1, RuleID: 'r', Description: 'd'};
@@ -275,17 +329,12 @@ test('two commits of the same day are ordered by their full timestamp', () => {
             {...entry, Commit: 'b'.repeat(40), Date: '2026-01-01T18:00:00Z'},
             {...entry, Commit: 'a'.repeat(40), Date: '2026-01-01T09:00:00Z'}
         ],
-        {root: '/repo', gitTopLevel: '/repo', currentSecrets: new Set()}
+        {root: '/repo', gitTopLevel: '/repo', isStillCommitted: () => false}
     );
     assert.deepEqual(
         leaks.map((leak) => leak.commit),
         ['aaaaaaa']
     );
-});
-
-test('a file name with backticks stays inside its Markdown code span', () => {
-    assert.equal(formatCodeSpan('a.js:1'), '`a.js:1`');
-    assert.equal(formatCodeSpan('b`x.js:1'), '`` b`x.js:1 ``');
 });
 
 test(
@@ -330,6 +379,27 @@ test(
         git(root, 'add', 'wip.js');
         git(root, 'stash', '-q');
         const inventory = buildInventory(root, {isNpmAuditEnabled: false});
+        assert.equal(inventory.gitleaksHistory.isAvailable, true);
+        assert.deepEqual(inventory.gitleaksHistory.results, []);
+    }
+);
+
+test(
+    'a secret moved to another folder of the repository is not reported as removed',
+    {skip: !isGitleaksInstalled && 'gitleaks is not installed'},
+    () => {
+        const top = makeDirectory();
+        git(top, 'init', '-q');
+        fs.mkdirSync(path.join(top, 'app'));
+        fs.mkdirSync(path.join(top, 'shared'));
+        fs.writeFileSync(path.join(top, 'app', 'config.js'), `const awsKey = "${REMOVED_SECRET}";\n`);
+        commitAll(top, 'add key', '2026-01-15T10:00:00Z');
+        git(top, 'mv', 'app/config.js', 'shared/config.js');
+        fs.writeFileSync(path.join(top, 'app', 'index.js'), 'console.log(1);\n');
+        commitAll(top, 'move the key out of app', '2026-02-01T10:00:00Z');
+
+        // Audit of app/ only: the key is still committed in shared/, it was not removed.
+        const inventory = buildInventory(path.join(top, 'app'), {isNpmAuditEnabled: false});
         assert.equal(inventory.gitleaksHistory.isAvailable, true);
         assert.deepEqual(inventory.gitleaksHistory.results, []);
     }
