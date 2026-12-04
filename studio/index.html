@@ -781,6 +781,21 @@
             .fix .label {
                 color: var(--pass);
             }
+            .fix .code {
+                background: var(--surface);
+            }
+            .fix .code .scroll {
+                padding: 0.35rem 0;
+            }
+            .issue .body .fix > * + * {
+                margin-top: 0.6rem;
+            }
+            .fix .dependency {
+                padding: 0.45rem 0.75rem;
+                border-radius: 8px;
+                background: var(--major-soft);
+                color: var(--major);
+            }
             .code {
                 border: 1px solid var(--border);
                 border-radius: 10px;
@@ -1212,7 +1227,7 @@ ${[
     <div class="body">
         <div><span class="label">Problem</span><p>${esc(finding.description)}</p></div>
         <div class="code-slot" data-file="${esc(finding.file ?? '')}" data-line="${finding.line ?? ''}">${finding.extract ? extractBlock(finding) : ''}</div>
-        <div class="fix"><span class="label">How to fix</span><p>${esc(finding.fix)}</p></div>
+        ${fixBlock(finding)}
         <div class="links">
             ${href ? `<a href="${esc(href)}">Open in VS Code</a>` : ''}
             ${finding.rule ? `<span>${esc(finding.rule)}</span>` : ''}
@@ -1220,6 +1235,38 @@ ${[
             ${finding.justification ? `<details><summary>Verifier's note</summary><p>${finding.initialSeverity ? `Severity changed from ${esc(finding.initialSeverity)}. ` : ''}${esc(finding.justification)}</p></details>` : ''}
         </div>
     </div></details>`;
+            }
+            /** Blank edges removed and the indentation shared by every line dropped, as in the report. */
+            function dedent(code) {
+                const lines = String(code ?? '').split('\n');
+                while (lines.length && !lines[0].trim()) lines.shift();
+                while (lines.length && !lines.at(-1).trim()) lines.pop();
+                const indents = lines.filter((line) => line.trim()).map((line) => /^\s*/.exec(line)[0]);
+                let shared = indents[0] ?? '';
+                for (const indent of indents) {
+                    let length = 0;
+                    while (length < shared.length && shared[length] === indent[length]) length++;
+                    shared = shared.slice(0, length);
+                }
+                return lines.map((line) => line.slice(line.trim() ? shared.length : 0));
+            }
+            /**
+             * Fix of a finding. Recent runs give the code to paste (fix_code), an optional note (fix_note) and
+             * the package the fix adds (new_dependency); older runs give one text (fix).
+             */
+            function fixBlock(finding) {
+                const lines = dedent(finding.fix_code);
+                const note = String(finding.fix_note ?? finding.fix ?? '').trim();
+                const code = lines.length
+                    ? `<div class="code"><div class="scroll" tabindex="0" role="region" aria-label="Corrected code"><table><tbody>${lines
+                          .map((line) => `<tr><td>${esc(line)}</td></tr>`)
+                          .join('')}</tbody></table></div></div>`
+                    : '';
+                const dependency = finding.new_dependency
+                    ? `<p class="dependency"><strong>New dependency:</strong> this fix adds <code>${esc(finding.new_dependency)}</code> to the project.</p>`
+                    : '';
+                const body = `${code}${note ? `<p>${esc(note)}</p>` : ''}${dependency}`;
+                return `<div class="fix"><span class="label">How to fix</span>${body || '<p>No fix given.</p>'}</div>`;
             }
             function extractBlock(finding) {
                 return `<div class="code"><div class="name">Code quoted by the audit</div><div class="scroll" tabindex="0" role="region" aria-label="Code quoted by the audit"><table><tbody>${String(
