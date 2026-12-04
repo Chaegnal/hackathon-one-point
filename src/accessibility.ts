@@ -67,6 +67,12 @@ const LIVE_ROLES = /^(status|alert|log|timer|marquee|progressbar)$/;
 // A script that writes into an element found by its id: getElementById / querySelector('#id') / jQuery('#id').
 const ELEMENT_ALIAS =
     /(?:var|let|const)\s+(\w+)\s*=\s*document\s*\.\s*(?:getElementById\(\s*['"]([\w-]+)['"]|querySelector\(\s*['"]#([\w-]+)['"])\s*\)/g;
+// What changes an element once it is held in a variable: a property assignment (not a comparison) or a class change.
+const ELEMENT_WRITE =
+    '(?:(?:textContent|innerHTML|innerText|outerHTML|className)\\s*\\+?=(?!=)|classList\\s*\\.\\s*(?:add|remove|toggle|replace)\\s*\\()';
+const CHILD_LOOKUP = '(?:querySelectorAll|querySelector|children|getElementsBy\\w+)\\b';
+// How far a write may be from the lookup it follows, inside the same statement.
+const MAX_STATEMENT_LENGTH = 300;
 const DYNAMIC_WRITES = [
     /getElementById\(\s*['"]([\w-]+)['"]\s*\)\s*\.\s*(textContent|innerHTML|innerText|outerHTML)\s*\+?=/g,
     /querySelector\(\s*['"]#([\w-]+)['"]\s*\)\s*\.\s*(textContent|innerHTML|innerText|outerHTML)\s*\+?=/g,
@@ -79,6 +85,8 @@ const TAG = /<([a-zA-Z][a-zA-Z0-9-]*)\b((?:<%[\s\S]*?%>|\{\{[\s\S]*?\}\}|\{[^{}]
 const EJS_INCLUDE = /<%[-=_]?\s*include\s*\(?\s*['"]?([^'")\s%]+)['"]?/g;
 const COMMENT = /<!--[\s\S]*?-->/g;
 const TEMPLATE_EXPRESSION = /<%|\{\{|\{[^}]*\}/;
+// Whole template expressions, to tell them from the text around them.
+const TEMPLATE_EXPRESSIONS = /<%[\s\S]*?%>|\{\{[\s\S]*?\}\}|\{[^}]*\}/g;
 const INTERACTIVE_ROLES = /^(button|link|checkbox|menuitem|tab|switch|option|radio)$/;
 
 // ---------------------------------------------------------------------------
@@ -722,13 +730,36 @@ function scanCss(files: Array<{file: string; source: string}>): {
 // ---------------------------------------------------------------------------
 
 /**
- * Elements whose content a script replaces, without aria-live or a live role: a screen reader is not told
- * that the content changed (search results, form messages, live scores, carousels).
+ * First write through a variable that holds an element: `zone.textContent = …`, `zone.classList.add(…)`, or a
+ * write on its children, either chained in the same statement (`zone.querySelectorAll(…).forEach(… className = …)`)
+ * or through a second variable (`var points = zone.querySelectorAll(…)` then `points.forEach(… className = …)`).
+ * Reads (`zone.classList.contains(…)`, `zone.className === …`) are not writes. Returns the offset, or null.
  */
-function scanDynamicContent(
-    markup: Array<{file: string; source: string}>,
-    scripts: Array<{file: string; source: string}>
-): AccessibilityFact[] {
+function findWriteThroughVariable(code: string, name: string): number | null {
+    const statement = `[^;]{0,${MAX_STATEMENT_LENGTH}}?`;
+    const direct = new RegExp(
+        `\\b${name}\\s*\\.\\s*(?:${ELEMENT_WRITE}|${CHILD_LOOKUP}${statement}\\.\\s*${ELEMENT_WRITE})`
+    ).exec(code);
+    const offsets: number[] = direct ? [direct.index] : [];
+    const children = new RegExp(
+        `(?:var|let|const)\\s+(\\w+)\\s*=\\s*${name}\\s*\\.\\s*${CHILD_LOOKUP}[^;\\n]*`,
+        'g'
+    );
+    for (const child of code.matchAll(children)) {
+        const after = child.index + child[0].length;
+        const write = new RegExp(`\\b${child[1]}\\b${statement}\\.\\s*${ELEMENT_WRITE}`).exec(
+            code.slice(after)
+        );
+        if (write) {
+            offsets.push(after + write.index);
+        }
+    }
+
+    return offsets.length > 0 ? Math.min(...offsets) : null;
+}
+
+/** Ids of the elements a script writes into, with the location of each write. */
+function collectDynamicWrites(scripts: Array<{file: string; source: string}>): Map<string, string[]> {
     const writes = new Map<string, string[]>();
     const record = (id: string, file: string, source: string, offset: number) => {
         const location = `${file}:${lineAt(source, offset)}`;
@@ -740,20 +771,32 @@ function scanDynamicContent(
                 record(match[1], file, source, match.index);
             }
         }
-        // The same writes through a variable: `var zone = document.getElementById("x")` then `zone.textContent = …`,
-        // or a change of the content or classes of its children (`zone.querySelectorAll(…)…className = …`).
+        // The same writes through a variable: `var zone = document.getElementById("x")` then `zone.textContent = …`.
         for (const alias of source.matchAll(ELEMENT_ALIAS)) {
-            const [, name, id] = alias;
-            const uses = new RegExp(
-                `\\b${name}\\s*\\.\\s*(?:(?:textContent|innerHTML|innerText|outerHTML|className)\\s*\\+?=|classList\\s*\\.|(?:querySelectorAll|querySelector|children|getElementsBy\\w+)\\b[^;]*?[\\s\\S]{0,300}?(?:textContent|innerHTML|className|classList))`,
-                'g'
-            );
-            for (const use of source.slice(alias.index + alias[0].length).matchAll(uses)) {
-                record(id, file, source, alias.index + alias[0].length + use.index);
-                break;
+            const name = alias[1];
+            const id = alias[2] ?? alias[3];
+            const start = alias.index + alias[0].length;
+            // The variable holds this element until its name is declared again (another function, another element).
+            const next = new RegExp(`\\b(?:var|let|const)\\s+${name}\\s*=`).exec(source.slice(start));
+            const scope = source.slice(start, next ? start + next.index : undefined);
+            const offset = findWriteThroughVariable(scope, name);
+            if (offset !== null) {
+                record(id, file, source, start + offset);
             }
         }
     }
+
+    return writes;
+}
+
+/**
+ * Elements whose content a script replaces, without aria-live or a live role: a screen reader is not told
+ * that the content changed (search results, form messages, live scores, carousels).
+ */
+function scanDynamicContent(
+    markup: Array<{file: string; source: string}>,
+    writes: Map<string, string[]>
+): AccessibilityFact[] {
     const facts: AccessibilityFact[] = [];
     for (const {file, source} of markup) {
         const text = source.replace(COMMENT, blankOut);
@@ -785,7 +828,8 @@ function scanDynamicContent(
  */
 function scanColorOnly(
     markup: Array<{file: string; source: string}>,
-    styles: Array<{file: string; source: string}>
+    styles: Array<{file: string; source: string}>,
+    writes: Map<string, string[]>
 ): AccessibilityFact[] {
     // Class combinations (".place.libre") that set a solid background color.
     const colored: Array<{classes: string[]; selector: string; color: string; location: string}> = [];
@@ -818,18 +862,25 @@ function scanColorOnly(
         )) {
             const attributes = match[2];
             const classValue = getAttribute(attributes, 'class');
+            const id = getAttribute(attributes, 'id');
             if (
                 !classValue ||
                 hasAccessibleNameAttribute(attributes) ||
-                getAttribute(attributes, 'aria-hidden') === 'true'
+                getAttribute(attributes, 'aria-hidden') === 'true' ||
+                /^(presentation|none)$/.test(getAttribute(attributes, 'role') ?? '') ||
+                // An empty element a script fills is a container, not a colored mark.
+                (id !== null && writes.has(id))
             ) {
                 continue;
             }
-            // In a template expression, only the quoted words are class names.
-            const quoted = [...classValue.matchAll(/['"]([^'"]+)['"]/g)].map((quote) => quote[1]);
+            // Class names are the words written outside a template expression, and the quoted words inside one.
+            const expressions = classValue.match(TEMPLATE_EXPRESSIONS) ?? [];
+            const quoted = expressions.flatMap((expression) =>
+                [...expression.matchAll(/['"]([^'"]+)['"]/g)].map((quote) => quote[1])
+            );
             const classes = new Set(
-                (TEMPLATE_EXPRESSION.test(classValue) ? quoted : [classValue]).flatMap((value) =>
-                    value.split(/\s+/)
+                [classValue.replace(TEMPLATE_EXPRESSIONS, ' '), ...quoted].flatMap((value) =>
+                    value.trim().split(/\s+/)
                 )
             );
             const matches = colored.filter((entry) => entry.classes.every((name) => classes.has(name)));
@@ -957,13 +1008,15 @@ export function scanAccessibility(root: string, files: RepoFile[]): Accessibilit
         }
     }
 
+    const writes = collectDynamicWrites(scripts);
+
     return {
         pages,
         facts: [
             ...facts,
             ...css.facts,
-            ...scanDynamicContent(markupSources, scripts),
-            ...scanColorOnly(markupSources, styles),
+            ...scanDynamicContent(markupSources, writes),
+            ...scanColorOnly(markupSources, styles, writes),
             ...scanMotion(styles, scripts)
         ].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
         contrasts: css.contrasts,
