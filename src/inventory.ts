@@ -4,9 +4,6 @@
  * Walks the repository, measures the files, spots generated code, reads the
  * npm manifests and runs the specialized tools (gitleaks, npm audit). Agents
  * receive this result as their starting point: these are facts, not guesses.
- *
- * The inventory text is written in French because it is given to the agents
- * and appended to the report.
  */
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -208,8 +205,8 @@ function runGitleaks(root: string): ToolResult<SecretLeak> {
         return {
             isAvailable: false,
             note: isMissing
-                ? "gitleaks n'est pas installé sur cette machine"
-                : `échec de gitleaks : ${(error as Error).message}`,
+                ? 'gitleaks is not installed on this machine'
+                : `gitleaks failed: ${(error as Error).message}`,
             results: []
         };
     } finally {
@@ -219,14 +216,14 @@ function runGitleaks(root: string): ToolResult<SecretLeak> {
 
 function describeAdvisoryFix(fixAvailable: unknown): string {
     if (fixAvailable === true) {
-        return 'correctif disponible (npm audit fix)';
+        return 'fix available (npm audit fix)';
     }
     if (!fixAvailable) {
-        return 'aucun correctif publié';
+        return 'no fix published';
     }
     const fix = fixAvailable as {name: string; version: string; isSemVerMajor?: boolean};
 
-    return `correctif : ${fix.name}@${fix.version}${fix.isSemVerMajor ? ' (montée de version majeure)' : ''}`;
+    return `fix: ${fix.name}@${fix.version}${fix.isSemVerMajor ? ' (major version bump)' : ''}`;
 }
 
 /**
@@ -300,16 +297,16 @@ function runNpmAudit(root: string, manifests: PackageManifest[]): ToolResult<Vul
             }
             auditedManifests++;
         } catch (error) {
-            failures.push(`${manifest.path} : ${(error as Error).message.split('\n')[0]}`);
+            failures.push(`${manifest.path}: ${(error as Error).message.split('\n')[0]}`);
         } finally {
             fs.rmSync(temporaryDirectory, {recursive: true, force: true});
         }
     }
     let note: string | null = null;
     if (failures.length > 0) {
-        note = `npm audit a échoué pour ${failures.join(' ; ')}`;
+        note = `npm audit failed for ${failures.join('; ')}`;
     } else if (auditedManifests === 0) {
-        note = 'aucun package.json avec des dépendances : npm audit sans objet';
+        note = 'no package.json with dependencies: npm audit not applicable';
     }
 
     return {isAvailable: auditedManifests > 0, note, results};
@@ -328,7 +325,7 @@ export function buildInventory(root: string, options: {isNpmAuditEnabled: boolea
         gitleaks: runGitleaks(root),
         npmAudit: options.isNpmAuditEnabled
             ? runNpmAudit(root, manifests)
-            : {isAvailable: false, note: 'npm audit désactivé (--no-npm-audit)', results: []}
+            : {isAvailable: false, note: 'npm audit disabled (--no-npm-audit)', results: []}
     };
 }
 
@@ -363,32 +360,32 @@ export function readLines(inventory: Inventory, filePath: string): string[] | nu
 
 export function formatBytes(bytes: number): string {
     if (bytes < 1024) {
-        return `${bytes} o`;
+        return `${bytes} B`;
     }
     if (bytes < 1024 * 1024) {
-        return `${(bytes / 1024).toFixed(1)} Ko`;
+        return `${(bytes / 1024).toFixed(1)} kB`;
     }
 
-    return `${(bytes / 1024 / 1024).toFixed(2)} Mo`;
+    return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
 }
 
 /** One-line description of a file, shared by the inventory text and the `list_files` tool. */
 export function describeFile(file: RepoFile): string {
     const notes: string[] = [formatBytes(file.bytes)];
     if (file.lineCount !== null) {
-        notes.push(`${file.lineCount} lignes`);
+        notes.push(`${file.lineCount} lines`);
     }
     if (file.isBinary) {
-        notes.push('binaire');
+        notes.push('binary');
     }
     if (file.image) {
         notes.push(`image ${file.image.width}×${file.image.height} px`);
     }
     if (file.isGenerated) {
-        notes.push('GÉNÉRÉ');
+        notes.push('GENERATED');
     }
     if (file.isGitTracked === false) {
-        notes.push('non suivi par git');
+        notes.push('not tracked by git');
     }
 
     return `${file.path} — ${notes.join(', ')}`;
@@ -423,9 +420,9 @@ function formatFileSection(inventory: Inventory): string[] {
         const totalBytes = group.reduce((sum, member) => sum + member.bytes, 0);
         const heaviest = [...group].sort((a, b) => b.bytes - a.bytes).slice(0, 5);
         lines.push(
-            `- ${directory}/ — ${group.length} fichiers GÉNÉRÉS, ${formatBytes(totalBytes)} ; les plus lourds : ${heaviest
+            `- ${directory}/ — ${group.length} GENERATED files, ${formatBytes(totalBytes)}; the heaviest: ${heaviest
                 .map((member) => `${member.path} (${formatBytes(member.bytes)})`)
-                .join(', ')}. Détail via l'outil list_files.`
+                .join(', ')}. Details with the list_files tool.`
         );
     }
 
@@ -435,32 +432,32 @@ function formatFileSection(inventory: Inventory): string[] {
 function formatDependencies(dependencies: Record<string, string>): string {
     const entries = Object.entries(dependencies).map(([name, version]) => `${name}@${version}`);
 
-    return entries.join(', ') || 'aucune';
+    return entries.join(', ') || 'none';
 }
 
 function formatNpmAuditSection(npmAudit: ToolResult<Vulnerability>): string[] {
     const lines: string[] = [];
     if (npmAudit.note) {
-        lines.push(`Note : ${npmAudit.note}.`);
+        lines.push(`Note: ${npmAudit.note}.`);
     }
     if (npmAudit.isAvailable && npmAudit.results.length === 0) {
-        lines.push('Aucune vulnérabilité connue.');
+        lines.push('No known vulnerability.');
     }
     const direct = npmAudit.results.filter((vulnerability) => vulnerability.isDirect);
     const transitive = npmAudit.results.filter((vulnerability) => !vulnerability.isDirect);
     if (direct.length > 0) {
-        lines.push('Dépendances directes (déclarées dans le package.json) :');
+        lines.push('Direct dependencies (declared in the package.json):');
     }
     for (const vulnerability of direct) {
         lines.push(
             `- ${vulnerability.packageName} ${vulnerability.range} — ${vulnerability.severity} — ${
-                vulnerability.titles.join(' ; ') || '—'
+                vulnerability.titles.join('; ') || '—'
             } — ${vulnerability.fix} [${vulnerability.manifest}]`
         );
     }
     if (transitive.length > 0) {
         lines.push(
-            `Dépendances transitives vulnérables (tirées par les précédentes) : ${transitive
+            `Vulnerable transitive dependencies (pulled by the previous ones): ${transitive
                 .map((vulnerability) => `${vulnerability.packageName} (${vulnerability.severity})`)
                 .join(', ')}.`
         );
@@ -473,30 +470,30 @@ function formatNpmAuditSection(npmAudit: ToolResult<Vulnerability>): string[] {
 export function formatInventory(inventory: Inventory): string {
     const totalBytes = inventory.files.reduce((sum, file) => sum + file.bytes, 0);
     const lines: string[] = [
-        `Dépôt : ${inventory.name}${inventory.commit ? ` (commit ${inventory.commit})` : ''}`,
-        `${inventory.files.length} fichiers, ${formatBytes(totalBytes)} au total (hors .git et node_modules).`,
+        `Repository: ${inventory.name}${inventory.commit ? ` (commit ${inventory.commit})` : ''}`,
+        `${inventory.files.length} files, ${formatBytes(totalBytes)} in total (excluding .git and node_modules).`,
         '',
-        '## Fichiers',
+        '## Files',
         ...formatFileSection(inventory),
         '',
-        '## Manifestes npm'
+        '## npm manifests'
     ];
     if (inventory.manifests.length === 0) {
-        lines.push('Aucun package.json.');
+        lines.push('No package.json.');
     }
     for (const manifest of inventory.manifests) {
         lines.push(
-            `- ${manifest.path} (${manifest.name ?? 'sans nom'}) — lockfile ${manifest.lockfile ? `présent (${manifest.lockfile})` : 'ABSENT'}`,
+            `- ${manifest.path} (${manifest.name ?? 'unnamed'}) — lockfile ${manifest.lockfile ? `present (${manifest.lockfile})` : 'MISSING'}`,
             `  - dependencies : ${formatDependencies(manifest.dependencies)}`,
             `  - devDependencies : ${formatDependencies(manifest.devDependencies)}`
         );
     }
 
-    lines.push('', '## gitleaks (détection de secrets)');
+    lines.push('', '## gitleaks (secret detection)');
     if (!inventory.gitleaks.isAvailable) {
-        lines.push(`Non exécuté : ${inventory.gitleaks.note}.`);
+        lines.push(`Not run: ${inventory.gitleaks.note}.`);
     } else if (inventory.gitleaks.results.length === 0) {
-        lines.push("Aucun secret détecté par gitleaks (ce qui ne prouve pas qu'il n'y en a pas).");
+        lines.push('No secret detected by gitleaks (which does not prove there is none).');
     }
     for (const leak of inventory.gitleaks.results) {
         lines.push(`- ${leak.file}:${leak.line} — ${leak.rule} — ${leak.description}`);
@@ -504,7 +501,7 @@ export function formatInventory(inventory: Inventory): string {
 
     lines.push(
         '',
-        '## npm audit (vulnérabilités connues des dépendances)',
+        '## npm audit (known vulnerabilities of the dependencies)',
         ...formatNpmAuditSection(inventory.npmAudit)
     );
 

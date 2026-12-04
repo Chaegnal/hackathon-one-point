@@ -86,7 +86,7 @@ async function main(): Promise<void> {
     fs.mkdirSync(tracesDirectory, {recursive: true});
     fs.writeFileSync(
         path.join(outputDirectory, 'inventory.md'),
-        `# Inventaire — ${inventory.name}\n\n${inventoryText}\n`
+        `# Inventory — ${inventory.name}\n\n${inventoryText}\n`
     );
 
     console.log(`▶ Axis agents (${config.model}, effort ${config.effort})`);

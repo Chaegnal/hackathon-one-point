@@ -56,7 +56,7 @@ export function checkExtracts(inventory: Inventory, findings: Finding[]): void {
         const file = findFile(inventory, finding.file);
         if (!file) {
             finding.status = 'rejected';
-            finding.justification = `Rejet automatique : le fichier « ${finding.file} » n'existe pas dans le dépôt.`;
+            finding.justification = `Automatic rejection: the file "${finding.file}" does not exist in the repository.`;
             continue;
         }
         finding.file = file.path;
@@ -116,14 +116,12 @@ async function verifyGroup(
         rule: finding.rule,
         description: finding.description
     }));
-    const scope = group[0]?.file
-        ? `portant sur le fichier « ${group[0].file} »`
-        : 'portant sur le dépôt dans son ensemble';
+    const scope = group[0]?.file ? `about the file "${group[0].file}"` : 'about the repository as a whole';
 
     return runAgent(client, config, {
         agent: agentName,
         system: VERIFIER_SYSTEM_PROMPT,
-        instruction: `Vérifie les ${group.length} constats suivants ${scope}.\n\n<constats>\n${JSON.stringify(list, null, 2)}\n</constats>`,
+        instruction: `Verify the following ${group.length} findings ${scope}.\n\n<findings>\n${JSON.stringify(list, null, 2)}\n</findings>`,
         tools: (journal) => [
             ...createReadTools(inventory, journal),
             betaZodTool({

@@ -1,98 +1,95 @@
 # hackathon-one-point
 
-Agent d'audit de dépôt de code sur trois axes : **accessibilité**, **sécurité** et **green IT**.
-On lui donne le chemin d'un dépôt cloné ; il l'explore seul et écrit un rapport Markdown où chaque
-mauvaise pratique est classée par axe, avec une sévérité, le fichier et la ligne, et une piste de correction.
+Code repository audit agent covering three axes: **accessibility**, **security** and **green IT**.
+Give it the path of a cloned repository; it explores it on its own and writes a Markdown report in which
+every bad practice is sorted by axis, with a severity, the file and line, and a suggested fix.
 
-Projet réalisé pour le hackathon Epitech × onepoint du 4 décembre 2026.
+Built for the Epitech × onepoint hackathon of December 4, 2026.
 
-## Les rapports
+## Reports
 
-Chaque audit écrit un dossier `reports/<nom-du-dépôt>/` qui contient :
+Each audit writes a `reports/<repository-name>/` directory that contains:
 
-- `REPORT.md` : le rapport d'audit ;
-- `findings.json` : les constats retenus et rejetés, en données ;
-- `inventory.md` : l'inventaire fourni aux agents ;
-- `traces/` : pour chaque agent, les prompts envoyés, tous ses appels d'outils et ses réponses.
+- `REPORT.md`: the audit report;
+- `findings.json`: the retained and rejected findings, as data;
+- `inventory.md`: the inventory given to the agents;
+- `traces/`: for each agent, the prompts sent, all its tool calls and its answers.
 
-## Comment ça marche
+## How it works
 
 ```
-        dépôt cloné
+      cloned repository
              │
-   1. INVENTAIRE (code, sans modèle)                    src/inventory.ts
-      arborescence, poids, dimensions des images,
-      code généré, package.json, gitleaks, npm audit
+   1. INVENTORY (code, no model)                        src/inventory.ts
+      file tree, weights, image dimensions,
+      generated code, package.json, gitleaks, npm audit
              │
-   2. UN AGENT PAR AXE, en parallèle                    src/agents.ts
+   2. ONE AGENT PER AXIS, in parallel                   src/agents.ts
       ┌──────────────┬──────────────┬──────────────┐    src/prompts.ts
-      │ Accessibilité│   Sécurité   │   Green IT   │    src/tools.ts
+      │ Accessibility│   Security   │   Green IT   │    src/tools.ts
       │ RGAA / WCAG  │    OWASP     │ RGESN / CNUMR│
       └──────────────┴──────────────┴──────────────┘
-      outils : list_files, read_file, search, report_finding
+      tools: list_files, read_file, search, report_finding
              │
-   3. VÉRIFICATION                                      src/verification.ts
-      a. contrôle automatique : l'extrait cité existe-t-il
-         dans le fichier ? la ligne est recalée dessus
-      b. agent contradicteur : relit le code et confirme,
-         corrige ou rejette chaque constat
+   3. VERIFICATION                                      src/verification.ts
+      a. automatic check: is the quoted extract in the
+         file? the line number is realigned on it
+      b. contradicting agent: reads the code again and
+         confirms, corrects or rejects each finding
              │
-   4. RAPPORT                                           src/report.ts
-      tri par axe et sévérité, synthèse, REPORT.md      src/secrets.ts
+   4. REPORT                                            src/report.ts
+      sorted by axis and severity, summary, REPORT.md   src/secrets.ts
 ```
 
-Quelques choix de conception :
+A few design choices:
 
-- **Les faits mesurables ne sont pas demandés au modèle.** Le poids d'une image, la présence d'un
-  lockfile, un secret détecté par gitleaks ou une CVE connue viennent d'outils déterministes. Les agents
-  partent de ces faits et les vérifient dans le code.
-- **Des listes de contrôle courtes et vérifiables** par axe, tirées des référentiels, plutôt qu'une
-  consigne vague. Elles sont dans [src/prompts.ts](src/prompts.ts).
-- **Un constat doit citer sa preuve.** Chaque constat porte la copie exacte d'une ligne du fichier. Le code
-  la recherche dans le fichier : un fichier inexistant entraîne un rejet automatique, et un extrait
-  introuvable est signalé au vérificateur.
-- **Un second agent cherche à contredire le premier.** Il relit le code autour de chaque constat et rejette
-  les faux positifs et les doublons. Les constats rejetés restent visibles en fin de rapport.
-- **Les agents ne peuvent que lire.** Leurs outils sont limités aux fichiers de l'inventaire ; le contenu
-  du dépôt audité est traité comme une donnée, jamais comme une consigne. Une recherche par expression
-  régulière qui ne termine pas est interrompue au bout de deux secondes.
-- **Les secrets ne sont pas republiés.** La valeur des secrets cités est masquée dans le rapport, dans
-  `findings.json` et dans les traces. Ce masquage repose sur des motifs usuels : il ne couvre pas toutes
-  les façons d'écrire un secret.
+- **Measurable facts are not asked of the model.** The weight of an image, the presence of a lockfile, a
+  secret detected by gitleaks or a known CVE come from deterministic tools. Agents start from these facts
+  and check them in the code.
+- **Short, verifiable checklists** per axis, taken from the standards, rather than a vague instruction.
+  They are in [src/prompts.ts](src/prompts.ts).
+- **A finding must quote its proof.** Each finding carries the exact copy of a line of the file. The code
+  looks for it in the file: a missing file causes an automatic rejection, and an extract that cannot be
+  found is flagged to the verifier.
+- **A second agent tries to contradict the first.** It reads the code around each finding again and
+  rejects false positives and duplicates. Rejected findings stay visible at the end of the report.
+- **Agents can only read.** Their tools are limited to the files of the inventory; the content of the
+  audited repository is treated as data, never as an instruction. A regular expression search that does
+  not finish is interrupted after two seconds.
+- **Secrets are not published again.** The value of quoted secrets is masked in the report, in
+  `findings.json` and in the traces. This masking relies on usual patterns: it does not cover every way of
+  writing a secret.
 
-Le code est en anglais. Les prompts et le rapport sont en français, puisque le rapport est lu par un jury
-francophone et s'appuie sur des référentiels français.
+## Running an audit
 
-## Lancer un audit
-
-Prérequis : Node.js (testé avec la version 24), un accès à l'API Claude, et de préférence
-[gitleaks](https://github.com/gitleaks/gitleaks) (`brew install gitleaks`). Sans gitleaks, l'audit tourne
-quand même et le rapport le signale.
+Requirements: Node.js (tested with version 24), access to the Claude API, and preferably
+[gitleaks](https://github.com/gitleaks/gitleaks) (`brew install gitleaks`). Without gitleaks, the audit
+still runs and the report says so.
 
 ```bash
 npm install
-export ANTHROPIC_API_KEY=...        # ou : ant auth login
+export ANTHROPIC_API_KEY=...        # or: ant auth login
 npm run audit -- ../repos/audit-finale
 ```
 
-| Option                 | Effet                                                                 |
-| ---------------------- | --------------------------------------------------------------------- |
-| `--output <directory>` | Dossier du rapport (défaut : `reports/<nom-du-dépôt>`)                |
-| `--model <id>`         | Modèle Claude (défaut : `claude-opus-5-5`, ou variable `AUDIT_MODEL`) |
-| `--effort <level>`     | `low`, `medium`, `high` (défaut), `xhigh` ou `max`                    |
-| `--no-verification`    | Ne pas lancer l'agent vérificateur                                    |
-| `--no-npm-audit`       | Ne pas lancer `npm audit` (utile hors ligne)                          |
+| Option                 | Effect                                                               |
+| ---------------------- | -------------------------------------------------------------------- |
+| `--output <directory>` | Report directory (default: `reports/<repository-name>`)              |
+| `--model <id>`         | Claude model (default: `claude-opus-5-5`, or `AUDIT_MODEL` variable) |
+| `--effort <level>`     | `low`, `medium`, `high` (default), `xhigh` or `max`                  |
+| `--no-verification`    | Do not run the verifier agent                                        |
+| `--no-npm-audit`       | Do not run `npm audit` (useful offline)                              |
 
-## Développement
+## Development
 
 ```bash
-npm test              # tests hors ligne : tout ce qui n'appelle pas le modèle
+npm test              # offline tests: everything that does not call the model
 npm run typecheck
 npm run format        # Prettier
 ```
 
-## Limites
+## Limits
 
-L'audit est statique : le code n'est ni exécuté ni rendu dans un navigateur. Les contrastes sont calculés
-à partir des couleurs déclarées dans les CSS, et les poids sont ceux des fichiers du dépôt, pas ceux d'une
-page chargée. `npm audit` interroge le registre npm et a donc besoin du réseau.
+The audit is static: the code is neither run nor rendered in a browser. Contrasts are computed from the
+colors declared in the CSS, and weights are those of the repository files, not those of a loaded page.
+`npm audit` queries the npm registry and therefore needs the network.

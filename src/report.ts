@@ -1,7 +1,5 @@
 /**
  * Step 4 — Summary and rendering of the Markdown report.
- *
- * The report is written in French: it is read by a French-speaking jury.
  */
 import Anthropic from '@anthropic-ai/sdk';
 import {zodOutputFormat} from '@anthropic-ai/sdk/helpers/zod';
@@ -101,7 +99,7 @@ export async function writeSummary(
             messages: [
                 {
                     role: 'user',
-                    content: `Dépôt : ${inventory.name}\n\n<constats>\n${JSON.stringify(list, null, 2)}\n</constats>`
+                    content: `Repository: ${inventory.name}\n\n<findings>\n${JSON.stringify(list, null, 2)}\n</findings>`
                 }
             ],
             output_config: {effort: config.effort, format: zodOutputFormat(SummarySchema)}
@@ -135,23 +133,23 @@ const formatListItemText = (text: string): string =>
 
 function describeVerification(finding: Finding): string {
     if (finding.status !== 'confirmed') {
-        return "non vérifié (la relecture n'a pas rendu de verdict sur ce constat)";
+        return 'not verified (the review gave no verdict on this finding)';
     }
     const severityChange = finding.initialSeverity
-        ? ` (sévérité revue : ${SEVERITY_LABELS[finding.initialSeverity]} → ${SEVERITY_LABELS[finding.severity]})`
+        ? ` (severity revised: ${SEVERITY_LABELS[finding.initialSeverity]} → ${SEVERITY_LABELS[finding.severity]})`
         : '';
     const justification = finding.justification ? ` — ${formatListItemText(finding.justification)}` : '';
 
-    return `confirmé par relecture${severityChange}${justification}`;
+    return `confirmed by review${severityChange}${justification}`;
 }
 
 function renderFinding(finding: Finding): string {
     const lines: string[] = [
         `### ${finding.id} · ${SEVERITY_LABELS[finding.severity]} · ${finding.title}`,
         '',
-        `- **Où :** ${formatLocation(finding, 'dépôt dans son ensemble')}`,
-        `- **Règle :** ${finding.rule}`,
-        `- **Constat :** ${formatListItemText(finding.description)}`
+        `- **Where:** ${formatLocation(finding, 'repository as a whole')}`,
+        `- **Rule:** ${finding.rule}`,
+        `- **Finding:** ${formatListItemText(finding.description)}`
     ];
     if (finding.extract) {
         const extract = maskSecrets(finding.extract.trim().split('\n')[0] ?? '').slice(
@@ -159,7 +157,7 @@ function renderFinding(finding: Finding): string {
             MAX_EXTRACT_CHARACTERS
         );
         lines.push(
-            '- **Extrait :**',
+            '- **Extract:**',
             '',
             `${LIST_ITEM_INDENT}\`\`\``,
             `${LIST_ITEM_INDENT}${extract}`,
@@ -167,8 +165,8 @@ function renderFinding(finding: Finding): string {
         );
     }
     lines.push(
-        `- **Correction :** ${formatListItemText(finding.fix)}`,
-        `- **Vérification :** ${describeVerification(finding)}`
+        `- **Fix:** ${formatListItemText(finding.fix)}`,
+        `- **Verification:** ${describeVerification(finding)}`
     );
 
     return lines.join('\n');
@@ -189,9 +187,9 @@ function sumUsage(usages: Usage[]): Usage {
 
 function renderSummarySection(retained: Finding[], summary: Summary | null): string[] {
     const lines: string[] = [
-        '## Synthèse',
+        '## Summary',
         '',
-        '| Axe | 🔴 Critique | 🟠 Majeure | 🟡 Mineure | Total |',
+        '| Axis | 🔴 Critical | 🟠 Major | 🟡 Minor | Total |',
         '|---|---:|---:|---:|---:|'
     ];
     for (const axis of AXES) {
@@ -210,20 +208,15 @@ function renderSummarySection(retained: Finding[], summary: Summary | null): str
         ''
     );
     if (summary) {
-        lines.push(summary.summary, '', '**Par où commencer :**', '');
+        lines.push(summary.summary, '', '**Where to start:**', '');
         summary.priorities.forEach((priority, index) => lines.push(`${index + 1}. ${priority}`));
         lines.push('');
     }
 
-    lines.push(
-        '**Sommaire des constats :**',
-        '',
-        '| Id | Sévérité | Constat | Emplacement |',
-        '|---|---|---|---|'
-    );
+    lines.push('**List of findings:**', '', '| Id | Severity | Finding | Location |', '|---|---|---|---|');
     for (const finding of retained) {
         lines.push(
-            `| ${finding.id} | ${SEVERITY_LABELS[finding.severity]} | ${escapeTableCell(finding.title)} | ${formatLocation(finding, 'dépôt')} |`
+            `| ${finding.id} | ${SEVERITY_LABELS[finding.severity]} | ${escapeTableCell(finding.title)} | ${formatLocation(finding, 'repository')} |`
         );
     }
     lines.push('');
@@ -236,16 +229,16 @@ function renderRejectedSection(rejected: Finding[]): string[] {
         return [];
     }
     const lines: string[] = [
-        '## Constats écartés par la vérification',
+        '## Findings rejected by the verification',
         '',
-        "Ces constats ont été proposés par un agent d'axe puis rejetés à la relecture. Ils sont listés par transparence : ils ne comptent pas dans la synthèse.",
+        'These findings were proposed by an axis agent then rejected by the review. They are listed for transparency: they do not count in the summary.',
         '',
-        '| Id | Axe | Constat proposé | Emplacement | Motif du rejet |',
+        '| Id | Axis | Proposed finding | Location | Reason for rejection |',
         '|---|---|---|---|---|'
     ];
     for (const finding of rejected) {
         lines.push(
-            `| ${finding.id} | ${AXIS_LABELS[finding.axis]} | ${escapeTableCell(finding.title)} | ${formatLocation(finding, 'dépôt')} | ${escapeTableCell(maskSecrets(finding.justification ?? '—'))} |`
+            `| ${finding.id} | ${AXIS_LABELS[finding.axis]} | ${escapeTableCell(finding.title)} | ${formatLocation(finding, 'repository')} | ${escapeTableCell(maskSecrets(finding.justification ?? '—'))} |`
         );
     }
     lines.push('');
@@ -255,18 +248,18 @@ function renderRejectedSection(rejected: Finding[]): string[] {
 
 function renderMethodSection(inventory: Inventory, axisTraces: Trace[]): string[] {
     const lines: string[] = [
-        '## Méthode et limites',
+        '## Method and limits',
         '',
-        '1. **Inventaire** (code, sans modèle) : arborescence, poids et dimensions des fichiers, repérage du code généré, manifestes npm, `gitleaks` et `npm audit`.',
-        '2. **Un agent par axe** : chacun explore le dépôt seul avec des outils de lecture (`list_files`, `read_file`, `search`) et une liste de contrôle tirée des référentiels (RGAA/WCAG, OWASP, RGESN/CNUMR).',
-        '3. **Vérification** : un contrôle automatique retrouve chaque extrait cité dans son fichier et recale le numéro de ligne ; puis un agent contradicteur relit le code et confirme, corrige ou rejette chaque constat.',
-        '4. **Rapport** : tri par axe et par sévérité, synthèse rédigée à partir des seuls constats retenus.',
+        '1. **Inventory** (code, no model): file tree, weight and dimensions of the files, detection of generated code, npm manifests, `gitleaks` and `npm audit`.',
+        '2. **One agent per axis**: each one explores the repository on its own with read tools (`list_files`, `read_file`, `search`) and a checklist taken from the standards (RGAA/WCAG, OWASP, RGESN/CNUMR).',
+        '3. **Verification**: an automatic check finds each quoted extract in its file and realigns the line number; then a contradicting agent reads the code again and confirms, corrects or rejects each finding.',
+        '4. **Report**: sorted by axis and severity, with a summary written from the retained findings only.',
         '',
-        "L'audit est statique : le code n'est ni exécuté ni rendu dans un navigateur. Les contrastes sont calculés à partir des couleurs déclarées dans les CSS, et les poids sont ceux des fichiers du dépôt, pas ceux d'une page chargée. Les valeurs des secrets cités sont masquées.",
+        'The audit is static: the code is neither run nor rendered in a browser. Contrasts are computed from the colors declared in the CSS, and weights are those of the repository files, not those of a loaded page. The values of the quoted secrets are masked.',
         ''
     ];
     if (!inventory.gitleaks.isAvailable) {
-        lines.push(`- gitleaks n'a pas été exécuté : ${inventory.gitleaks.note}.`);
+        lines.push(`- gitleaks did not run: ${inventory.gitleaks.note}.`);
     }
     if (inventory.npmAudit.note) {
         lines.push(`- ${inventory.npmAudit.note}.`);
@@ -274,16 +267,14 @@ function renderMethodSection(inventory: Inventory, axisTraces: Trace[]): string[
     for (const trace of axisTraces) {
         if (trace.stopReason === 'max_iterations') {
             lines.push(
-                `- L'agent \`${trace.agent}\` a atteint son plafond d'itérations : son exploration est peut-être incomplète.`
+                `- The \`${trace.agent}\` agent reached its iteration cap: its exploration may be incomplete.`
             );
         }
         if (trace.stopReason === 'refusal') {
-            lines.push(
-                `- L'agent \`${trace.agent}\` s'est arrêté sur un refus du modèle : son axe est incomplet.`
-            );
+            lines.push(`- The \`${trace.agent}\` agent stopped on a model refusal: its axis is incomplete.`);
         }
     }
-    lines.push('', '### Bilan des agents', '');
+    lines.push('', '### Agent summaries', '');
     for (const trace of axisTraces) {
         const texts = trace.events
             .filter((event) => event.type === 'text')
@@ -292,7 +283,7 @@ function renderMethodSection(inventory: Inventory, axisTraces: Trace[]): string[
         lines.push(
             `<details><summary>${axis ? AXIS_LABELS[axis] : trace.agent}</summary>`,
             '',
-            maskSecrets(texts.at(-1) ?? "_L'agent n'a pas rédigé de bilan._"),
+            maskSecrets(texts.at(-1) ?? '_The agent wrote no summary._'),
             '',
             '</details>',
             ''
@@ -317,18 +308,18 @@ export function renderReport(data: {
 }): string {
     const {inventory, config, retained, rejected, axisTraces, verificationTraces} = data;
     const verificationNote = config.isVerificationEnabled
-        ? ', chaque constat ayant été relu par un agent vérificateur'
-        : ', sans étape de vérification';
+        ? ', each finding having been reviewed by a verifier agent'
+        : ', without a verification step';
     const generatedAt = data.date
         .toISOString()
-        .replace('T', ' à ')
+        .replace('T', ' at ')
         .replace(/:\d{2}\.\d{3}Z$/, ' UTC');
     const lines: string[] = [
         `# Rapport d'audit — ${inventory.name}`,
         '',
-        '> Audit automatique sur trois axes : accessibilité, sécurité, green IT.  ',
-        `> Dépôt audité : \`${inventory.name}\`${inventory.commit ? ` (commit \`${inventory.commit}\`)` : ''} — ${inventory.files.length} fichiers.  `,
-        `> Généré le ${generatedAt} par des agents \`${config.model}\`${verificationNote}.`,
+        '> Automatic audit on three axes: accessibility, security, green IT.  ',
+        `> Audited repository: \`${inventory.name}\`${inventory.commit ? ` (commit \`${inventory.commit}\`)` : ''} — ${inventory.files.length} files.  `,
+        `> Generated on ${generatedAt} by \`${config.model}\` agents${verificationNote}.`,
         '',
         ...renderSummarySection(retained, data.summary)
     ];
@@ -336,11 +327,11 @@ export function renderReport(data: {
     for (const axis of AXES) {
         const axisFindings = retained.filter((finding) => finding.axis === axis);
         lines.push(
-            `## ${AXIS_LABELS[axis]} — ${axisFindings.length} constat${axisFindings.length > 1 ? 's' : ''}`,
+            `## ${AXIS_LABELS[axis]} — ${axisFindings.length} finding${axisFindings.length > 1 ? 's' : ''}`,
             ''
         );
         if (axisFindings.length === 0) {
-            lines.push('Aucun constat retenu sur cet axe.', '');
+            lines.push('No finding retained on this axis.', '');
         }
         for (const finding of axisFindings) {
             lines.push(renderFinding(finding), '');
@@ -354,13 +345,13 @@ export function renderReport(data: {
     );
     const totalInputTokens = total.inputTokens + total.cacheReadTokens + total.cacheWriteTokens;
     lines.push(
-        "### Coût de l'audit",
+        '### Cost of the audit',
         '',
-        `${total.requests} requêtes au modèle en ${Math.round(data.durationMs / 1000)} s : ${totalInputTokens.toLocaleString('fr-FR')} tokens en entrée (dont ${total.cacheReadTokens.toLocaleString('fr-FR')} relus depuis le cache) et ${total.outputTokens.toLocaleString('fr-FR')} tokens en sortie.`,
+        `${total.requests} model requests in ${Math.round(data.durationMs / 1000)} s: ${totalInputTokens.toLocaleString('en-US')} input tokens (including ${total.cacheReadTokens.toLocaleString('en-US')} read from the cache) and ${total.outputTokens.toLocaleString('en-US')} output tokens.`,
         '',
-        '## Annexe — inventaire du dépôt',
+        '## Appendix — repository inventory',
         '',
-        '<details><summary>Inventaire fourni aux agents</summary>',
+        '<details><summary>Inventory given to the agents</summary>',
         '',
         '```',
         data.inventoryText,

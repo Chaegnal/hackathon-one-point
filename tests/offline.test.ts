@@ -22,7 +22,7 @@ const INDEX_HTML = [
     '<html>',
     '<body>',
     '<div class="hero"><img src="a.png"></div>',
-    '<p>Bonjour</p>',
+    '<p>Hello</p>',
     '</div>',
     '</body>'
 ];
@@ -34,14 +34,14 @@ function makeFinding(overrides: Partial<Finding>): Finding {
         status: 'unverified',
         isExtractFound: null,
         justification: null,
-        title: 'Titre',
+        title: 'Title',
         severity: 'major',
         file: 'index.html',
         line: 1,
         extract: null,
         rule: 'OWASP A03:2021',
         description: 'Description.',
-        fix: 'Correction.',
+        fix: 'Fix.',
         ...overrides
     };
 }
@@ -77,7 +77,7 @@ test('a file with a non-ASCII name is seen as tracked by git', () => {
 
 test('a yarn lockfile is detected', () => {
     assert.equal(inventory.manifests[0]?.lockfile, 'yarn.lock');
-    assert.match(formatInventory(inventory), /lockfile présent \(yarn\.lock\)/);
+    assert.match(formatInventory(inventory), /lockfile present \(yarn\.lock\)/);
 });
 
 test('read tools refuse a path outside the inventory', async () => {
@@ -119,7 +119,7 @@ test('secrets are masked in every usual form', () => {
         'const SECRET = process.env.JWT_SECRET || "sup***********";'
     );
     assert.equal(maskSecrets('API_KEY=sk_live_abcdef123456'), 'API_KEY=sk_************');
-    assert.equal(maskSecrets('const title = "Bienvenue au club";'), 'const title = "Bienvenue au club";');
+    assert.equal(maskSecrets('const title = "Welcome to the club";'), 'const title = "Welcome to the club";');
     const masked = maskSecretsDeep({events: [{finding: {extract: "password: 'hunter2hunter2'"}}]});
     assert.equal(masked.events[0]?.finding.extract, "password: 'hun***********'");
 });
@@ -128,11 +128,11 @@ test('the report keeps multi-line fixes inside their list item and masks secrets
     const confirmed = makeFinding({
         id: 'C1',
         status: 'confirmed',
-        justification: 'Vu, doublon de C2.',
+        justification: 'Seen, duplicate of C2.',
         extract: 'const SECRET = "supersecret123";',
-        fix: 'Écrire :\n```js\nconst SECRET = process.env.SECRET;\n```'
+        fix: 'Write:\n```js\nconst SECRET = process.env.SECRET;\n```'
     });
-    const rejected = makeFinding({id: 'C2', status: 'rejected', justification: 'Faux positif.'});
+    const rejected = makeFinding({id: 'C2', status: 'rejected', justification: 'False positive.'});
     const {retained, rejected: rejectedFindings} = numberFindings([confirmed, rejected]);
     const report = renderReport({
         inventory,
@@ -153,9 +153,9 @@ test('the report keeps multi-line fixes inside their list item and masks secrets
         date: new Date('2026-12-04T10:00:00.000Z'),
         durationMs: 1000
     });
-    assert.match(report, /### SEC-01 · 🟠 Majeure · Titre/);
-    assert.match(report, /doublon de REJ-01/);
+    assert.match(report, /### SEC-01 · 🟠 Major · Title/);
+    assert.match(report, /duplicate of REJ-01/);
     assert.match(report, /\n  ```js\n  const SECRET = process\.env\.SECRET;\n  ```/);
     assert.doesNotMatch(report, /supersecret123/);
-    assert.match(report, /Généré le 2026-12-04 à 10:00 UTC/);
+    assert.match(report, /Generated on 2026-12-04 at 10:00 UTC/);
 });

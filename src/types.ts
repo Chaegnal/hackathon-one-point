@@ -7,10 +7,10 @@ export type Axis = (typeof AXES)[number];
 export const SEVERITIES = ['critical', 'major', 'minor'] as const;
 export type Severity = (typeof SEVERITIES)[number];
 
-/** Axis names as displayed in the report (the report is written in French). */
+/** Axis names as displayed in the report. */
 export const AXIS_LABELS: Record<Axis, string> = {
-    accessibility: 'Accessibilité',
-    security: 'Sécurité',
+    accessibility: 'Accessibility',
+    security: 'Security',
     'green-it': 'Green IT'
 };
 
@@ -23,14 +23,14 @@ export const AXIS_PREFIXES: Record<Axis, string> = {
 
 /** Severity names as displayed in the report. */
 export const SEVERITY_LABELS: Record<Severity, string> = {
-    critical: '🔴 Critique',
-    major: '🟠 Majeure',
-    minor: '🟡 Mineure'
+    critical: '🔴 Critical',
+    major: '🟠 Major',
+    minor: '🟡 Minor'
 };
 
 /** What an axis agent provides when it calls the `report_finding` tool. */
 export const FindingSchema = z.object({
-    title: z.string().describe('Short and precise title of the problem (one line), in French.'),
+    title: z.string().describe('Short and precise title of the problem (one line).'),
     severity: z.enum(SEVERITIES).describe('critical, major or minor, according to the given scale.'),
     file: z
         .string()
@@ -57,9 +57,9 @@ export const FindingSchema = z.object({
     description: z
         .string()
         .describe(
-            'What is wrong and its concrete impact, in 1 to 3 sentences, in French. Mention the other occurrences if any.'
+            'What is wrong and its concrete impact, in 1 to 3 sentences. Mention the other occurrences if any.'
         ),
-    fix: z.string().describe('Concrete fix, in French, with a code example when useful.')
+    fix: z.string().describe('Concrete fix, with a code example when useful.')
 });
 export type RawFinding = z.infer<typeof FindingSchema>;
 
@@ -73,9 +73,7 @@ export const VerdictSchema = z.object({
         .int()
         .nullable()
         .describe('Exact line number of the problem, or null if the finding is not about a line.'),
-    justification: z
-        .string()
-        .describe('One or two factual sentences, in French: what you checked and what you saw.')
+    justification: z.string().describe('One or two factual sentences: what you checked and what you saw.')
 });
 
 /** Executive summary written from the retained findings. */
@@ -125,7 +123,7 @@ export interface PackageManifest {
 
 export interface ToolResult<T> {
     isAvailable: boolean;
-    /** Why the tool did not run or failed, if applicable (in French: it is printed in the report). */
+    /** Why the tool did not run or failed, if applicable (it is printed in the report). */
     note: string | null;
     results: T[];
 }
