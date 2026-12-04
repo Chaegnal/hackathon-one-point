@@ -65,6 +65,14 @@ const STYLE_FILES = /\.css$/i;
 const SCRIPT_FILES = /\.(js|mjs|cjs|ts|jsx|tsx|vue|svelte)$/i;
 const LIVE_ROLES = /^(status|alert|log|timer|marquee|progressbar)$/;
 // A script that writes into an element found by its id: getElementById / querySelector('#id') / jQuery('#id').
+const ELEMENT_ALIAS =
+    /(?:var|let|const)\s+(\w+)\s*=\s*document\s*\.\s*(?:getElementById\(\s*['"]([\w-]+)['"]|querySelector\(\s*['"]#([\w-]+)['"])\s*\)/g;
+// What changes an element once it is held in a variable: a property assignment (not a comparison) or a class change.
+const ELEMENT_WRITE =
+    '(?:(?:textContent|innerHTML|innerText|outerHTML|className)\\s*\\+?=(?!=)|classList\\s*\\.\\s*(?:add|remove|toggle|replace)\\s*\\()';
+const CHILD_LOOKUP = '(?:querySelectorAll|querySelector|children|getElementsBy\\w+)\\b';
+// How far a write may be from the lookup it follows, inside the same statement.
+const MAX_STATEMENT_LENGTH = 300;
 const DYNAMIC_WRITES = [
     /getElementById\(\s*['"]([\w-]+)['"]\s*\)\s*\.\s*(textContent|innerHTML|innerText|outerHTML)\s*\+?=/g,
     /querySelector\(\s*['"]#([\w-]+)['"]\s*\)\s*\.\s*(textContent|innerHTML|innerText|outerHTML)\s*\+?=/g,
@@ -77,6 +85,8 @@ const TAG = /<([a-zA-Z][a-zA-Z0-9-]*)\b((?:<%[\s\S]*?%>|\{\{[\s\S]*?\}\}|\{[^{}]
 const EJS_INCLUDE = /<%[-=_]?\s*include\s*\(?\s*['"]?([^'")\s%]+)['"]?/g;
 const COMMENT = /<!--[\s\S]*?-->/g;
 const TEMPLATE_EXPRESSION = /<%|\{\{|\{[^}]*\}/;
+// Whole template expressions, to tell them from the text around them.
+const TEMPLATE_EXPRESSIONS = /<%[\s\S]*?%>|\{\{[\s\S]*?\}\}|\{[^}]*\}/g;
 const INTERACTIVE_ROLES = /^(button|link|checkbox|menuitem|tab|switch|option|radio)$/;
 
 // ---------------------------------------------------------------------------
@@ -720,22 +730,73 @@ function scanCss(files: Array<{file: string; source: string}>): {
 // ---------------------------------------------------------------------------
 
 /**
+ * First write through a variable that holds an element: `zone.textContent = …`, `zone.classList.add(…)`, or a
+ * write on its children, either chained in the same statement (`zone.querySelectorAll(…).forEach(… className = …)`)
+ * or through a second variable (`var points = zone.querySelectorAll(…)` then `points.forEach(… className = …)`).
+ * Reads (`zone.classList.contains(…)`, `zone.className === …`) are not writes. Returns the offset, or null.
+ */
+function findWriteThroughVariable(code: string, name: string): number | null {
+    const statement = `[^;]{0,${MAX_STATEMENT_LENGTH}}?`;
+    const direct = new RegExp(
+        `\\b${name}\\s*\\.\\s*(?:${ELEMENT_WRITE}|${CHILD_LOOKUP}${statement}\\.\\s*${ELEMENT_WRITE})`
+    ).exec(code);
+    const offsets: number[] = direct ? [direct.index] : [];
+    const children = new RegExp(
+        `(?:var|let|const)\\s+(\\w+)\\s*=\\s*${name}\\s*\\.\\s*${CHILD_LOOKUP}[^;\\n]*`,
+        'g'
+    );
+    for (const child of code.matchAll(children)) {
+        const after = child.index + child[0].length;
+        const write = new RegExp(`\\b${child[1]}\\b${statement}\\.\\s*${ELEMENT_WRITE}`).exec(
+            code.slice(after)
+        );
+        if (write) {
+            offsets.push(after + write.index);
+        }
+    }
+
+    return offsets.length > 0 ? Math.min(...offsets) : null;
+}
+
+/** Ids of the elements a script writes into, with the location of each write. */
+function collectDynamicWrites(scripts: Array<{file: string; source: string}>): Map<string, string[]> {
+    const writes = new Map<string, string[]>();
+    const record = (id: string, file: string, source: string, offset: number) => {
+        const location = `${file}:${lineAt(source, offset)}`;
+        writes.set(id, [...(writes.get(id) ?? []), location]);
+    };
+    for (const {file, source} of scripts) {
+        for (const pattern of DYNAMIC_WRITES) {
+            for (const match of source.matchAll(pattern)) {
+                record(match[1], file, source, match.index);
+            }
+        }
+        // The same writes through a variable: `var zone = document.getElementById("x")` then `zone.textContent = …`.
+        for (const alias of source.matchAll(ELEMENT_ALIAS)) {
+            const name = alias[1];
+            const id = alias[2] ?? alias[3];
+            const start = alias.index + alias[0].length;
+            // The variable holds this element until its name is declared again (another function, another element).
+            const next = new RegExp(`\\b(?:var|let|const)\\s+${name}\\s*=`).exec(source.slice(start));
+            const scope = source.slice(start, next ? start + next.index : undefined);
+            const offset = findWriteThroughVariable(scope, name);
+            if (offset !== null) {
+                record(id, file, source, start + offset);
+            }
+        }
+    }
+
+    return writes;
+}
+
+/**
  * Elements whose content a script replaces, without aria-live or a live role: a screen reader is not told
  * that the content changed (search results, form messages, live scores, carousels).
  */
 function scanDynamicContent(
     markup: Array<{file: string; source: string}>,
-    scripts: Array<{file: string; source: string}>
+    writes: Map<string, string[]>
 ): AccessibilityFact[] {
-    const writes = new Map<string, string[]>();
-    for (const {file, source} of scripts) {
-        for (const pattern of DYNAMIC_WRITES) {
-            for (const match of source.matchAll(pattern)) {
-                const location = `${file}:${lineAt(source, match.index)}`;
-                writes.set(match[1], [...(writes.get(match[1]) ?? []), location]);
-            }
-        }
-    }
     const facts: AccessibilityFact[] = [];
     for (const {file, source} of markup) {
         const text = source.replace(COMMENT, blankOut);
@@ -752,7 +813,87 @@ function scanDynamicContent(
                     file,
                     line: lineAt(text, tag.offset),
                     check: 'dynamic content not announced',
-                    detail: `<${tag.name} id="${id}"> has its content replaced by a script (${locations.join(', ')}) but has no aria-live or live role: screen reader users are not told it changed`
+                    detail: `<${tag.name} id="${id}"> has its content or state changed by a script (${locations.join(', ')}) but has no aria-live or live role: screen reader users are not told it changed`
+                });
+            }
+        }
+    }
+
+    return facts;
+}
+
+/**
+ * Empty elements whose only content is a background color given by their classes (status dots, colored bars):
+ * the information they carry is invisible to screen readers and to people who do not perceive the colors.
+ */
+function scanColorOnly(
+    markup: Array<{file: string; source: string}>,
+    styles: Array<{file: string; source: string}>,
+    writes: Map<string, string[]>
+): AccessibilityFact[] {
+    // Class combinations (".place.libre") that set a solid background color.
+    const colored: Array<{classes: string[]; selector: string; color: string; location: string}> = [];
+    for (const {file, source} of styles) {
+        const {rules, text} = parseCss(source);
+        for (const rule of rules) {
+            const declaration =
+                rule.declarations.get('background-color') ?? rule.declarations.get('background');
+            const color = declaration ? backgroundColor(declaration.value) : null;
+            if (!declaration || !color) {
+                continue;
+            }
+            for (const selector of rule.selector.split(',').map((part) => part.trim())) {
+                if (/^(\.[\w-]+)+$/.test(selector)) {
+                    colored.push({
+                        classes: selector.slice(1).split('.'),
+                        selector,
+                        color: toHex(color),
+                        location: `${file}:${lineAt(text, declaration.offset)}`
+                    });
+                }
+            }
+        }
+    }
+    const facts: AccessibilityFact[] = [];
+    for (const {file, source} of markup) {
+        const text = source.replace(COMMENT, blankOut);
+        for (const match of text.matchAll(
+            /<(span|div|p|i|li|td|em|b)\b((?:<%[\s\S]*?%>|[^<>])*)>\s*<\/\1\s*>/gi
+        )) {
+            const attributes = match[2];
+            const classValue = getAttribute(attributes, 'class');
+            const id = getAttribute(attributes, 'id');
+            if (
+                !classValue ||
+                hasAccessibleNameAttribute(attributes) ||
+                getAttribute(attributes, 'aria-hidden') === 'true' ||
+                /^(presentation|none)$/.test(getAttribute(attributes, 'role') ?? '') ||
+                // An empty element a script fills is a container, not a colored mark.
+                (id !== null && writes.has(id))
+            ) {
+                continue;
+            }
+            // Class names are the words written outside a template expression, and the quoted words inside one.
+            const expressions = classValue.match(TEMPLATE_EXPRESSIONS) ?? [];
+            const quoted = expressions.flatMap((expression) =>
+                [...expression.matchAll(/['"]([^'"]+)['"]/g)].map((quote) => quote[1])
+            );
+            const classes = new Set(
+                [classValue.replace(TEMPLATE_EXPRESSIONS, ' '), ...quoted].flatMap((value) =>
+                    value.trim().split(/\s+/)
+                )
+            );
+            const matches = colored.filter((entry) => entry.classes.every((name) => classes.has(name)));
+            if (matches.length > 0) {
+                facts.push({
+                    file,
+                    line: lineAt(text, match.index),
+                    check: 'information conveyed by color only',
+                    detail: `empty <${match[1].toLowerCase()} class="${classValue.replace(/\s+/g, ' ').slice(0, 80)}"> whose only content is a background color (${matches
+                        .map((entry) => `${entry.selector} ${entry.color} at ${entry.location}`)
+                        .join(
+                            '; '
+                        )}): if it carries information (status, availability, error), it has no text alternative`
                 });
             }
         }
@@ -867,12 +1008,15 @@ export function scanAccessibility(root: string, files: RepoFile[]): Accessibilit
         }
     }
 
+    const writes = collectDynamicWrites(scripts);
+
     return {
         pages,
         facts: [
             ...facts,
             ...css.facts,
-            ...scanDynamicContent(markupSources, scripts),
+            ...scanDynamicContent(markupSources, writes),
+            ...scanColorOnly(markupSources, styles, writes),
             ...scanMotion(styles, scripts)
         ].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
         contrasts: css.contrasts,
