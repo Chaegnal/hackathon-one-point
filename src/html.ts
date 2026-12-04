@@ -38,7 +38,8 @@ const ICONS = {
     check: 'M4 12.5l5 5L20 6.5',
     cross: 'M6 6l12 12M18 6L6 18',
     wrench: 'M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z',
-    warning: 'M12 3 2 20h20L12 3zM12 10v4M12 17v.5'
+    warning: 'M12 3 2 20h20L12 3zM12 10v4M12 17v.5',
+    moon: 'M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z'
 };
 const icon = (name: keyof typeof ICONS): string =>
     `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${ICONS[name]}"/></svg>`;
@@ -56,7 +57,7 @@ const CODE_TOKEN = new RegExp(
 
 const STYLES = `
 :root {
-    color-scheme: light dark;
+    color-scheme: light;
     --text: #111827; --muted: #4b5563; --background: #f6f7f9; --surface: #ffffff; --sunken: #f1f3f6;
     --border: #e3e6eb; --strong-border: #c9ced6; --accent: #3341b8; --accent-soft: #eef0ff;
     --critical: #b42318; --critical-soft: #fef0ee; --major: #9a4700; --major-soft: #fff4e6;
@@ -65,8 +66,10 @@ const STYLES = `
     --shadow: 0 1px 2px rgb(16 24 40 / 5%);
     --mono: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, monospace;
 }
-@media (prefers-color-scheme: dark) {
-    :root {
+/* Light by default; the "Dark theme" switch of the top bar turns the page dark, without script. Print stays light. */
+@media screen {
+    :root:has(#theme-dark:checked) {
+        color-scheme: dark;
         --text: #eef0f4; --muted: #b3b9c6; --background: #0f1117; --surface: #171a22; --sunken: #1e222c;
         --border: #2a2f3a; --strong-border: #3b4250; --accent: #a9b3ff; --accent-soft: #222842;
         --critical: #ff9b91; --critical-soft: #35191a; --major: #ffbb7a; --major-soft: #33230f;
@@ -84,6 +87,11 @@ a { color: var(--accent); text-underline-offset: 3px; }
 .skip-link:focus { left: 0.75rem; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .top { background: var(--surface); border-bottom: 1px solid var(--border); }
+.theme-switch { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.5rem; padding: 0.4rem 0.9rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); font-size: 0.92rem; cursor: pointer; user-select: none; }
+.theme-switch:hover { border-color: var(--strong-border); }
+.theme-switch:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
+.theme-switch input { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--accent); }
+.theme-switch .icon { width: 1.1rem; height: 1.1rem; }
 .top-inner, .page { max-width: 72rem; margin: 0 auto; padding: 0 1.25rem; }
 .top-inner { height: 4rem; display: flex; align-items: center; gap: 1rem; }
 .brand { display: flex; align-items: center; gap: 0.6rem; font-weight: 700; font-size: 1.05rem; margin-right: auto; }
@@ -99,7 +107,7 @@ h2 { font-size: 1.35rem; margin: 3rem 0 1rem; }
 h3 { font-size: 1.05rem; margin: 0; }
 .muted { color: var(--muted); }
 .meta { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; margin: 0 0 2rem; padding: 0; list-style: none; color: var(--muted); font-size: 0.95rem; }
-.meta strong { color: var(--text); font-weight: 600; }
+.meta strong { color: var(--text); font-weight: 600; white-space: nowrap; }
 code, pre { font-family: var(--mono); }
 code { font-size: 0.88em; padding: 0.05rem 0.35rem; border-radius: 5px; background: var(--sunken); border: 1px solid var(--border); overflow-wrap: anywhere; }
 pre { margin: 0; padding: 0.6rem 0.8rem; overflow-x: auto; font: 0.85rem/1.6 var(--mono); tab-size: 4; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
@@ -528,7 +536,7 @@ export function renderHtmlReport(data: ReportData): string {
 </head>
 <body>
 <a class="skip-link" href="#findings">Skip to the findings</a>
-<header class="top"><div class="top-inner"><span class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>Audit Studio</span><span class="muted">Accessibility · Security · Green IT</span></div></header>
+<header class="top"><div class="top-inner"><span class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>Audit Studio</span><label class="theme-switch"><input type="checkbox" id="theme-dark">${icon('moon')}Dark theme</label></div></header>
 <div class="page">
 <main>
 <div class="page-head">

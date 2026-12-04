@@ -260,6 +260,8 @@ test('the HTML report escapes repository content, masks secrets and needs no scr
     );
     assert.match(html, /New dependency:<\/strong> this fix adds <code>dompurify<\/code>/);
     assert.match(html, /id="filter-axis-security" checked/);
+    assert.match(html, /<input type="checkbox" id="theme-dark">/, 'light by default, dark on demand');
+    assert.doesNotMatch(html, /prefers-color-scheme/);
 });
 
 test('rich text keeps code blocks and inline code, and escapes the rest', () => {
