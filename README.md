@@ -5,26 +5,186 @@ An agent that audits a code repository on three axes: **accessibility**, **secur
 Give it the path of a cloned repository. It explores the code on its own and writes a report in which every
 bad practice is sorted by axis, with a severity, the file and line, the proof and a fix ready to paste.
 
+The **[Audit Studio](#audit-studio-local-dashboard)**, a local dashboard, then shows every run: a quality
+gate, a grade per axis, the findings next to their code, and what changed between two runs.
+
+![The results of audit-finale in the Audit Studio: quality gate failed, grade E on the three axes, the list of problems, and one problem opened on its code](docs/studio-results.png)
+
 Built for the Epitech × onepoint hackathon of December 4, 2026.
 
-**On this page:** [Quick start](#quick-start) · [Reports](#reports) · [How it works](#how-it-works) ·
-[Design choices](#design-choices) · [Limits](#limits) · [Options and cost](#options-and-cost) ·
-[Audit Studio](#audit-studio-local-dashboard) · [Development](#development)
+**On this page:** [Quick start](#quick-start) · [Usage](#usage) · [Audit Studio](#audit-studio-local-dashboard) ·
+[Reports](#reports) · [How it works](#how-it-works) · [Design choices](#design-choices) · [Limits](#limits) ·
+[What leaves the machine](#what-leaves-the-machine) · [Cost](#cost) · [Development](#development)
 
 ## Quick start
 
+What you need:
+
+| Tool                                                                                                   | Needed for                                                             | Without it                                                    |
+| ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Node.js 20.3 or later (tested with version 24), with npm                                               | Everything; npm also runs `npm audit` on the audited repository        | The audit does not start                                      |
+| Access to the Claude API                                                                               | The agents, the verifier and the summary                               | The audit stops before the inventory                          |
+| git                                                                                                    | Tracked files, commit and release of the audited repository, history   | The audit runs; no release in the report, history not scanned |
+| [gitleaks](https://github.com/gitleaks/gitleaks), [semgrep](https://semgrep.dev/docs/getting-started/) | Secrets in the files and in the history, risky code (`brew install …`) | The audit runs and the report says so                         |
+
+Install the project, and clone a repository to audit next to it:
+
 ```bash
+git clone https://github.com/Chaegnal/hackathon-one-point.git
+cd hackathon-one-point
 npm install
 echo 'ANTHROPIC_API_KEY=...' > .env   # or: export ANTHROPIC_API_KEY=..., or: ant auth login
-npm run audit -- ../repos/audit-finale
+git clone https://github.com/RoxaneGall/audit-finale.git ../repos/audit-finale
 ```
 
-You need Node.js (tested with version 24) and access to the Claude API.
-[gitleaks](https://github.com/gitleaks/gitleaks) and [semgrep](https://semgrep.dev/docs/getting-started/)
-are recommended (`brew install gitleaks semgrep`): without them the audit still runs and the report says so.
+Run an audit, then browse it:
 
-The report is written in `reports/audit-finale/<date>_<time>/`. Open `REPORT.html` in a browser, or read
-`REPORT.md`.
+```bash
+npm run audit -- ../repos/audit-finale
+npm run studio                        # browse the runs: http://127.0.0.1:4173
+```
+
+The report is written in `reports/audit-finale/<date>_<time>/`. Browse it in the Audit Studio, open
+`REPORT.html` in a browser, or read `REPORT.md`.
+
+This first run uses `claude-haiku-5-5`, the cheapest model, meant for testing. For a report to deliver, add
+`--model claude-opus-5-5` (see [Which model](#which-model)).
+
+The audited repository can be anywhere on disk: the path is the only argument. The examples of this page, the
+evaluation and the Audit Studio assume the hackathon repositories (`audit-00-echauffement` to `audit-finale`)
+are cloned next to this project, in `../repos/`.
+
+### What a finding looks like
+
+One of the 6 critical Security findings of the
+[Opus report on `audit-finale`](reports/audit-finale/2026-12-04_15-12-22Z/REPORT.md), as written in `REPORT.md`:
+
+> **SEC-04 · 🔴 Critical · eval() on a query-string parameter: remote code execution**
+>
+> - **Extract** · `routes/trajets.js:23`
+>
+>     ```js
+>     liste = lignes.filter(function (trajet) {
+>         return eval(req.query.filtre);
+>     });
+>     ```
+>
+> - **Finding:** Any anonymous visitor can send ?filtre=require('child_process').execSync(...) and run
+>   arbitrary code on the server. The select options in the form are only a client-side suggestion.
+> - **Fix:**
+>
+>     ```js
+>     const FILTRES = {
+>         'prix-max-3': function (trajet) {
+>             return trajet.prix <= 3;
+>         },
+>         'places-min-2': function (trajet) {
+>             return trajet.places >= 2;
+>         }
+>     };
+>     if (req.query.filtre && FILTRES[req.query.filtre]) {
+>         liste = lignes.filter(FILTRES[req.query.filtre]);
+>     }
+>     ```
+>
+>     Replaces lines 22-24. Change the option values in views/index.ejs to "prix-max-3" and "places-min-2".
+>
+> - **Rule:** OWASP A03:2021 – Injection
+> - **Why it holds:** Line 23 runs eval(req.query.filtre) on an unauthenticated GET route. The values in
+>   views/index.ejs are only client-side suggestions, so anyone can run code on the server.
+
+The extract is the proof, checked against the file. "Why it holds" is the answer of the contradicting agent.
+
+## Usage
+
+```bash
+npm run audit -- <path of the repository> [options]
+```
+
+| Option                 | Effect                                                                                                  |
+| ---------------------- | ------------------------------------------------------------------------------------------------------- |
+| `--output <directory>` | Report directory (default: `reports/<repository-name>/<date>_<time>[_<release>]`)                       |
+| `--model <id>`         | Claude model (default: `claude-haiku-5-5`, or `AUDIT_MODEL` variable)                                   |
+| `--effort <level>`     | `low`, `medium`, `high` (default), `xhigh` or `max`                                                     |
+| `--no-verification`    | Do not run the verifier agent                                                                           |
+| `--baseline <path>`    | Past report directory (or its `findings.json`): only audit the files changed since that run (see below) |
+| `--no-npm-audit`       | Do not run `npm audit` nor query the npm registry, deps.dev and OSV (useful offline)                    |
+| `--no-semgrep`         | Do not run semgrep, which downloads its rules (useful offline)                                          |
+| `--axes <list>`        | Only run these axes, comma-separated (default: all three); for evaluation runs, see `eval/`             |
+
+With `--baseline`, only the files changed since that run are audited and verified. The other findings are
+carried over, which saves tokens.
+
+The audit reads the `.env` file at the root of this project when there is one; it is ignored by git. A
+variable already set in the environment wins over the file.
+
+**Exit code.** `0` when the report is complete. `1` when the audit could not run (wrong argument, credentials,
+unknown model, API error) or when an axis agent failed after its retry: the report is still written, it names
+the incomplete axis, and the audit should be run again.
+
+### Which model
+
+The default model, `claude-haiku-5-5`, is the cheapest one and is meant for testing. On
+`audit-00-echauffement` it found the same problems as `claude-opus-5-5`, with less well calibrated severities
+and a less demanding verifier. Generate the reports that are delivered with Opus:
+
+```bash
+npm run audit -- ../repos/audit-finale --model claude-opus-5-5
+```
+
+### Effort and iteration cap
+
+- The effort is `high` by default. The agents must read every relevant file in full and the verifier must
+  look for a reason to reject, which a lower effort cuts short.
+- An agent stops after 80 iterations (one model request each). The report says so when that cap is reached,
+  because its exploration may then be incomplete.
+
+## Audit Studio (local dashboard)
+
+```bash
+npm run studio        # http://127.0.0.1:4173
+```
+
+A local page to browse the runs of `reports/`. For each repository it shows:
+
+- **A quality gate**, passed when there is no critical finding and every axis is graded C or better.
+- **An A–E grade per axis**, with its trend.
+- **The findings**, most severe first, filterable by axis, severity, rule and file. Opening a finding shows
+  the code around it (read from the repository on disk), its fix, and a link that opens the file at the right
+  line in VS Code.
+- **A comparison of two runs** of a repository: fixed, new, still there.
+- **A form to launch an audit**, followed live as a workflow (below).
+
+**Following an audit.** A running audit is shown as the four phases the CLI runs, like the graph of a CI
+run. Each step says whether it is code or an AI agent, with its status, its duration and its result. The
+verified files are listed one by one, like the jobs of a CI matrix.
+
+1. **Collect the facts** (code): the inventory.
+2. **Explore**: one AI agent per axis, in parallel.
+3. **Verify**: the extract check (code), then the contradicting AI agents, grouped by file.
+4. **Report**: the AI summary, then the reports written by code.
+
+![An audit of audit-00-echauffement in the Audit Studio: the four phases, done, with the verified files](docs/studio-workflow.png)
+
+The Activity page lists the audits launched from the Studio, and the header shows how many are running.
+Only the end of an audit is notified, never its steps. There is no notification for the audit on screen,
+and endings close together are grouped in one notification. A success fades away, while a failure stays
+until closed. A system notification is sent only if you ask for it on the launch form. Audits run from a
+terminal appear in the projects once they have finished.
+
+The page has a light and a dark theme, works on a phone, and is checked with axe-core (WCAG 2.1 AA, no
+violation).
+
+**Security of the Studio.** It has no dependency, and nothing leaves the machine except the calls the audit
+itself makes to the model. The server only listens on `127.0.0.1` and answers only requests addressed to it.
+Audits can only be launched from the Studio page itself, so another web site cannot spend the API credits.
+
+**Grades and costs.** Grades come from a penalty per axis (critical 10, major 4, minor 1): A ≤ 2, B ≤ 8,
+C ≤ 20, D ≤ 40, E above. Costs are estimates from the token usage in `traces/` and the public prices of each
+model family.
+
+**Options:** `--port`, `--reports <directory>`, `--repos <directory>` (where the repositories are cloned,
+default `../repos`).
 
 ## Reports
 
@@ -48,14 +208,15 @@ One directory per run: `reports/<repository-name>/<date>_<time>[_<release>]/`, f
 
 ### Reports in this repository
 
-These are the delivered reports, generated with `claude-opus-5-5` at effort `high`.
+The delivered reports are the latest runs on the two evaluated repositories, generated with
+`claude-opus-5-5` at effort `high`:
 
-Latest runs on the two evaluated repositories:
+| Repository         | Run (UTC) | Report                                                                                                                                         |
+| ------------------ | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `audit-05-piscine` | 15:12     | [REPORT.md](reports/audit-05-piscine/2026-12-04_15-12-22Z/REPORT.md), [REPORT.html](reports/audit-05-piscine/2026-12-04_15-12-22Z/REPORT.html) |
+| `audit-finale`     | 15:12     | [REPORT.md](reports/audit-finale/2026-12-04_15-12-22Z/REPORT.md), [REPORT.html](reports/audit-finale/2026-12-04_15-12-22Z/REPORT.html)         |
 
-| Repository         | Model             | Run (UTC) | Report                                                                                                                                         |
-| ------------------ | ----------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `audit-05-piscine` | `claude-opus-5-5` | 14:28     | [REPORT.md](reports/audit-05-piscine/2026-12-04_14-28-45Z/REPORT.md), [REPORT.html](reports/audit-05-piscine/2026-12-04_14-28-45Z/REPORT.html) |
-| `audit-finale`     | `claude-opus-5-5` | 14:28     | [REPORT.md](reports/audit-finale/2026-12-04_14-28-45Z/REPORT.md), [REPORT.html](reports/audit-finale/2026-12-04_14-28-45Z/REPORT.html)         |
+The other runs are kept for comparison. All of them are from December 4, 2026.
 
 <details>
 <summary>Earlier runs on the evaluated repositories</summary>
@@ -68,6 +229,8 @@ Latest runs on the two evaluated repositories:
 | `audit-finale`     | `claude-haiku-5-5` | 12:39     | [REPORT.md](reports/audit-finale/2026-12-04_12-39-41Z/REPORT.md), [REPORT.html](reports/audit-finale/2026-12-04_12-39-41Z/REPORT.html)         |
 | `audit-05-piscine` | `claude-haiku-5-5` | 13:35     | [REPORT.md](reports/audit-05-piscine/2026-12-04_13-35-45Z/REPORT.md), [REPORT.html](reports/audit-05-piscine/2026-12-04_13-35-45Z/REPORT.html) |
 | `audit-finale`     | `claude-haiku-5-5` | 13:35     | [REPORT.md](reports/audit-finale/2026-12-04_13-35-45Z/REPORT.md), [REPORT.html](reports/audit-finale/2026-12-04_13-35-45Z/REPORT.html)         |
+| `audit-05-piscine` | `claude-opus-5-5`  | 14:28     | [REPORT.md](reports/audit-05-piscine/2026-12-04_14-28-45Z/REPORT.md), [REPORT.html](reports/audit-05-piscine/2026-12-04_14-28-45Z/REPORT.html) |
+| `audit-finale`     | `claude-opus-5-5`  | 14:28     | [REPORT.md](reports/audit-finale/2026-12-04_14-28-45Z/REPORT.md), [REPORT.html](reports/audit-finale/2026-12-04_14-28-45Z/REPORT.html)         |
 
 </details>
 
@@ -94,39 +257,43 @@ Four steps: code measures, one agent per axis judges, a second agent contradicts
 ```
       cloned repository
              │
-   1. INVENTORY (code, no model)                        src/inventory.ts
-      file tree, weights, image dimensions,
-      generated code, package.json, npm audit,
-      gitleaks on the files and on the git history
-      semgrep: risky code matched by its rules           src/semgrep.ts
-      accessibility pre-scan: page outlines with their   src/accessibility.ts
-      includes, unnamed elements, focus, contrast ratios
-      facts for one agent only, leads to check:
-      - Security: Express routes with their full path   src/security.ts
-        and middleware, user input reaching dangerous
-        calls, server settings, risky patterns
-      - Green IT: dependency usage, third-party         src/green.ts
-        resources, server delivery, calls in loops,
-        weight of each page, images displayed smaller   src/green-pages.ts
-        than their size, unused scripts, delivery chain
+   1. INVENTORY (code, no model)
+      files and weights, dependencies, secrets,
+      risky code, contrast ratios, facts per axis
              │
-   2. ONE AGENT PER AXIS, in parallel                   src/agents.ts
-      ┌──────────────┬──────────────┬──────────────┐    src/prompts.ts
-      │ Accessibility│   Security   │   Green IT   │    src/tools.ts
+   2. ONE AGENT PER AXIS, in parallel
+      ┌──────────────┬──────────────┬──────────────┐
+      │ Accessibility│   Security   │   Green IT   │
       │ RGAA / WCAG  │    OWASP     │ RGESN / CNUMR│
       └──────────────┴──────────────┴──────────────┘
       tools: list_files, read_file, search, report_finding
              │
-   3. VERIFICATION                                      src/verification.ts
+   3. VERIFICATION
       a. automatic check: is the quoted extract in the
          file? the line number is realigned on it
       b. contradicting agent: reads the code again and
          confirms, corrects or rejects each finding
              │
-   4. REPORT                                            src/report.ts
-      sorted by axis and severity, summary, REPORT.md   src/html.ts
-      and REPORT.html, secrets masked                   src/secrets.ts
+   4. REPORT
+      sorted by axis and severity, summary, REPORT.md
+      and REPORT.html, secrets masked
 ```
+
+What the inventory measures, as leads for the agents to check:
+
+| For              | Facts                                                                                                                                                                   | Code                                                                   |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| The three agents | File tree, weights, image dimensions, generated code, `package.json`, `npm audit`, gitleaks on the files and on the git history                                         | [src/inventory.ts](src/inventory.ts)                                   |
+| The three agents | semgrep: risky code matched by its rules                                                                                                                                | [src/semgrep.ts](src/semgrep.ts)                                       |
+| The three agents | Accessibility pre-scan: page outlines with their includes, unnamed elements, focus, contrast ratios                                                                     | [src/accessibility.ts](src/accessibility.ts)                           |
+| Security only    | Express routes with their full path and middleware, user input reaching dangerous calls, server settings, risky patterns                                                | [src/security.ts](src/security.ts)                                     |
+| Green IT only    | Dependency usage, third-party resources, server delivery, calls in loops, weight of each page, images displayed smaller than their size, unused scripts, delivery chain | [src/green.ts](src/green.ts), [src/green-pages.ts](src/green-pages.ts) |
+
+Where the other steps live:
+
+- **Agents:** [src/agents.ts](src/agents.ts), [src/prompts.ts](src/prompts.ts), [src/tools.ts](src/tools.ts).
+- **Verification:** [src/verification.ts](src/verification.ts).
+- **Report:** [src/report.ts](src/report.ts), [src/html.ts](src/html.ts), [src/secrets.ts](src/secrets.ts).
 
 ## Design choices
 
@@ -138,11 +305,12 @@ Four steps: code measures, one agent per axis judges, a second agent contradicts
 - **Static analysis gives leads, not findings.** semgrep runs its `p/default` rules on the audited files and
   its matches go into the inventory. The Security agent reads each matched line and decides: on
   `audit-05-piscine`, semgrep flags the CORS middleware, which checks the origin against an allow-list, and
-  the agent rightly reports nothing. The `nosemgrep` comments, `.gitignore` and `.semgrepignore` of the
-  repository are ignored, so it cannot take a file out of the scan. Only the place and the name of each
-  rule are kept: semgrep writes names taken from the code into its messages, and the inventory must not carry
-  text chosen by the repository. Nothing about the code is sent (`--metrics=off`). Files over 5 MB are not
-  scanned.
+  the agent rightly reports nothing.
+    - The repository cannot take a file out of the scan: its `nosemgrep` comments, `.gitignore` and
+      `.semgrepignore` are ignored.
+    - Only the place and the name of each rule are kept. semgrep writes names taken from the code into its
+      messages, and the inventory must not carry text chosen by the repository.
+    - Files over 5 MB are not scanned.
 - **Contrast ratios are computed, not estimated.** The accessibility pre-scan parses the CSS (variables,
   ancestor backgrounds, large text threshold) and the templates (EJS includes resolved per page). The agent
   quotes the ratio and checks the context. A pair whose background is only assumed is marked as a lead, not a
@@ -209,11 +377,12 @@ from measured figures.
   writing a secret.
 - **A deleted secret is still leaked.** gitleaks also scans the history of the audited commit
   (`gitleaks git`). A secret committed then deleted is no longer in the committed files, so no agent can
-  quote it: the code turns it into a critical Security finding, with the commit that added it. It counts in
-  the grade and the quality gate like any finding, and the contradicting agent reads the deleted file as it
-  was in that commit (secret masked) to reject a false positive. "Deleted" means absent from every committed
-  file of the repository, not only of the audited folder; a local copy in an untracked file (a `.env` taken
-  out of git) does not hide it.
+  quote it: the code turns it into a critical Security finding, with the commit that added it.
+    - It counts in the grade and the quality gate like any finding.
+    - To reject a false positive, the contradicting agent reads the deleted file as it was in that commit
+      (secret masked).
+    - "Deleted" means absent from every committed file of the repository, not only of the audited folder. A
+      local copy in an untracked file (a `.env` taken out of git) does not hide it.
 
 ### Everything is in English
 
@@ -226,20 +395,8 @@ The audited repositories are in French: their code is quoted as is.
 
 - contrasts are computed from the colors declared in the CSS;
 - weights are those of the repository files, not those of a loaded page;
-- `npm audit` and the dependency health need the network.
-
-**What leaves the machine for the dependency checks.** The names and versions of the public packages are sent
-to registry.npmjs.org, api.deps.dev and api.osv.dev. Never sent:
-
-- local, git and privately scoped dependencies, and the packages of the repository itself (monorepo);
-- every package.json dependency of a repository that installs from a private registry. A private registry is
-  recognized from the .npmrc, .yarnrc or .yarnrc.yml of the repository, from a lockfile that resolves packages
-  from another host, or from a `publishConfig.registry`; a registry configured only in `~/.npmrc`, with no
-  lockfile committed, cannot be seen. In such a repository, copied library files are only looked up when their
-  license banner names a known public library (jQuery, Bootstrap…), and libraries loaded from a public CDN are
-  still checked;
-- a copied file recognized by its name alone, unless that name is a known library: `jquery-3.4.1.min.js` is
-  looked up, `app-1.0.0.min.js` is listed in the inventory and never sent.
+- `npm audit` and the dependency health need the network (see
+  [What leaves the machine](#what-leaves-the-machine)).
 
 **What we measured on our own runs:**
 
@@ -260,40 +417,34 @@ to registry.npmjs.org, api.deps.dev and api.osv.dev. Never sent:
 
 A report is a list of problems that were found and checked, not the proof that there is nothing else.
 
-## Options and cost
+## What leaves the machine
 
-| Option                 | Effect                                                                                                                                                     |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--output <directory>` | Report directory (default: `reports/<repository-name>/<date>_<time>[_<release>]`)                                                                          |
-| `--model <id>`         | Claude model (default: `claude-haiku-5-5`, or `AUDIT_MODEL` variable)                                                                                      |
-| `--effort <level>`     | `low`, `medium`, `high` (default), `xhigh` or `max`                                                                                                        |
-| `--no-verification`    | Do not run the verifier agent                                                                                                                              |
-| `--baseline <path>`    | Past report directory (or its `findings.json`): only files changed since that run are audited and verified, other findings are carried over (saves tokens) |
-| `--no-npm-audit`       | Do not run `npm audit` nor query the npm registry, deps.dev and OSV (useful offline)                                                                       |
-| `--no-semgrep`         | Do not run semgrep, which downloads its rules (useful offline)                                                                                             |
-| `--axes <list>`        | Only run these axes, comma-separated (default: all three); for evaluation runs, see `eval/`                                                                |
+| Destination                                      | What is sent                                                          | Turn it off            |
+| ------------------------------------------------ | --------------------------------------------------------------------- | ---------------------- |
+| The Claude API                                   | The inventory and the code the agents and the verifier read           | No: the audit needs it |
+| registry.npmjs.org, api.deps.dev and api.osv.dev | The names and versions of the public packages                         | `--no-npm-audit`       |
+| semgrep                                          | Nothing about the code (`--metrics=off`); it only downloads its rules | `--no-semgrep`         |
 
-The audit reads the `.env` file at the root of this project when there is one; it is ignored by git. A
-variable already set in the environment wins over the file.
+The Audit Studio adds nothing to this list: it has no dependency and only listens on `127.0.0.1`.
 
-### Which model
+**Never sent for the dependency checks:**
 
-The default model, `claude-haiku-5-5`, is the cheapest one and is meant for testing. On
-`audit-00-echauffement` it found the same problems as `claude-opus-5-5`, with less well calibrated severities
-and a less demanding verifier. Generate the reports that are delivered with Opus:
+- Local, git and privately scoped dependencies, and the packages of the repository itself (monorepo).
+- Every `package.json` dependency of a repository that installs from a private registry (details below).
+- A copied file recognized by its name alone, unless that name is a known library: `jquery-3.4.1.min.js` is
+  looked up, `app-1.0.0.min.js` is listed in the inventory and never sent.
 
-```bash
-npm run audit -- ../repos/audit-finale --model claude-opus-5-5
-```
+**How a private registry is recognized:**
 
-### Effort and iteration cap
+- from the `.npmrc`, `.yarnrc` or `.yarnrc.yml` of the repository;
+- from a lockfile that resolves packages from another host;
+- from a `publishConfig.registry`.
 
-- The effort is `high` by default. The agents must read every relevant file in full and the verifier must
-  look for a reason to reject, which a lower effort cuts short.
-- An agent stops after 80 iterations (one model request each). The report says so when that cap is reached,
-  because its exploration may then be incomplete.
+A registry configured only in `~/.npmrc`, with no lockfile committed, cannot be seen. In a repository with a
+private registry, copied library files are only looked up when their license banner names a known public
+library (jQuery, Bootstrap…), and libraries loaded from a public CDN are still checked.
 
-### What a run costs
+## Cost
 
 Each report ends with the cost of its audit (requests, duration, tokens). As an order of magnitude, with the
 prices of December 2026:
@@ -306,36 +457,6 @@ prices of December 2026:
 
 The inventory and the checklist are the same at every request of an agent, so they are read from the prompt
 cache: most input tokens are billed at the cache price.
-
-## Audit Studio (local dashboard)
-
-```bash
-npm run studio        # http://127.0.0.1:4173
-```
-
-A local page to browse the runs of `reports/`. For each repository it shows:
-
-- **A quality gate**, passed when there is no critical finding and every axis is graded C or better.
-- **An A–E grade per axis**, with its trend.
-- **The findings**, most severe first, filterable by axis, severity, rule and file. Opening a finding shows
-  the code around it (read from the repository on disk), its fix, and a link that opens the file at the right
-  line in VS Code.
-- **A comparison of two runs** of a repository: fixed, new, still there.
-- **A form to launch an audit**, with its log streamed live.
-
-The page has a light and a dark theme, works on a phone, and is checked with axe-core (WCAG 2.1 AA, no
-violation).
-
-**Security of the Studio.** It has no dependency, and nothing leaves the machine except the calls the audit
-itself makes to the model. The server only listens on `127.0.0.1` and answers only requests addressed to it.
-Audits can only be launched from the Studio page itself, so another web site cannot spend the API credits.
-
-**Grades and costs.** Grades come from a penalty per axis (critical 10, major 4, minor 1): A ≤ 2, B ≤ 8,
-C ≤ 20, D ≤ 40, E above. Costs are estimates from the token usage in `traces/` and the public prices of each
-model family.
-
-**Options:** `--port`, `--reports <directory>`, `--repos <directory>` (where the repositories are cloned,
-default `../repos`).
 
 ## Notifications (Discord, Slack)
 
@@ -373,5 +494,9 @@ Safety:
 ```bash
 npm test              # offline tests: everything that does not call the model
 npm run typecheck
-npm run format        # Prettier
+npm run format        # Prettier, rewrites the files
+npm run format:check  # Prettier, only reports the files it would rewrite
 ```
+
+The tests need git, and no API key. Those that run gitleaks on a git history are skipped when gitleaks is not
+installed. semgrep is never run by the tests.
