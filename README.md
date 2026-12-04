@@ -78,7 +78,9 @@ A few design choices:
   and checks the context; a pair whose background is only assumed is marked as a lead, not a fact.
 - **Short, verifiable checklists** per axis, taken from the standards, rather than a vague instruction.
   There is one file per axis in [src/checklists/](src/checklists/); the method and the severity scale shared
-  by the three agents are in [src/prompts.ts](src/prompts.ts).
+  by the three agents are in [src/prompts.ts](src/prompts.ts). The Green IT and accessibility checklists were
+  completed after a comparison with the [skill-nr](https://github.com/Institut-du-Numerique-Responsable/skill-nr)
+  rules of the Institut du Numérique Responsable (CC BY-SA 4.0); the wording is ours, no rule text is copied.
 - **A finding must quote its proof.** Each finding carries the exact copy of a line of the file. The code
   looks for it in the file: a missing file causes an automatic rejection, and an extract that cannot be
   found is flagged to the verifier.
