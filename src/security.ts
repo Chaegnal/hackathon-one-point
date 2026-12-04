@@ -203,6 +203,8 @@ const isComment = (text: string): boolean => /^\s*(\/\/|\*|\/\*|#|<!--)/.test(te
 
 // ───────────────────────────── Taint tracking ─────────────────────────────
 
+const escapeRegex = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /** A variable that holds user input, and where it came from. */
 interface TaintedName {
     origin: string;
@@ -240,8 +242,6 @@ export function findTaintedNames(lines: string[]): Map<string, TaintedName> {
 
     return tainted;
 }
-
-const escapeRegex = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Says whether a line uses user input, directly or through a tracked variable. */
 function describeInput(
