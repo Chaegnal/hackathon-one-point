@@ -189,6 +189,7 @@ test('risky patterns: weak hashing and randomness, JWT, mass assignment, browser
         'browser-storage@public/app.js:7',
         'jwt@middleware/auth.js:3',
         'jwt@middleware/auth.js:4',
+        'jwt@middleware/auth.js:4',
         'mass-assignment@routes/comptes.js:14',
         'weak-crypto@middleware/auth.js:5',
         'weak-crypto@middleware/auth.js:6'
