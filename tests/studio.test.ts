@@ -3,6 +3,7 @@
  * two runs and listing of a reports folder written in a temporary directory.
  */
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,7 +17,9 @@ import {
     readRun,
     readSourceExcerpt
 } from '../src/studio/runs.ts';
+import {gitCommitsSince, listAlerts, summarizeOutcome} from '../src/studio/alerts.ts';
 import {advancePipeline, createPipeline, endPipeline} from '../src/studio/pipeline.ts';
+import {activityDirectory, loadAudits, saveAudit} from '../src/studio/activity.ts';
 import type {Finding} from '../src/types.ts';
 
 function finding(overrides: Partial<Finding>): Finding {
@@ -262,4 +265,141 @@ test('advancePipeline: a failed audit fails its running steps and keeps the erro
     advancePipeline(unverified, '▶ Extract check: 0 extract(s) not found out of 0 findings', 2);
     advancePipeline(unverified, '▶ Summary: 0 findings retained, 0 rejected', 3);
     assert.equal(unverified.steps[3]!.status, 'skipped', 'no finding: nothing to verify');
+});
+
+test('listAlerts and summarizeOutcome: regression, incomplete axis, secret and outdated audit', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-alerts-'));
+    const writeRun = (run: string, date: string, retained: Finding[], failedAxis?: string) => {
+        const directory = path.join(root, 'shop', run);
+        fs.mkdirSync(path.join(directory, 'traces'), {recursive: true});
+        fs.writeFileSync(
+            path.join(directory, 'findings.json'),
+            JSON.stringify({
+                repository: 'shop',
+                commit: 'abc1234',
+                release: null,
+                date,
+                model: 'claude-haiku-5-5',
+                retained,
+                rejected: []
+            })
+        );
+        if (failedAxis) {
+            fs.writeFileSync(
+                path.join(directory, 'traces', `axis-${failedAxis}.json`),
+                JSON.stringify({stopReason: 'error'})
+            );
+        }
+    };
+    writeRun('2026-12-04_10-00-00Z', '2026-12-04T10:00:00Z', [finding({severity: 'minor'})]);
+    writeRun(
+        '2026-12-04_11-00-00Z',
+        '2026-12-04T11:00:00Z',
+        [
+            finding({severity: 'minor'}),
+            finding({
+                id: 'C2',
+                severity: 'critical',
+                title: 'Live API key committed in .env',
+                file: '.env',
+                line: 1
+            })
+        ],
+        'accessibility'
+    );
+
+    const outcome = summarizeOutcome(root, 'shop', '2026-12-04_11-00-00Z')!;
+    assert.equal(outcome.previousGatePassed, true);
+    assert.equal(outcome.gatePassed, false);
+    assert.equal(outcome.newCritical, 1);
+    assert.equal(outcome.fixed, 0);
+    assert.deepEqual(
+        outcome.gradeChanges.map((change) => `${change.label} ${change.before}→${change.after}`),
+        ['Security A→C']
+    );
+    assert.deepEqual(outcome.failedAxes, ['Accessibility']);
+
+    const alerts = listAlerts(root, {shop: '/repos/shop'}, (repositoryRoot, commit) =>
+        repositoryRoot === '/repos/shop' && commit === 'abc1234' ? 3 : null
+    );
+    assert.deepEqual(
+        alerts.map((alert) => `${alert.level} ${alert.kind}`),
+        ['critical regression', 'critical secret', 'warning incomplete', 'info outdated']
+    );
+    assert.equal(
+        alerts[0]!.detail,
+        '1 new critical problem, Security A → C, the quality gate no longer passes.'
+    );
+    assert.equal(alerts[0]!.action.href, '#/compare/shop/2026-12-04_10-00-00Z/2026-12-04_11-00-00Z');
+    assert.equal(
+        alerts[0]!.id,
+        'shop/2026-12-04_11-00-00Z/regression',
+        'stable for the run, so it can be dismissed'
+    );
+    assert.match(alerts[3]!.detail, /^3 commits since the audited commit abc1234/);
+    assert.equal(
+        listAlerts(root, {}, () => 3).length,
+        3,
+        'no outdated alert for a repository not on this machine'
+    );
+    fs.rmSync(root, {recursive: true, force: true});
+});
+
+test('gitCommitsSince: commits after the audited one, null outside git', () => {
+    const repository = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-git-'));
+    const git = (...args: string[]) =>
+        execFileSync('git', ['-C', repository, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
+            encoding: 'utf8'
+        }).trim();
+    git('init', '-q');
+    git('commit', '-q', '--allow-empty', '-m', 'audited');
+    const audited = git('rev-parse', '--short', 'HEAD');
+    git('commit', '-q', '--allow-empty', '-m', 'after');
+    git('commit', '-q', '--allow-empty', '-m', 'after again');
+    assert.equal(gitCommitsSince(repository, audited), 2);
+    assert.equal(gitCommitsSince(repository, 'deadbee'), null);
+    assert.equal(gitCommitsSince(os.tmpdir(), audited), null);
+    fs.rmSync(repository, {recursive: true, force: true});
+});
+
+test('saveAudit and loadAudits: the history survives a restart, a cut audit reads as failed', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-activity-'));
+    const record = (id: string, startedAt: number, status: 'running' | 'done') => {
+        const pipeline = createPipeline(['security'], startedAt);
+        if (status === 'done') {
+            endPipeline(pipeline, true, startedAt + 1000);
+        }
+
+        return {
+            id,
+            repositoryPath: '/repos/shop',
+            model: 'claude-haiku-5-5',
+            lines: ['▶ Inventory'],
+            status,
+            result: status === 'done' ? {repository: 'shop', run: '2026-12-04_10-00-00Z'} : null,
+            startedAt,
+            endedAt: status === 'done' ? startedAt + 1000 : null,
+            pipeline,
+            outcome: null
+        };
+    };
+    saveAudit(root, record('older', 1000, 'done'));
+    saveAudit(root, record('cut', 2000, 'running'));
+    fs.writeFileSync(path.join(activityDirectory(root), 'broken.json'), '{');
+    fs.writeFileSync(path.join(activityDirectory(root), '..-evil.json'), '{}');
+
+    const audits = loadAudits(root);
+    assert.deepEqual(
+        audits.map((audit) => [audit.id, audit.status]),
+        [
+            ['cut', 'failed'],
+            ['older', 'done']
+        ]
+    );
+    assert.equal(audits[0]!.pipeline.error, 'The Studio stopped during this audit.');
+    assert.equal(audits[0]!.pipeline.steps[0]!.status, 'failed');
+    assert.ok(audits[0]!.endedAt! >= 2000);
+    assert.deepEqual(audits[1]!.lines, ['▶ Inventory']);
+    // The history folder is not a repository of reports.
+    assert.deepEqual(listRuns(root), []);
 });

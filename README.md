@@ -153,13 +153,16 @@ A local page to browse the runs of `reports/`. For each repository it shows:
   the code around it (read from the repository on disk), its fix, and a link that opens the file at the right
   line in VS Code.
 - **A comparison of two runs** of a repository: fixed, new, still there.
+- **Alerts** on the latest run, behind a bell in the header: regression since the previous audit, incomplete
+  audit, committed secret, audit older than the code. Each one links to what to do and can be dismissed.
 - **A form to launch an audit**, followed live as the four phases of [How it works](#how-it-works). Each
   step says whether it is code or an AI agent, with its status, its duration and its result.
 
 ![An audit of audit-00-echauffement in the Audit Studio: the four phases, done, with the verified files](docs/studio-workflow.png)
 
-The Activity page lists the audits launched from the Studio and notifies when one ends. Audits run from a
-terminal appear in the projects once they have finished.
+The Activity page lists the audits launched from the Studio and keeps them after a restart. When one ends, a
+notification says what changed since the previous audit. Audits run from a terminal appear in the projects
+once they have finished.
 
 The page has a light and a dark theme, works on a phone, and is checked with axe-core (WCAG 2.1 AA, no
 violation).
