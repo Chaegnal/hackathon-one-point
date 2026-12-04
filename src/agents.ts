@@ -27,6 +27,12 @@ import {
 // turn was cut before any tool call. Values this high require streaming (the SDK refuses them otherwise).
 const MAX_OUTPUT_TOKENS = 64000;
 
+/** Facts computed by code that only one axis agent receives, appended to the shared inventory. */
+export const AXIS_FACTS: Partial<Record<Axis, (inventory: Inventory) => string[]>> = {
+    'green-it': formatGreenFacts,
+    security: formatSecurityFacts
+};
+
 /**
  * Small models sometimes leave the end of their tool call syntax at the end of
  * a text field (a closing tag named after the field, then a closing `invoke`
@@ -164,17 +170,14 @@ export async function runAxisAgent(
     axis: Axis
 ): Promise<{findings: Finding[]; trace: Trace}> {
     const findings: Finding[] = [];
+    const axisFacts = AXIS_FACTS[axis]?.(inventory) ?? [];
 
     const params = {
         agent: `axis-${axis}`,
         system: buildAxisSystemPrompt(axis),
-        // The Green IT and Security agents also get facts computed by code, that only they need.
+        // Some agents also get facts computed by code, that only they need.
         instruction: buildAxisInstruction(
-            axis === 'green-it'
-                ? `${inventoryText}\n${formatGreenFacts(inventory).join('\n')}`
-                : axis === 'security'
-                  ? `${inventoryText}\n${formatSecurityFacts(inventory).join('\n')}`
-                  : inventoryText
+            axisFacts.length > 0 ? `${inventoryText}\n${axisFacts.join('\n')}` : inventoryText
         ),
         tools: (journal: Journal) => [
             ...createReadTools(inventory, journal),
