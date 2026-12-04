@@ -9,8 +9,15 @@ import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import Anthropic from '@anthropic-ai/sdk';
 import {runAxisAgent} from './agents.ts';
+import {renderHtmlReport} from './html.ts';
 import {buildInventory, formatInventory} from './inventory.ts';
-import {buildRunDirectoryName, numberFindings, renderReport, writeSummary} from './report.ts';
+import {
+    buildRunDirectoryName,
+    numberFindings,
+    renderReport,
+    writeSummary,
+    type ReportData
+} from './report.ts';
 import {maskSecretsDeep} from './secrets.ts';
 import {AXES, AXIS_LABELS, type Config, type Finding, type Trace} from './types.ts';
 import {checkExtracts, verifyFindings} from './verification.ts';
@@ -137,7 +144,7 @@ async function main(): Promise<void> {
     console.log(`▶ Summary: ${retained.length} findings retained, ${rejected.length} rejected`);
     const {summary, usage: summaryUsage} = await writeSummary(client, config, inventory, retained);
 
-    const report = renderReport({
+    const reportData: ReportData = {
         inventory,
         inventoryText,
         config,
@@ -149,8 +156,9 @@ async function main(): Promise<void> {
         summaryUsage,
         date: startedAt,
         durationMs: Date.now() - startedAt.getTime()
-    });
-    fs.writeFileSync(path.join(outputDirectory, 'REPORT.md'), report);
+    };
+    fs.writeFileSync(path.join(outputDirectory, 'REPORT.md'), renderReport(reportData));
+    fs.writeFileSync(path.join(outputDirectory, 'REPORT.html'), renderHtmlReport(reportData));
     writeJson(path.join(outputDirectory, 'findings.json'), {
         repository: inventory.name,
         commit: inventory.commit,
