@@ -258,15 +258,30 @@ test('the HTML report escapes repository content, masks secrets and needs no scr
     assert.doesNotMatch(html, /<script|<img|onerror="|supersecret123|https?:\/\//);
     assert.match(
         html,
-        /<pre><code>element\.textContent = value;<\/code><\/pre><p>Keep <code>innerHTML<\/code> out\.<\/p>/
+        /How to fix<\/span><div class="rich"><p>Keep <code>innerHTML<\/code> out\.<\/p><\/div><div class="code"><div class="name">Suggested code for <code>[^<]+<\/code><\/div><pre[^>]*><code>element\.textContent = value;<\/code><\/pre>/
     );
     assert.match(html, /New dependency:<\/strong> this fix adds <code>dompurify<\/code>/);
     assert.match(html, /id="filter-axis-security" checked/);
+    assert.match(html, /<input type="checkbox" id="theme-dark">/, 'light by default, dark on demand');
+    assert.doesNotMatch(html, /prefers-color-scheme/);
+    assert.match(html, /10 for a critical one, 4 for a major one, 1 for a minor one/);
+    assert.match(
+        html,
+        /<td>0 to 2<\/td>.*<td>3 to 8<\/td>.*<td>9 to 20<\/td>.*<td>21 to 40<\/td>.*<td>more than 40<\/td>/,
+        'the grade help states the scale that grade() applies'
+    );
 });
 
 test('rich text keeps code blocks and inline code, and escapes the rest', () => {
     assert.equal(renderRichText('Use `<b>` here.'), '<p>Use <code>&lt;b&gt;</code> here.</p>');
     assert.equal(renderRichText('A\n\nB'), '<p>A</p><p>B</p>');
+});
+
+test('rich text shows unquoted HTML tags, calls and file names as code', () => {
+    assert.equal(
+        renderRichText('Give <div class="x"> a role, call init() in src/app.js.'),
+        '<p>Give <code>&lt;div class=&quot;x&quot;&gt;</code> a role, call <code>init()</code> in <code>src/app.js</code>.</p>'
+    );
 });
 
 test('the end of a tool call left in a text field is removed, quoted tags are kept', () => {
@@ -583,4 +598,15 @@ test('the verifier receives the npm audit results of a package.json, and only th
     // A manifest that was not audited is not presented as clean.
     assert.equal(describeNpmAuditFacts(audited, 'api/package.json'), '');
     assert.equal(describeNpmAuditFacts(inventory, 'package.json'), '');
+});
+
+test('no pause control and an update not announced are two accessibility findings for the agent and the verifier', () => {
+    const rule = 'Distinct problems, never duplicates of each other';
+    assert.ok(buildAxisSystemPrompt('accessibility').includes(rule));
+    assert.ok(VERIFIER_SYSTEM_PROMPT.includes(rule));
+    assert.ok(
+        buildAxisSystemPrompt('accessibility').includes(
+            '"content updated automatically" fact of the pre-scan gets its own finding'
+        )
+    );
 });

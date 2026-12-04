@@ -12,6 +12,7 @@
  */
 import path from 'node:path';
 import {readLines} from './inventory.ts';
+import {maskSecrets, maskValue, registerKnownSecrets} from './secrets.ts';
 import type {Inventory, RepoFile} from './types.ts';
 
 const MAX_FACTS_PER_KIND = 12;
@@ -95,7 +96,10 @@ const IDENTIFIER = /[A-Za-z_$][\w$]*/g;
 /** Names too common to be followed: tracking them would flag half of the file. */
 const UNTRACKED_NAMES = new Set(['req', 'res', 'next', 'err', 'error', 'e', 'i', 'data', 'result', 'value']);
 
-const SQL_STATEMENT = /\b(?:SELECT\s[\s\S]*\sFROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|WHERE\s)/i;
+const SQL_STATEMENT =
+    /\b(?:SELECT\s[\s\S]*\sFROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|WHERE\s|ORDER\s+BY\s|GROUP\s+BY\s)/i;
+/** `sql += " AND x = " + y`, `sql = sql + …`: a query already built, extended with more text. */
+const SQL_APPEND = /^\s*([A-Za-z_$][\w$]*)\s*(?:\+=|=\s*\1\s*\+)\s*(.+)$/;
 const STRING_BUILDING = /\$\{|["'`]\s*\+\s*[\w$(]|[\w$)\]]\s*\+\s*["'`]/;
 const CHILD_PROCESS = /child_process/;
 /** `exec(`, `cp.exec(`, `require("child_process").exec(`; not `db.exec(` or `regex.exec(`. */
@@ -128,14 +132,50 @@ const BCRYPT_ROUNDS = /\b(?:genSalt|genSaltSync|hash|hashSync)\s*\([^)]*?(?:,\s*
 const JWT_SIGN = /\bjwt\.sign\s*\(/;
 const JWT_VERIFY = /\bjwt\.verify\s*\(/;
 const JWT_DECODE = /\bjwt\.decode\s*\(/;
+/** The call that takes the secret as second argument. */
+const JWT_CALL = /\bjwt\.(?:sign|verify)\s*\(/;
+const JWT_IGNORE_EXPIRATION = /ignoreExpiration\s*:\s*true/;
 const JWT_NONE = /algorithms?\s*:\s*\[?\s*["']none["']/i;
 const MASS_ASSIGNMENT =
     /\.\.\.\s*req\.body\b|Object\.assign\s*\([^)]*req\.body|\.(?:create|update|insert|save|findByIdAndUpdate|updateOne|insertOne|updateMany)\s*\(\s*req\.body\s*[,)]|Object\.(?:keys|entries)\s*\(\s*req\.body\s*\)/;
+/** A field a client must not set freely. `res.status(…)` is a call, not a field. */
+const PRIVILEGED_FIELD =
+    /\b(?:role|roles|is_?admin|admin|statut|status|tarif|price|prix|amount|montant|owner|utilisateur_id|user_id|userId)\b(?!\s*\()/i;
 const BROWSER_STORAGE =
     /(?:localStorage|sessionStorage)\.setItem\s*\(\s*["'`][^"'`]*(?:token|jwt|auth|session|password|mdp|secret)/i;
 const TLS_DISABLED = /rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED|strictSSL\s*:\s*false/;
 const SENSITIVE_LOG =
     /\b(?:console\.(?:log|info|debug|warn|error)|logger\.\w+)\s*\(.*\b(?:password|passwd|mot_?de_?passe|motdepasse|mdp|token|secret|req\.body|authorization|cookie)\b/i;
+
+/** A name that holds a credential: `JWT_SECRET`, `smtpPassword`, `pass`, `apiKey`. */
+const SENSITIVE_NAME =
+    /secret|passw|\bpass\b|(?:^|[_.-])pass$|pwd|mdp|motdepasse|token|jeton|api[_-]?key|apikey|private[_-]?key|credential|signing[_-]?key|auth[_-]?key/i;
+/** A name that describes a credential instead of holding one: `passwordLabel`, `token_ttl`, `secretName`. */
+const NOT_A_SECRET_NAME =
+    /(?:name|ref|file|path|url|uri|id|type|label|hint|title|text|message|error|field|input|selector|header|prefix|suffix|regex|pattern|length|expir\w*|ttl)$/i;
+/** `#password-input`, `.token-field`: a CSS selector. */
+const SELECTOR_VALUE = /^[#.][\w-]+$/;
+/** `POSTGRES_PASSWORD: s3cret`, `- POSTGRES_PASSWORD=s3cret`: an unquoted value in a YAML file. */
+const YAML_FILE = /\.ya?ml$/;
+const YAML_UNQUOTED = /^\s*(?:-\s+)?([A-Za-z0-9_.-]+)\s*[:=]\s*([^\s"'`#&*|>{[$][^\s#]*)\s*(?:#.*)?$/;
+const ENV_FALLBACK =
+    /(?:process\.env\.([A-Za-z0-9_]+)|process\.env\[\s*["'`]([A-Za-z0-9_]+)["'`]\s*\]|import\.meta\.env\.([A-Za-z0-9_]+))\s*(?:\|\||\?\?)\s*(["'`])([^"'`\n]*)\4/;
+const NAMED_LITERAL = /([A-Za-z0-9_$.-]+)["']?\s*[:=]\s*(["'`])([^"'`\n\\]+)\2/g;
+const ENV_LINE = /^\s*(?:export\s+)?([A-Za-z0-9_.-]+)\s*=\s*(.*?)\s*$/;
+const ENV_FILE = /(?:^|\/)\.env(?:\.[\w-]+)?$/;
+const ENV_TEMPLATE_FILE = /\.(?:example|sample|template|dist|defaults?)$/i;
+const CONFIG_FILE = /\.(?:json|ya?ml|toml|ini|conf|properties|cfg)$/;
+const NOT_A_CONFIG_FILE =
+    /(?:^|\/)(?:package(?:-lock)?|tsconfig[\w.-]*|composer(?:\.lock)?|\.prettierrc[\w.]*)\.json$/;
+/** Values that stand for a secret instead of being one: `<token>`, `your-key-here`, `changeme`, `${SECRET}`. */
+const PLACEHOLDER_VALUE =
+    /^(?:x{3,}|\*{3,}|\.{3}|<.*>|\$\{.*\}|\{\{.*\}\}|%\w+%|your[-_ ]|change[-_ ]?me|replace|example|placeholder|todo|dummy|none|null|undefined|true|false)/i;
+const MIN_SECRET_LENGTH = 8;
+const MIN_ENTROPY_LENGTH = 20;
+const MIN_ENTROPY = 4;
+/** `const key = "…"`: the name tells nothing, so only the shape of the value can. */
+const UNNAMED_LITERAL = /(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*(["'`])([A-Za-z0-9_\-+=]{20,})\1/;
+const NOT_A_SECRET_CONTEXT = /integrity|sha\d*|hash|checksum|uuid|nonce|version|require\(|import\s/i;
 
 export interface SecurityFact {
     kind: string;
@@ -290,6 +330,9 @@ export function findDangerousCalls(inventory: Inventory): SecurityFact[] {
         const tainted = findTaintedNames(rawLines);
         const isCode = CODE_FILE.test(file.path);
         const usesChildProcess = rawLines.some((text) => CHILD_PROCESS.test(text));
+        // Variables that hold a query, and the last line of the query statement already reported.
+        const sqlNames = new Set<string>();
+        let sqlCoveredUntil = 0;
         let input: ReturnType<typeof describeInput> = null;
         const add = (kind: string, {line, text}: SourceLine, note: string | null) =>
             facts.push({
@@ -315,12 +358,31 @@ export function findDangerousCalls(inventory: Inventory): SecurityFact[] {
                 }
                 continue;
             }
-            if (SQL_STATEMENT.test(text) && STRING_BUILDING.test(text)) {
+            // A query already built and extended: `sql += " AND x = " + y`.
+            const append = SQL_APPEND.exec(text);
+            const statement = statementAt(rawLines, source.line - 1);
+            if (append && sqlNames.has(append[1] ?? '') && (STRING_BUILDING.test(text) || input)) {
+                sqlCoveredUntil = source.line;
+                add(
+                    'sql',
+                    source,
+                    `query \`${append[1]}\` extended by concatenation${input ? ` — ${input.label}` : ': check where the added text comes from'}`
+                );
+            } else if (
+                // The whole statement: a query concatenated over several lines puts `+ value` on another line.
+                source.line > sqlCoveredUntil &&
+                SQL_STATEMENT.test(statement) &&
+                STRING_BUILDING.test(statement)
+            ) {
+                sqlCoveredUntil = source.line + statement.split('\n').length - 1;
                 add(
                     'sql',
                     source,
                     input?.label ?? 'no tracked input on this line: check where the values come from'
                 );
+            }
+            if (SQL_STATEMENT.test(text)) {
+                sqlNames.add(ASSIGNMENT.exec(text)?.[1] ?? '');
             }
             if (usesChildProcess && COMMAND_CALL.test(text)) {
                 add('command', source, input?.label ?? null);
@@ -353,11 +415,27 @@ export function findDangerousCalls(inventory: Inventory): SecurityFact[] {
     return facts.sort((a, b) => Number(Boolean(b.hasInput)) - Number(Boolean(a.hasInput)));
 }
 
+/** Variables that hold the whole body: `const data = req.body;`. */
+function findBodyNames(lines: string[]): Set<string> {
+    const names = new Set<string>();
+    for (const text of lines) {
+        const name = /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*req\.body\s*;?\s*$/.exec(text)?.[1];
+        if (name) {
+            names.add(name);
+        }
+    }
+
+    return names;
+}
+
 // ───────────────────────────── Risky patterns ─────────────────────────────
 
 /** Weak hashing and randomness, JWT options, mass assignment, tokens in browser storage, TLS, sensitive logs. */
 export function findRiskyPatterns(inventory: Inventory): SecurityFact[] {
     const facts: SecurityFact[] = [];
+    const repoVerifiesJwt = textFiles(inventory, CODE_FILE).some((file) =>
+        (readLines(inventory, file.path) ?? []).some((text) => !isComment(text) && JWT_VERIFY.test(text))
+    );
     for (const file of textFiles(inventory, CODE_FILE)) {
         const lines = linesOf(inventory, file);
         const add = (kind: string, {line, text}: SourceLine, note: string) =>
@@ -374,10 +452,31 @@ export function findRiskyPatterns(inventory: Inventory): SecurityFact[] {
                 .map(({text}) => text)
                 .join('\n');
 
+        const rawLines = lines.map(({text}) => text);
+        const bodyNames = findBodyNames(rawLines);
         lines.forEach((source, index) => {
             const {text} = source;
             if (isComment(text)) {
                 return;
+            }
+            if (JWT_CALL.test(text)) {
+                const secret = splitCallArguments(
+                    statementAt(rawLines, index)
+                        .replace(/\n\s*/g, ' ')
+                        .slice(text.search(JWT_CALL) + (JWT_CALL.exec(text)?.[0].length ?? 0))
+                ).parts[1];
+                if (secret && /^["'`]/.test(secret)) {
+                    add('jwt', source, 'signed or verified with a literal secret written in the code');
+                } else if (secret && ENV_FALLBACK.test(secret)) {
+                    add(
+                        'jwt',
+                        source,
+                        'secret with a literal fallback (env || "…"): anyone who reads the code can forge tokens'
+                    );
+                }
+            }
+            if (JWT_IGNORE_EXPIRATION.test(text)) {
+                add('jwt', source, 'ignoreExpiration: true, an expired token is still accepted');
             }
             if (WEAK_HASH.test(text)) {
                 add('weak-crypto', source, 'MD5/SHA-1: broken for passwords and signatures');
@@ -404,20 +503,43 @@ export function findRiskyPatterns(inventory: Inventory): SecurityFact[] {
                 add('jwt', source, 'no algorithms option: the accepted algorithms are not pinned');
             }
             if (JWT_DECODE.test(text)) {
+                // `req.user = jwt.decode(…)`, or `const claims = jwt.decode(…)` then `req.user = claims`.
+                const decoded = ASSIGNMENT.exec(text)?.[1] ?? '';
+                const fillsRequest =
+                    REQUEST_PROPERTY_ASSIGNMENT.test(text) ||
+                    (/^[\w$]+$/.test(decoded) &&
+                        window(index)
+                            .split('\n')
+                            .some((next) =>
+                                new RegExp(`\\b${escapeRegex(decoded)}\\b`).test(
+                                    REQUEST_PROPERTY_ASSIGNMENT.exec(next)?.[2] ?? ''
+                                )
+                            ));
+                const authenticates = fillsRequest
+                    ? ' — here it fills the logged-in user: any client can forge a token (authentication bypass)'
+                    : AUTH_FILE.test(file.path)
+                      ? ' — in an authentication file: check its result is not trusted as the logged-in user'
+                      : '';
                 add(
                     'jwt',
                     source,
-                    'jwt.decode does not check the signature: it must not be used to authenticate'
+                    `jwt.decode does not check the signature: it must not be used to authenticate${authenticates}${repoVerifiesJwt ? '' : '; no jwt.verify anywhere in the repository'}`
                 );
             }
             if (JWT_NONE.test(text)) {
                 add('jwt', source, 'the "none" algorithm accepts unsigned tokens');
             }
-            if (MASS_ASSIGNMENT.test(text)) {
+            const usesBodyVariable = [...bodyNames].some((name) =>
+                new RegExp(
+                    `\\.\\.\\.\\s*${escapeRegex(name)}\\b|Object\\.assign\\s*\\([^)]*\\b${escapeRegex(name)}\\b|\\.(?:create|update|insert|save|findByIdAndUpdate|updateOne|insertOne|updateMany)\\s*\\(\\s*${escapeRegex(name)}\\s*[,)]`
+                ).test(text)
+            );
+            if (MASS_ASSIGNMENT.test(text) || usesBodyVariable) {
+                const touchesPrivilegedFields = PRIVILEGED_FIELD.test(window(index));
                 add(
                     'mass-assignment',
                     source,
-                    'the whole request body is used: a client can set fields such as role or id'
+                    `the whole request body is used${usesBodyVariable ? ' (through a variable)' : ''}: a client can set fields such as role or id${touchesPrivilegedFields ? '; the handler also handles status, price or owner fields: privilege escalation or tampering' : ''}`
                 );
             }
             if (BROWSER_STORAGE.test(text)) {
@@ -439,7 +561,221 @@ export function findRiskyPatterns(inventory: Inventory): SecurityFact[] {
     return facts;
 }
 
+// ───────────────────────────── Hardcoded secrets ─────────────────────────────
+
+function shannonEntropy(value: string): number {
+    const counts = new Map<string, number>();
+    for (const character of value) {
+        counts.set(character, (counts.get(character) ?? 0) + 1);
+    }
+
+    return [...counts.values()].reduce((sum, count) => {
+        const share = count / value.length;
+
+        return sum - share * Math.log2(share);
+    }, 0);
+}
+
+const globToRegex = (glob: string): string =>
+    glob.replace(/\*\*\/|\*\*|\*|\?|[^*?]+/g, (token) => {
+        if (token === '**/') {
+            return '(?:.*/)?';
+        }
+        if (token === '**') {
+            return '.*';
+        }
+        if (token === '*') {
+            return '[^/]*';
+        }
+
+        return token === '?' ? '[^/]' : escapeRegex(token);
+    });
+
+/**
+ * Says whether a root `.gitignore` excludes a file: last matching line wins,
+ * `!` re-includes, a `/` anchors the pattern to the root. Approximate on
+ * purpose (no nested `.gitignore`).
+ */
+export function isGitIgnored(filePath: string, gitignore: string[]): boolean {
+    let isIgnored = false;
+    for (const raw of gitignore) {
+        const line = raw.trim();
+        if (!line || line.startsWith('#')) {
+            continue;
+        }
+        const isNegated = line.startsWith('!');
+        const unanchored = (isNegated ? line.slice(1) : line).replace(/\/$/, '');
+        const pattern = unanchored.replace(/^\//, '');
+        const body = globToRegex(pattern);
+        const matches = unanchored.includes('/')
+            ? new RegExp(`^${body}(?:/|$)`).test(filePath)
+            : filePath.split('/').some((segment) => new RegExp(`^${body}$`).test(segment));
+        if (matches) {
+            isIgnored = !isNegated;
+        }
+    }
+
+    return isIgnored;
+}
+
+const isUsableSecret = (value: string): boolean =>
+    value.length >= MIN_SECRET_LENGTH &&
+    /[^A-Za-z]/.test(value) &&
+    !PLACEHOLDER_VALUE.test(value) &&
+    !/^(?:https?:|process\.|import\.|\.{0,2}\/)/.test(value);
+
+/** A literal in code or configuration: a sentence or a selector is a label, not a credential. */
+const isUsableLiteral = (name: string, value: string): boolean =>
+    SENSITIVE_NAME.test(name) &&
+    !NOT_A_SECRET_NAME.test(name) &&
+    isUsableSecret(value) &&
+    !/\s/.test(value) &&
+    !SELECTOR_VALUE.test(value);
+
+/**
+ * Credentials written in the files, which gitleaks misses when they follow no
+ * known format (an SMTP password, a JWT secret, a database password):
+ * - a fallback literal behind an environment variable (`process.env.X || "…"`),
+ *   which keeps the service running with a public value instead of failing;
+ * - a literal assigned to a name that holds a credential;
+ * - a `.env` file in the repository that `.gitignore` does not exclude;
+ * - a long random-looking string assigned to an innocuous name.
+ * Values are masked: the facts are given to a model and written to reports.
+ */
+export function findSecretLeads(inventory: Inventory): SecurityFact[] {
+    const facts: SecurityFact[] = [];
+    const gitignore = readLines(inventory, '.gitignore') ?? [];
+    const candidates = textFiles(inventory, /./).filter(
+        (file) =>
+            CODE_FILE.test(file.path) ||
+            ENV_FILE.test(file.path) ||
+            (CONFIG_FILE.test(file.path) && !NOT_A_CONFIG_FILE.test(file.path))
+    );
+    for (const file of candidates) {
+        const isEnvFile = ENV_FILE.test(file.path) && !ENV_TEMPLATE_FILE.test(file.path);
+        // The value found is masked as such: the patterns of `maskSecrets` do not know every name used here.
+        // It is masked before the line is shortened, which may cut the closing quote the patterns rely on.
+        const add = ({line, text}: SourceLine, value: string, note: string) => {
+            if (isUsableSecret(value)) {
+                registerKnownSecrets([value]);
+            }
+            const masked = value === '' ? text : text.replaceAll(value, maskValue(value));
+            facts.push({
+                kind: 'hardcoded-secret',
+                file: file.path,
+                line,
+                text: `${shorten(maskSecrets(masked))} — ${note}`
+            });
+        };
+        for (const source of linesOf(inventory, file)) {
+            const {text} = source;
+            if (isComment(text) || ENV_TEMPLATE_FILE.test(file.path)) {
+                continue;
+            }
+            if (isEnvFile) {
+                const assignment = ENV_LINE.exec(text);
+                const value = (assignment?.[2] ?? '').replace(/^["']|["']$/g, '');
+                if (assignment && SENSITIVE_NAME.test(assignment[1] ?? '') && isUsableSecret(value)) {
+                    const ignored = isGitIgnored(file.path, gitignore);
+                    add(
+                        source,
+                        value,
+                        ignored
+                            ? 'a real-looking value in a .env file that .gitignore excludes: check it was never committed (git history)'
+                            : '.env is not excluded by .gitignore: if it is committed, the secret is public, rotate it'
+                    );
+                }
+                continue;
+            }
+            const fallback = ENV_FALLBACK.exec(text);
+            if (fallback) {
+                const variable = fallback[1] ?? fallback[2] ?? fallback[3] ?? '';
+                const target = text.slice(0, fallback.index);
+                if (
+                    (SENSITIVE_NAME.test(variable) || SENSITIVE_NAME.test(target)) &&
+                    !PLACEHOLDER_VALUE.test(fallback[5] ?? '') &&
+                    (fallback[5] ?? '') !== ''
+                ) {
+                    add(
+                        source,
+                        fallback[5] ?? '',
+                        `fallback \`${variable}\` || literal: the service starts with a value anyone can read in the code; fail at startup when the variable is missing`
+                    );
+                    continue;
+                }
+            }
+            const named =
+                [...text.matchAll(NAMED_LITERAL)]
+                    .map(([, name = '', , value = '']) => ({name, value}))
+                    .find(({name, value}) => isUsableLiteral(name, value)) ??
+                (YAML_FILE.test(file.path)
+                    ? [YAML_UNQUOTED.exec(text)]
+                          .map((match) => ({name: match?.[1] ?? '', value: match?.[2] ?? ''}))
+                          .find(({name, value}) => isUsableLiteral(name, value))
+                    : undefined);
+            if (named) {
+                add(
+                    source,
+                    named.value,
+                    `literal assigned to \`${named.name}\`: move it to an environment variable or a secret store`
+                );
+                // One lead per line: the same value is not reported again as a random-looking string.
+                continue;
+            }
+            const unnamed = UNNAMED_LITERAL.exec(text);
+            const unnamedValue = unnamed?.[2] ?? '';
+            if (
+                unnamed &&
+                CODE_FILE.test(file.path) &&
+                unnamedValue.length >= MIN_ENTROPY_LENGTH &&
+                /[a-z]/.test(unnamedValue) &&
+                /[A-Z]/.test(unnamedValue) &&
+                /\d/.test(unnamedValue) &&
+                shannonEntropy(unnamedValue) >= MIN_ENTROPY &&
+                !NOT_A_SECRET_CONTEXT.test(text)
+            ) {
+                add(
+                    source,
+                    unnamedValue,
+                    `random-looking string of ${unnamedValue.length} characters (entropy ${shannonEntropy(unnamedValue).toFixed(1)}): a key or a token under an innocuous name?`
+                );
+            }
+        }
+    }
+
+    return facts;
+}
+
 // ───────────────────────────── Express routes ─────────────────────────────
+
+/**
+ * Whether a handler uses the logged-in user to restrict access to an object:
+ * a comparison (`resa.utilisateur_id !== req.user.id`, `role === "admin"`) or
+ * the user passed as a query value next to the id. Reading `req.user.id` to
+ * create an object does not count.
+ */
+function checksOwnership(handler: string, currentUser: RegExp): boolean {
+    const user = `(?:${currentUser.source})[\\w$.?]*`;
+    const nothing = '(?:undefined|null|true|false)\\b';
+    // The user is one side of the comparison, and the other side is a value: `req.user.id === undefined` only
+    // checks that somebody is logged in.
+    const comparesUser = new RegExp(
+        `${user}\\s*[!=]==?(?!=)(?!\\s*${nothing})|(?<!\\b(?:undefined|null|true|false))\\s*[!=]==?\\s*(?:\\w+\\()?${user}`
+    );
+
+    return handler.split('\n').some((text) => {
+        if (isComment(text)) {
+            return false;
+        }
+        const usesUser = currentUser.test(text);
+        const compares = comparesUser.test(text) || /\.includes\s*\(|\bequals\s*\(/.test(text);
+        // A query condition, or the values of one: the id of the object next to the user. The user's own
+        // `.id` is not the id of the object, and an INSERT has no condition.
+        const filters = /\bwhere\b/i.test(text) || /\[[^\]]*(?:\breq\.params\b|(?<![.\w$])id\b)/.test(text);
+
+        return (usesUser && (compares || filters)) || /\.role\s*[!=]==?\s*["'`]/.test(text);
+    });
+}
 
 export interface Route {
     method: string;
@@ -451,6 +787,8 @@ export interface Route {
     middleware: string[];
     /** The handler reads the logged-in user (req.session, req.user…). */
     readsCurrentUser: boolean;
+    /** The handler compares the object's owner or the role with the logged-in user, or filters its query on it. `undefined`: handler not read, or it never uses the id. */
+    checksOwnership?: boolean;
     /** The handler is a reference (`ctrl.getOrder`): its body was not read, so `readsCurrentUser` says nothing. */
     handlerReference?: string;
 }
@@ -868,7 +1206,10 @@ export function findRoutes(inventory: Inventory): Route[] {
             }
             const [, , method = '', , localPath = '', firstLineRest = ''] = route;
             const body = lines.slice(index, index + HANDLER_LINES);
-            const nextRoute = body.findIndex((line, offset) => offset > 0 && ROUTE_DECLARATION.test(line));
+            // `db.get("SELECT …", …)` looks like a route: only a known app or router ends the handler.
+            const nextRoute = body.findIndex(
+                (line, offset) => offset > 0 && objects.has(ROUTE_DECLARATION.exec(line)?.[1] ?? '')
+            );
             const handler = (nextRoute === -1 ? body : body.slice(0, nextRoute)).join('\n');
             const {middleware: own, handlerReference} = middlewareNames(
                 readCallArguments(lines, index, firstLineRest),
@@ -880,6 +1221,9 @@ export function findRoutes(inventory: Inventory): Route[] {
                 file: file.path,
                 line: index + 1,
                 readsCurrentUser: handlerReference === undefined && currentUser.test(handler),
+                ...(handlerReference === undefined && /\breq\.params\b/.test(handler)
+                    ? {checksOwnership: checksOwnership(handler, currentUser)}
+                    : {}),
                 ...(handlerReference === undefined ? {} : {handlerReference})
             };
             // A name this file declares no route on (renamed on export) says nothing: the mount takes every route.
@@ -945,6 +1289,18 @@ export function describeRouteRisks(route: Route): string[] {
             elsewhere
                 ? `takes an id, ${elsewhere}: not checked whether it reads the logged-in user (possible IDOR)`
                 : 'takes an id but never reads the logged-in user: possible IDOR'
+        );
+    }
+    // Behind authentication and reading the user, but nothing restricts the object to its owner.
+    if (
+        takesId &&
+        hasAuth &&
+        route.readsCurrentUser &&
+        route.checksOwnership === false &&
+        (route.method !== 'GET' || PRIVATE_ROUTE.test(route.path))
+    ) {
+        risks.push(
+            'takes an id and reads the logged-in user, but no ownership or role comparison was found: possible IDOR'
         );
     }
     // The callee only, and never plumbing: `bodyParser.json({ limit: "50mb" })` is not a rate limit.
@@ -1095,7 +1451,8 @@ const KIND_TITLES: Record<string, string> = {
     'mass-assignment': 'Request body used as a whole',
     'browser-storage': 'Tokens in browser storage',
     tls: 'TLS verification disabled',
-    'sensitive-log': 'Sensitive data in logs'
+    'sensitive-log': 'Sensitive data in logs',
+    'hardcoded-secret': 'Credentials written in the files (gitleaks does not see them all)'
 };
 
 function formatRoutes(routes: Route[]): string[] {
@@ -1132,7 +1489,11 @@ export function formatSecurityFacts(inventory: Inventory): string[] {
         ...(settings.length === 0 ? ['No Express server detected.'] : settings.map((note) => `- ${note}`))
     );
 
-    const facts = [...findDangerousCalls(inventory), ...findRiskyPatterns(inventory)];
+    const facts = [
+        ...findDangerousCalls(inventory),
+        ...findRiskyPatterns(inventory),
+        ...findSecretLeads(inventory)
+    ];
     for (const [kind, title] of Object.entries(KIND_TITLES)) {
         const ofKind = facts.filter((fact) => fact.kind === kind);
         if (ofKind.length > 0) {
