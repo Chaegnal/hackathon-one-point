@@ -421,7 +421,7 @@ function renderMethodSection(inventory: Inventory, axisTraces: Trace[]): string[
     const lines: string[] = [
         '## Method and limits',
         '',
-        '1. **Inventory** (code, no model): file tree, weight and dimensions of the files, detection of generated code, npm manifests, `gitleaks` (current files and git history) and `npm audit`.',
+        '1. **Inventory** (code, no model): file tree, weight and dimensions of the files, detection of generated code, npm manifests, `gitleaks` (current files and git history), `semgrep` (static analysis) and `npm audit`.',
         '2. **One agent per axis**: each one explores the repository on its own with read tools (`list_files`, `read_file`, `search`) and a checklist taken from the standards (RGAA/WCAG, OWASP, RGESN/CNUMR).',
         '3. **Verification**: an automatic check finds each quoted extract in its file and realigns the line number; then a contradicting agent reads the code again and confirms, corrects or rejects each finding.',
         '4. **Report**: sorted by axis and severity, with a summary written from the retained findings only.',
@@ -435,6 +435,9 @@ function renderMethodSection(inventory: Inventory, axisTraces: Trace[]): string[
     // When gitleaks is missing, both scans fail for the same reason: the line above already says it.
     if (inventory.gitleaksHistory.note && inventory.gitleaksHistory.note !== inventory.gitleaks.note) {
         lines.push(`- gitleaks on the git history: ${inventory.gitleaksHistory.note}.`);
+    }
+    if (inventory.semgrep.note) {
+        lines.push(`- ${inventory.semgrep.note}.`);
     }
     if (inventory.npmAudit.note) {
         lines.push(`- ${inventory.npmAudit.note}.`);

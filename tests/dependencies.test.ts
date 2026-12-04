@@ -53,7 +53,7 @@ function makeRepo(files: Record<string, string>): Inventory {
         fs.writeFileSync(path.join(root, file), content);
     }
 
-    return buildInventory(root, {isNpmAuditEnabled: false});
+    return buildInventory(root, {isNpmAuditEnabled: false, isSemgrepEnabled: false});
 }
 
 before(() => {

@@ -5,6 +5,7 @@ Relevant files: all server and client code, configuration (.env, Dockerfile, ngi
 
 Checklist:
 - Secrets: passwords, API keys, tokens, JWT or session secrets hardcoded or committed (.env tracked by git, config.js, CI); hardcoded fallback value (process.env.X || "secret"); default credentials. The gitleaks results of the inventory are a starting point: check them in the file and look for what the tool missed.
+- Static analysis: the semgrep results of the inventory are leads. Read each matched line: report a finding when the code confirms the problem (one finding per problem, even when several rules match the same line), and say nothing when the rule matched safe code. semgrep does not replace your own reading: it misses most injections and all access-control flaws.
 - Injections: SQL queries built by concatenation or template; system commands built with user input (exec, spawn with a shell); eval, new Function; file paths controlled by the user (path traversal); unsafe deserialization; template injection.
 - XSS: innerHTML, document.write, jQuery .html(), dangerouslySetInnerHTML, unescaped EJS output (<%- %>) with user-originated data; HTML response built by concatenation.
 - Authentication and sessions: passwords stored in clear or with a weak hash (md5, sha1, no salt); non-constant-time comparison; JWT without expiration, "none" algorithm, weak secret; cookies without HttpOnly, Secure, SameSite; no limit on login attempts; predictable token (Math.random).

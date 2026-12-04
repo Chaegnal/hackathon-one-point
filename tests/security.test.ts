@@ -107,7 +107,7 @@ before(() => {
         fs.mkdirSync(path.join(root, path.dirname(file)), {recursive: true});
         fs.writeFileSync(path.join(root, file), content);
     }
-    inventory = buildInventory(root, {isNpmAuditEnabled: false});
+    inventory = buildInventory(root, {isNpmAuditEnabled: false, isSemgrepEnabled: false});
 });
 
 after(() => {
@@ -225,7 +225,7 @@ function inventoryOf(files: Record<string, string>): {inventory: Inventory; clea
     }
 
     return {
-        inventory: buildInventory(directory, {isNpmAuditEnabled: false}),
+        inventory: buildInventory(directory, {isNpmAuditEnabled: false, isSemgrepEnabled: false}),
         cleanup: () => fs.rmSync(directory, {recursive: true, force: true})
     };
 }

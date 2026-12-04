@@ -31,7 +31,8 @@ function withRepo(files: Record<string, string>, check: (root: string) => void):
     }
 }
 
-const inventoryOf = (root: string) => buildInventory(root, {isNpmAuditEnabled: false});
+const inventoryOf = (root: string) =>
+    buildInventory(root, {isNpmAuditEnabled: false, isSemgrepEnabled: false});
 const at = (facts: Array<{kind: string; file: string; line: number}>) =>
     facts.map((fact) => `${fact.kind}@${fact.file}:${fact.line}`).sort();
 
