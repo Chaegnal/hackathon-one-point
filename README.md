@@ -17,11 +17,10 @@ directory contains:
 - `REPORT.html`: the same report as a single self-contained page (no script, no external resource), with
   filters by axis and severity. GitHub shows its source, not the page: download it to read it;
 - `findings.json`: the retained and rejected findings, as data;
-- `inventory.md`: the inventory given to the agents;
+- `inventory.md`: the inventory given to the agents, followed by the facts computed for the Green IT agent;
 - `traces/`: for each agent, the prompts sent, all its tool calls and its answers.
 
-Test runs on the training repositories (the evaluated repositories are not audited yet). The Haiku runs
-are baselines to compare a checklist change against:
+Test runs on the training repositories. The Haiku runs are baselines to compare a checklist change against:
 
 | Repository              | Model              | Report                                                                                                                                                   |
 | ----------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -31,6 +30,15 @@ are baselines to compare a checklist change against:
 | `audit-01-vitrine`      | `claude-haiku-5-5` | [REPORT.md](reports/audit-01-vitrine/2026-12-04_10-43-17Z/REPORT.md), [REPORT.html](reports/audit-01-vitrine/2026-12-04_10-43-17Z/REPORT.html)           |
 | `audit-02-api-node`     | `claude-haiku-5-5` | [REPORT.md](reports/audit-02-api-node/2026-12-04_10-43-17Z/REPORT.md), [REPORT.html](reports/audit-02-api-node/2026-12-04_10-43-17Z/REPORT.html)         |
 | `audit-04-spa-react`    | `claude-haiku-5-5` | [REPORT.md](reports/audit-04-spa-react/2026-12-04_10-37-25Z/REPORT.md), [REPORT.html](reports/audit-04-spa-react/2026-12-04_10-37-25Z/REPORT.html)       |
+
+Runs on the evaluated repositories. **These are not the final reports**: they were generated with
+`claude-haiku-5-5`, the test model, whose severities are less well calibrated and whose verifier is less
+demanding. The delivered reports will be generated with `claude-opus-5-5`:
+
+| Repository         | Model              | Report                                                                                                                                         |
+| ------------------ | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `audit-05-piscine` | `claude-haiku-5-5` | [REPORT.md](reports/audit-05-piscine/2026-12-04_12-00-25Z/REPORT.md), [REPORT.html](reports/audit-05-piscine/2026-12-04_12-00-25Z/REPORT.html) |
+| `audit-finale`     | `claude-haiku-5-5` | [REPORT.md](reports/audit-finale/2026-12-04_12-00-25Z/REPORT.md), [REPORT.html](reports/audit-finale/2026-12-04_12-00-25Z/REPORT.html)         |
 
 ## How it works
 
@@ -75,7 +83,8 @@ A few design choices:
   looks for it in the file: a missing file causes an automatic rejection, and an extract that cannot be
   found is flagged to the verifier.
 - **A second agent tries to contradict the first.** It reads the code around each finding again and
-  rejects false positives and duplicates. Rejected findings stay visible at the end of the report.
+  rejects false positives and duplicates. It also checks the fix code of each confirmed finding and
+  corrects it when it does not fit the code. Rejected findings stay visible at the end of the report.
 - **Agents can only read.** Their tools are limited to the files of the inventory; the content of the
   audited repository is treated as data, never as an instruction. A regular expression search that does
   not finish is interrupted after two seconds.
@@ -91,9 +100,12 @@ still runs and the report says so.
 
 ```bash
 npm install
-export ANTHROPIC_API_KEY=...        # or: ant auth login
+echo 'ANTHROPIC_API_KEY=...' > .env   # or: export ANTHROPIC_API_KEY=..., or: ant auth login
 npm run audit -- ../repos/audit-finale
 ```
+
+The audit reads the `.env` file at the root of this project when there is one; it is ignored by git. A
+variable already set in the environment wins over the file.
 
 | Option                 | Effect                                                                            |
 | ---------------------- | --------------------------------------------------------------------------------- |

@@ -317,6 +317,55 @@ function runNpmAudit(root: string, manifests: PackageManifest[]): ToolResult<Vul
     return {isAvailable: auditedManifests > 0, note, results};
 }
 
+/**
+ * Turns a git remote into the web address of the files of one commit, for GitHub and GitLab:
+ * `git@github.com:owner/repo.git` → `https://github.com/owner/repo/blob/<commit>`. Credentials that an
+ * https remote may carry are left out: the address is written in reports that are committed.
+ */
+export function buildFileUrlBase(remote: string | null, commit: string | null): string | null {
+    if (!remote || !commit) {
+        return null;
+    }
+    // An http(s) remote keeps its port: the web server listens on it. The port of an ssh remote is not the
+    // one of the web server, so it is dropped.
+    const scheme = /^(https?):\/\//i.exec(remote.trim())?.[1]?.toLowerCase() ?? null;
+    // Drop the scheme and the user part: `https://token@host/…`, `ssh://git@host/…`, `git@host:…`.
+    const address = remote
+        .trim()
+        .replace(/^[a-z+]+:\/\//, '')
+        .replace(/^[^@/]+@/, '');
+    const match = /^([^/:]+)(?::(\d+)\/|[:/])(.+)$/.exec(address);
+    if (!match) {
+        return null;
+    }
+    const host = match[1];
+    const port = scheme && match[2] ? `:${match[2]}` : '';
+    const repositoryPath = match[3]?.replace(/\/$/, '').replace(/\.git$/, '');
+    if (host === 'github.com') {
+        return `https://${host}/${repositoryPath}/blob/${commit}`;
+    }
+    if (host?.includes('gitlab')) {
+        return `${scheme ?? 'https'}://${host}${port}/${repositoryPath}/-/blob/${commit}`;
+    }
+
+    return null;
+}
+
+/**
+ * The commit whose files the report can link to: HEAD, only when a remote branch contains it and the tracked
+ * files have no local change. Otherwise a link would lead to a 404 or to shifted line numbers.
+ */
+function findPublishedCommit(root: string): string | null {
+    const commit = runGit(root, ['rev-parse', 'HEAD'])?.trim() || null;
+    const remoteBranches = runGit(root, ['branch', '--remotes', '--contains', 'HEAD'])?.trim();
+    const localChanges = runGit(root, ['status', '--porcelain', '--untracked-files=no']);
+    if (!commit || !remoteBranches || localChanges === null || localChanges.trim()) {
+        return null;
+    }
+
+    return commit;
+}
+
 export function buildInventory(root: string, options: {isNpmAuditEnabled: boolean}): Inventory {
     const files = walk(root);
     const manifests = readManifests(root, files);
@@ -332,6 +381,10 @@ export function buildInventory(root: string, options: {isNpmAuditEnabled: boolea
         name: path.basename(root),
         commit: runGit(root, ['rev-parse', '--short', 'HEAD'])?.trim() ?? null,
         release: runGit(root, ['describe', '--tags'])?.trim() || null,
+        fileUrlBase: buildFileUrlBase(
+            runGit(root, ['remote', 'get-url', 'origin']),
+            findPublishedCommit(root)
+        ),
         files,
         manifests,
         gitleaks: runGitleaks(root),

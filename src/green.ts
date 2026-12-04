@@ -56,10 +56,29 @@ function shorten(line: string): string {
     return trimmed.length > 140 ? `${trimmed.slice(0, 137)}…` : trimmed;
 }
 
-/** Images, media and fonts above the threshold, heaviest first. */
+/**
+ * A build output that copies a source asset (`dist/img/a.png` next to
+ * `public/img/a.png`): listing both would lead to two findings for one image.
+ * Generated assets without a source (bundled fonts) are kept.
+ */
+function isBuildCopy(file: RepoFile, inventory: Inventory): boolean {
+    if (!file.isGenerated) {
+        return false;
+    }
+    const name = file.path.split('/').pop();
+
+    return inventory.files.some(
+        (other) => !other.isGenerated && other.bytes === file.bytes && other.path.split('/').pop() === name
+    );
+}
+
+/** Images, media and fonts above the threshold, heaviest first. Build copies of a source asset are left out. */
 export function findHeavyAssets(inventory: Inventory): RepoFile[] {
     return inventory.files
-        .filter((file) => MEDIA_FILE.test(file.path) && file.bytes >= HEAVY_ASSET_BYTES)
+        .filter(
+            (file) =>
+                MEDIA_FILE.test(file.path) && file.bytes >= HEAVY_ASSET_BYTES && !isBuildCopy(file, inventory)
+        )
         .sort((a, b) => b.bytes - a.bytes);
 }
 
@@ -104,7 +123,10 @@ export interface DependencyUsage {
     name: string;
     manifest: string;
     isDev: boolean;
-    /** uses is null when the import binds no name: side-effect import or direct call (`require("x").config()`). */
+    /**
+     * uses is null when the import binds no name the scan can count: side-effect import (`import "x"`)
+     * or direct call (`require("x").config()`). Default, namespace and named imports are counted.
+     */
     imports: {file: string; line: number; uses: number | null}[];
 }
 
@@ -346,7 +368,7 @@ const PATTERN_TITLES: Record<string, string> = {
 export function formatGreenFacts(inventory: Inventory): string[] {
     const lines = [
         '',
-        '## Green IT facts (computed by code: leads to check in the code, not findings)',
+        '## Green IT facts (computed by code and given to the Green IT agent only: leads to check in the code, not findings)',
         '',
         `### Heavy assets (≥ ${formatBytes(HEAVY_ASSET_BYTES)})`
     ];
@@ -360,7 +382,10 @@ export function formatGreenFacts(inventory: Inventory): string[] {
               ))
     );
 
-    lines.push('', '### Dependency usage (import sites, and uses of the imported name in that file)');
+    lines.push(
+        '',
+        '### Dependency usage (import sites, and uses of the imported name in that file; "uses not counted": named or side-effect import, count them in the file)'
+    );
     const usages = findDependencyUsage(inventory);
     if (usages.length === 0) {
         lines.push('No declared dependency.');
@@ -376,7 +401,7 @@ export function formatGreenFacts(inventory: Inventory): string[] {
         }
         const sites = usage.imports.map(
             (site) =>
-                `${site.file}:${site.line} (${site.uses === null ? 'whole package, no name bound' : `${site.uses} use${site.uses === 1 ? '' : 's'}`})`
+                `${site.file}:${site.line} (${site.uses === null ? 'uses not counted' : `${site.uses} use${site.uses === 1 ? '' : 's'}`})`
         );
         const note = HEAVY_PACKAGES[usage.name] ? ` [${HEAVY_PACKAGES[usage.name]}]` : '';
         lines.push(`- ${usage.name}${scope}: imported at ${sites.join(', ')}${note}`);

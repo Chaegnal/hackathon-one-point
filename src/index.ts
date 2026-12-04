@@ -8,7 +8,8 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import Anthropic from '@anthropic-ai/sdk';
-import {runAxisAgent} from './agents.ts';
+import {AgentRunError, AXIS_RETRY_DELAY_MS, runAxisAgentWithRetry} from './agents.ts';
+import {formatGreenFacts} from './green.ts';
 import {renderHtmlReport} from './html.ts';
 import {buildInventory, formatInventory} from './inventory.ts';
 import {
@@ -20,7 +21,7 @@ import {
 } from './report.ts';
 import {maskSecrets, maskSecretsDeep} from './secrets.ts';
 import {AXES, AXIS_LABELS, type Config, type Finding, type Trace} from './types.ts';
-import {checkExtracts, verifyFindings} from './verification.ts';
+import {checkExtracts, checkNewDependencies, verifyFindings} from './verification.ts';
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -49,7 +50,21 @@ function writeJson(filePath: string, data: unknown): void {
     fs.writeFileSync(filePath, `${JSON.stringify(maskSecretsDeep(data), null, 2)}\n`);
 }
 
+/**
+ * Loads `.env` at the root of this project, when there is one, so the API key does not have to be exported
+ * in every terminal. Variables already set in the environment win. The file is ignored by git.
+ */
+function loadEnvFile(): void {
+    const envFile = path.join(PROJECT_ROOT, '.env');
+    if (!fs.existsSync(envFile)) {
+        return;
+    }
+    // Node does not override a variable that is already set.
+    process.loadEnvFile(envFile);
+}
+
 async function main(): Promise<void> {
+    loadEnvFile();
     const {values, positionals} = parseArgs({
         allowPositionals: true,
         options: {
@@ -113,15 +128,28 @@ async function main(): Promise<void> {
     // Traces of a previous run are removed: verification traces are named after the files that had findings.
     fs.rmSync(tracesDirectory, {recursive: true, force: true});
     fs.mkdirSync(tracesDirectory, {recursive: true});
+    // What is published: the shared inventory, then the facts only the Green IT agent receives. Both may
+    // quote a line or a URL that carries a secret.
+    const publishedInventoryText = maskSecrets(`${inventoryText}\n${formatGreenFacts(inventory).join('\n')}`);
     fs.writeFileSync(
         path.join(outputDirectory, 'inventory.md'),
-        maskSecrets(`# Inventory — ${inventory.name}\n\n${inventoryText}\n`)
+        `# Inventory — ${inventory.name}\n\n${publishedInventoryText}\n`
     );
 
     console.log(`▶ Axis agents (${config.model}, effort ${config.effort})`);
     const axisResults = await Promise.all(
         AXES.filter((axis) => axes.includes(axis)).map(async (axis) => {
-            const result = await runAxisAgent(client, config, inventory, inventoryText, axis);
+            const result = await runAxisAgentWithRetry(
+                client,
+                config,
+                inventory,
+                inventoryText,
+                axis,
+                (message) =>
+                    console.log(
+                        `  ${AXIS_LABELS[axis]}: API error (${message}), restarting the agent in ${AXIS_RETRY_DELAY_MS / 1000} s`
+                    )
+            );
             const seconds = Math.round(result.trace.durationMs / 1000);
             console.log(
                 `  ${AXIS_LABELS[axis]}: ${result.findings.length} findings in ${result.trace.usage.requests} turns (${seconds} s, stop: ${result.trace.stopReason})`
@@ -136,6 +164,7 @@ async function main(): Promise<void> {
     const axisTraces: Trace[] = axisResults.map((result) => result.trace);
 
     checkExtracts(inventory, findings);
+    checkNewDependencies(inventory, findings);
     const missingExtracts = findings.filter((finding) => finding.isExtractFound === false).length;
     console.log(
         `▶ Extract check: ${missingExtracts} extract(s) not found out of ${findings.length} findings`
@@ -156,7 +185,7 @@ async function main(): Promise<void> {
 
     const reportData: ReportData = {
         inventory,
-        inventoryText,
+        inventoryText: publishedInventoryText,
         config,
         retained,
         rejected,
@@ -179,9 +208,18 @@ async function main(): Promise<void> {
         rejected
     });
     console.log(`✔ Report written: ${path.relative(process.cwd(), path.join(outputDirectory, 'REPORT.md'))}`);
+    const failedAxes = axisTraces.filter((trace) => trace.stopReason === 'error');
+    if (failedAxes.length > 0) {
+        console.error(
+            `✖ ${failedAxes.map((trace) => trace.agent).join(', ')} failed: the report is incomplete, run the audit again.`
+        );
+        process.exitCode = 1;
+    }
 }
 
-main().catch((error) => {
+main().catch((caught) => {
+    // A transient error that was not retried (verification, summary) is reported as the original API error.
+    const error = caught instanceof AgentRunError ? caught.cause : caught;
     const message = (error as Error).message ?? '';
     if (error instanceof Anthropic.AuthenticationError) {
         console.error('✖ Claude credentials rejected. Run `ant auth login` or set ANTHROPIC_API_KEY.');

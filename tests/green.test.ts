@@ -68,6 +68,10 @@ before(() => {
     fs.mkdirSync(path.join(root, 'img'));
     fs.writeFileSync(path.join(root, 'img', 'hero.png'), Buffer.alloc(300 * 1024));
     fs.writeFileSync(path.join(root, 'img', 'logo.svg'), '<svg/>');
+    // A build copy of the hero image, and a bundled font that has no source file.
+    fs.mkdirSync(path.join(root, 'dist', 'img'), {recursive: true});
+    fs.writeFileSync(path.join(root, 'dist', 'img', 'hero.png'), Buffer.alloc(300 * 1024));
+    fs.writeFileSync(path.join(root, 'dist', 'icons.woff2'), Buffer.alloc(150 * 1024));
     inventory = buildInventory(root, {isNpmAuditEnabled: false});
 });
 
@@ -75,17 +79,17 @@ after(() => {
     fs.rmSync(root, {recursive: true, force: true});
 });
 
-test('only assets above the threshold are listed as heavy', () => {
+test('heavy assets: above the threshold, without the build copy of a source asset', () => {
     assert.deepEqual(
         findHeavyAssets(inventory).map((file) => file.path),
-        ['img/hero.png']
+        ['img/hero.png', 'dist/icons.woff2']
     );
 });
 
 test('dependency usage counts the uses of the imported name', () => {
     const usage = Object.fromEntries(findDependencyUsage(inventory).map((entry) => [entry.name, entry]));
     assert.deepEqual(usage.moment?.imports, [{file: 'server.js', line: 3, uses: 1}]);
-    assert.equal(usage.dotenv?.imports[0]?.uses, null, 'require("x").config() is a direct call');
+    assert.equal(usage.dotenv?.imports[0]?.uses, null, 'require("x").config() is not bound to a name');
     assert.equal(usage.ejs?.imports.length, 0, 'ejs is only used as a view engine');
 });
 
@@ -122,4 +126,8 @@ test('Express delivery: missing compression and HTTP cache are noted', () => {
 
 test('the facts section is presented as leads, not findings', () => {
     assert.match(formatGreenFacts(inventory).join('\n'), /leads to check in the code, not findings/);
+    assert.match(
+        formatGreenFacts(inventory).join('\n'),
+        /dotenv: imported at server\.js:1 \(uses not counted\)/
+    );
 });
