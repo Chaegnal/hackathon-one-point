@@ -9,7 +9,7 @@
  */
 import Anthropic from '@anthropic-ai/sdk';
 import {betaZodTool} from '@anthropic-ai/sdk/helpers/beta/zod';
-import {runAgent} from './agents.ts';
+import {cleanToolInput, runAgent} from './agents.ts';
 import {findFile, readLines} from './inventory.ts';
 import {VERIFIER_SYSTEM_PROMPT} from './prompts.ts';
 import {createReadTools} from './tools.ts';
@@ -129,7 +129,8 @@ async function verifyGroup(
                 description:
                     'Records the verification verdict of a finding. Call it once for each finding of the list.',
                 inputSchema: VerdictSchema,
-                run: async (input) => {
+                run: async (rawInput) => {
+                    const input = cleanToolInput(rawInput);
                     const finding = group.find((candidate) => candidate.id === input.id.trim());
                     if (!finding) {
                         const validIds = group.map((candidate) => candidate.id).join(', ');

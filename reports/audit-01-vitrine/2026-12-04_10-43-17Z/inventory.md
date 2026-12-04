@@ -1,0 +1,113 @@
+# Inventory — audit-01-vitrine
+
+Repository: audit-01-vitrine (commit a56095f)
+21 files, 10.95 MB in total (excluding .git and node_modules).
+
+## Files
+- .gitattributes — 32 B, 3 lines
+- admin.html — 956 B, 30 lines
+- contact.html — 2.0 kB, 53 lines
+- css/style.css — 3.2 kB, 245 lines
+- galerie.html — 1.6 kB, 46 lines
+- img/galerie-1.png — 2.10 MB, binary, image 1200×900 px
+- img/galerie-2.png — 2.78 MB, binary, image 1200×900 px
+- img/galerie-3.png — 2.78 MB, binary, image 1200×900 px
+- img/galerie-4.png — 2.43 MB, binary, image 1200×900 px
+- img/logo.png — 857.9 kB, binary, image 800×800 px
+- img/vague.svg — 199 B, 2 lines
+- index.html — 3.9 kB, 101 lines
+- inscription.html — 2.9 kB, 74 lines
+- js/admin.js — 522 B, 17 lines
+- js/ancien-carrousel.js — 885 B, 39 lines
+- js/config.js — 433 B, 11 lines
+- js/inscription.js — 1.3 kB, 41 lines
+- js/main.js — 3.3 kB, 106 lines
+- nginx.conf — 363 B, 22 lines
+- package.json — 349 B, 18 lines
+- README.md — 733 B, 29 lines
+
+## npm manifests
+- package.json (site-club-tilleuls) — lockfile MISSING
+  - dependencies: bootstrap@3.3.7, jquery@3.4.1, lodash@4.17.15, moment@2.29.1
+  - devDependencies: http-server@^14.1.1
+
+## gitleaks (secret detection)
+- js/config.js:5 — generic-api-key — Detected a Generic API Key, potentially exposing access to various services and sensitive operations.
+- js/config.js:4 — gcp-api-key — Uncovered a GCP API key, which could lead to unauthorized access to Google Cloud services and data breaches.
+
+## npm audit (known vulnerabilities of the dependencies)
+Direct dependencies (declared in the package.json):
+- bootstrap <=3.4.1 — moderate — XSS vulnerability that affects bootstrap; bootstrap Cross-site Scripting vulnerability; Bootstrap vulnerable to Cross-Site Scripting (XSS); Bootstrap Cross-site Scripting vulnerability — fix: bootstrap@5.3.9 (major version bump) [package.json]
+- jquery <=3.4.1 — moderate — Potential XSS vulnerability in jQuery — fix: jquery@3.8.0 [package.json]
+- lodash <=4.17.23 — high — Command Injection in lodash; Prototype Pollution in lodash; Regular Expression Denial of Service (ReDoS) in lodash; lodash vulnerable to Code Injection via `_.template` imports key names — fix: lodash@4.18.1 [package.json]
+- moment <=2.29.3 — high — Path Traversal: 'dir/../../filename' in moment.locale; Moment.js vulnerable to Inefficient Regular Expression Complexity — fix: moment@2.31.0 [package.json]
+
+## Accessibility pre-scan
+Static pre-scan computed by code, for the accessibility agent. These are starting points: check each one in the file before reporting it, and look for what a static scan cannot see. Headings inside a template loop are counted once.
+
+### Pages (templates assembled with their includes)
+- admin.html
+  - <html lang>: "fr" (admin.html:2)
+  - <title>: "Espace bénévoles — COT"
+  - landmarks: main
+  - headings: h1 → h2; 1 h1
+  - skip link as first link: no
+- contact.html
+  - <html lang>: "fr" (contact.html:2)
+  - <title>: "Contact — COT"
+  - landmarks: header, nav, main, footer
+  - headings: h1 → h2; 1 h1
+  - skip link as first link: no
+- galerie.html
+  - <html lang>: "fr" (galerie.html:2)
+  - <title>: "Galerie — COT"
+  - landmarks: header, nav, main, footer
+  - headings: h1 → h2; 1 h1
+  - skip link as first link: no
+- index.html
+  - <html lang>: MISSING (index.html:2)
+  - <title>: "COT — Club Omnisport des Tilleuls"
+  - landmarks: header, nav, main, footer, role=search
+  - headings: h1 → h1 → h3 → h3 → h5 → h5 → h5; 2 h1; skipped levels: h1 → h3 at index.html:57; h3 → h5 at index.html:74
+  - skip link as first link: no
+- inscription.html
+  - <html lang>: "en" (inscription.html:2)
+  - <title>: "Inscriptions — COT"
+  - landmarks: header, nav, main, footer
+  - headings: h1; 1 h1
+  - skip link as first link: no
+
+### Elements and focus
+- contact.html:32 — iframe without title — <iframe src="https://www.google.com/maps/embed/v1/place?…"> has no title
+- css/style.css:15 — focus indicator removed — "*:focus" sets outline: none with no replacement style in the same rule
+- galerie.html:28 — img without alt — <img src="img/galerie-1.png"> has no alt attribute
+- galerie.html:29 — img without alt — <img src="img/galerie-2.png"> has no alt attribute
+- galerie.html:30 — img without alt — <img src="img/galerie-3.png"> has no alt attribute
+- galerie.html:31 — img without alt — <img src="img/galerie-4.png"> has no alt attribute
+- index.html:5 — zoom blocked — viewport content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" prevents zooming
+- index.html:18 — img without alt — <img src="img/logo.png"> has no alt attribute
+- index.html:18 — a without accessible name — <a> has no text, no image alt and no aria-label
+- index.html:19 — clickable non-interactive element — <div onclick> without role and tabindex: not reachable or usable with the keyboard
+- index.html:31 — media autoplay — <video autoplay> without controls
+- index.html:31 — video without captions — <video> has no <track kind="captions">
+- index.html:50 — clickable non-interactive element — <div onclick> without role and tabindex: not reachable or usable with the keyboard
+- index.html:52 — clickable non-interactive element — <div onclick> without role and tabindex: not reachable or usable with the keyboard
+- index.html:76 — unclear link text — <a> text "En savoir plus" does not make sense out of context
+- index.html:81 — unclear link text — <a> text "En savoir plus" does not make sense out of context
+- index.html:86 — unclear link text — <a> text "En savoir plus" does not make sense out of context
+- inscription.html:33 — form field without label — <input type="text" name="nom"> has no <label for>, wrapping label, aria-label or aria-labelledby (only a placeholder: "Nom")
+- inscription.html:34 — form field without label — <input type="text" name="prenom"> has no <label for>, wrapping label, aria-label or aria-labelledby (only a placeholder: "Prénom")
+- inscription.html:35 — form field without label — <input type="text" name="naissance"> has no <label for>, wrapping label, aria-label or aria-labelledby (only a placeholder: "Date de naissance (JJ/MM/AAAA)")
+- inscription.html:47 — form field without label — <input type="email" name="email"> has no <label for>, wrapping label, aria-label or aria-labelledby (only a placeholder: "E-mail")
+- inscription.html:48 — form field without label — <input type="tel" name="telephone"> has no <label for>, wrapping label, aria-label or aria-labelledby (only a placeholder: "Téléphone")
+- inscription.html:49 — form field without label — <input type="text" name="adresse"> has no <label for>, wrapping label, aria-label or aria-labelledby (only a placeholder: "Adresse postale")
+
+### Contrast (WCAG 1.4.3, computed from the declared CSS colors: 12 text/background pair(s) checked)
+Failing, background declared in the CSS (reliable):
+- css/style.css:101 — ".btn-secondaire" — text #ffffff on #f5a623 (background of the same rule) — 2.03:1, required 4.5:1
+Failing if the background is the assumed one: the element has no background of its own, so find in the markup the element it sits on (parent with a background color or an image) before reporting:
+- css/style.css:52 — ".burger" — text #ffffff on #ffffff (page background) — 1.00:1, required 3:1
+- css/style.css:65 — "#menu a" — text #ffffff on #ffffff (page background) — 1.00:1, required 4.5:1
+- css/style.css:93 — ".hero-texte" — text #ffffff on #ffffff (page background) — 1.00:1, required 4.5:1
+- css/style.css:143 — ".scores" — text #aaaaaa on #ffffff (page background) — 2.32:1, required 4.5:1
+- css/style.css:181 — "input::placeholder" — text #cccccc on #ffffff (page background) — 1.61:1, required 4.5:1

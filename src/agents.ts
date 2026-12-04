@@ -25,6 +25,30 @@ import {
 // turn was cut before any tool call. Values this high require streaming (the SDK refuses them otherwise).
 const MAX_OUTPUT_TOKENS = 64000;
 
+/**
+ * Small models sometimes leave the end of their tool call syntax at the end of
+ * a text field (a closing tag named after the field, then a closing `invoke`
+ * tag). Only closing tags at the very end of the text are removed, and only
+ * when the last one belongs to that syntax: tags quoted from the audited code
+ * are kept.
+ */
+const TRAILING_CLOSING_TAGS = /(?:\s*<\/[a-z_:]+>)+\s*$/;
+const TOOL_SYNTAX_END = /<\/(?:[a-z]+:)?(?:invoke|parameter|function_calls)>\s*$/;
+
+export function stripToolResidue(text: string): string {
+    return TOOL_SYNTAX_END.test(text) ? text.replace(TRAILING_CLOSING_TAGS, '') : text;
+}
+
+/** Applies `stripToolResidue` to every text field of a tool input. */
+export function cleanToolInput<T extends Record<string, unknown>>(input: T): T {
+    const entries = Object.entries(input).map(([key, value]) => [
+        key,
+        typeof value === 'string' ? stripToolResidue(value) : value
+    ]);
+
+    return Object.fromEntries(entries) as T;
+}
+
 /** Runs an agent until it stops calling tools, and returns its full trace. */
 export async function runAgent(
     client: Anthropic,
@@ -106,7 +130,8 @@ export async function runAxisAgent(
                 description:
                     'Records an audit finding in the report. Call it once per established problem, as soon as it is established. It is the only way to make a problem appear in the report.',
                 inputSchema: FindingSchema,
-                run: async (input) => {
+                run: async (rawInput) => {
+                    const input = cleanToolInput(rawInput);
                     findings.push({
                         ...input,
                         id: '',
