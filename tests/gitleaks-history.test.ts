@@ -1,0 +1,269 @@
+/**
+ * Secrets of the git history: `gitleaks git` finds a secret committed then deleted, the inventory keeps
+ * only those that are no longer in the files, and both reports list them as "removed but still in the
+ * history".
+ */
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {after, test} from 'node:test';
+import {renderHtmlReport} from '../src/html.ts';
+import {buildInventory, formatInventory, selectHistoryLeaks} from '../src/inventory.ts';
+import {HISTORY_LEAKS_TITLE, renderReport, type ReportData} from '../src/report.ts';
+import {maskSecrets} from '../src/secrets.ts';
+import {emptyUsage, type Inventory} from '../src/types.ts';
+
+// Built at run time so that this file does not hold a secret that a scanner of this repository would flag.
+const REMOVED_SECRET = ['AKIA', 'Z3MSJV4WWNKWW5FG'].join('');
+const CURRENT_SECRET = ['AKIA', 'QYLPMN5HHHFPZAM2'].join('');
+
+const isGitleaksInstalled = (() => {
+    try {
+        execFileSync('gitleaks', ['version'], {stdio: 'ignore'});
+
+        return true;
+    } catch {
+        return false;
+    }
+})();
+
+const temporaryDirectories: string[] = [];
+
+function makeDirectory(): string {
+    const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'audit-history-test-')));
+    temporaryDirectories.push(directory);
+
+    return directory;
+}
+
+function git(root: string, ...args: string[]): string {
+    return execFileSync(
+        'git',
+        ['-C', root, '-c', 'user.name=test', '-c', 'user.email=test@example.com', ...args],
+        {encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']}
+    );
+}
+
+function commitAll(root: string, message: string, date: string): string {
+    git(root, 'add', '-A');
+    execFileSync(
+        'git',
+        [
+            '-C',
+            root,
+            '-c',
+            'user.name=test',
+            '-c',
+            'user.email=test@example.com',
+            'commit',
+            '-q',
+            '-m',
+            message
+        ],
+        {
+            stdio: 'ignore',
+            env: {...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date}
+        }
+    );
+
+    return git(root, 'rev-parse', 'HEAD').trim();
+}
+
+function reportData(inventory: Inventory): ReportData {
+    return {
+        inventory,
+        inventoryText: formatInventory(inventory),
+        config: {
+            model: 'm',
+            effort: 'high',
+            isVerificationEnabled: true,
+            isNpmAuditEnabled: false,
+            maxIterations: 1
+        },
+        retained: [],
+        rejected: [],
+        summary: null,
+        axisTraces: [],
+        verificationTraces: [],
+        summaryUsage: emptyUsage(),
+        date: new Date('2026-12-04T10:00:00.000Z'),
+        durationMs: 1000
+    };
+}
+
+after(() => {
+    for (const directory of temporaryDirectories) {
+        fs.rmSync(directory, {recursive: true, force: true});
+    }
+});
+
+test('a secret still in the files is not reported again from the history', () => {
+    const leaks = selectHistoryLeaks(
+        [
+            {
+                Secret: 'still-here',
+                File: 'config.js',
+                StartLine: 1,
+                RuleID: 'r',
+                Description: 'd',
+                Commit: 'a'.repeat(40),
+                Date: '2026-01-01T00:00:00Z'
+            },
+            {
+                Secret: 'removed',
+                File: 'old.js',
+                StartLine: 3,
+                RuleID: 'r',
+                Description: 'd',
+                Commit: 'b'.repeat(40),
+                Date: '2026-01-02T00:00:00Z'
+            }
+        ],
+        {root: '/repo', gitTopLevel: '/repo', currentSecrets: new Set(['still-here'])}
+    );
+    assert.deepEqual(leaks, [
+        {file: 'old.js', line: 3, rule: 'r', description: 'd', commit: 'bbbbbbb', date: '2026-01-02'}
+    ]);
+});
+
+test('a secret added in several commits is reported once, at its oldest commit', () => {
+    const entry = {Secret: 's', File: 'a.js', StartLine: 1, RuleID: 'r', Description: 'd'};
+    const leaks = selectHistoryLeaks(
+        [
+            {...entry, Commit: 'c'.repeat(40), Date: '2026-03-01T00:00:00Z'},
+            {...entry, Commit: 'a'.repeat(40), Date: '2026-01-01T00:00:00Z'},
+            {...entry, RuleID: 'other-rule', Commit: 'b'.repeat(40), Date: '2026-02-01T00:00:00Z'}
+        ],
+        {root: '/repo', gitTopLevel: '/repo', currentSecrets: new Set()}
+    );
+    assert.deepEqual(
+        leaks.map((leak) => [leak.rule, leak.commit, leak.date]),
+        [
+            ['r', 'aaaaaaa', '2026-01-01'],
+            ['other-rule', 'bbbbbbb', '2026-02-01']
+        ]
+    );
+});
+
+test('history paths are made relative to an audited sub-directory, others and node_modules are dropped', () => {
+    const entry = {
+        Secret: 's',
+        StartLine: 1,
+        RuleID: 'r',
+        Description: 'd',
+        Commit: 'a'.repeat(40),
+        Date: '2026-01-01T00:00:00Z'
+    };
+    const leaks = selectHistoryLeaks(
+        [
+            {...entry, File: 'app/src/key.js'},
+            {...entry, File: 'other-app/key.js'},
+            {...entry, File: 'app/node_modules/lib/key.js'}
+        ],
+        {root: '/repo/app', gitTopLevel: '/repo', currentSecrets: new Set()}
+    );
+    assert.deepEqual(
+        leaks.map((leak) => leak.file),
+        ['src/key.js']
+    );
+});
+
+test('without a commit, the history is not scanned and the report says so', () => {
+    const root = makeDirectory();
+    fs.writeFileSync(path.join(root, 'index.js'), 'console.log(1);\n');
+    git(root, 'init', '-q');
+    const inventory = buildInventory(root, {isNpmAuditEnabled: false});
+    assert.equal(inventory.gitleaksHistory.isAvailable, false);
+    assert.equal(inventory.gitleaksHistory.note, 'no git history: the history was not scanned');
+    assert.match(formatInventory(inventory), /## gitleaks on the git history[^\n]*\nNot run: no git history/);
+    assert.match(renderReport(reportData(inventory)), /- gitleaks on the git history: no git history/);
+});
+
+test('outside a git repository, the history is not scanned', () => {
+    const root = makeDirectory();
+    fs.writeFileSync(path.join(root, 'index.js'), 'console.log(1);\n');
+    const inventory = buildInventory(root, {isNpmAuditEnabled: false});
+    assert.equal(inventory.gitleaksHistory.isAvailable, false);
+    assert.deepEqual(inventory.gitleaksHistory.results, []);
+});
+
+test('the reports list no history section when the history holds no removed secret', () => {
+    const root = makeDirectory();
+    fs.writeFileSync(path.join(root, 'index.js'), 'console.log(1);\n');
+    git(root, 'init', '-q');
+    commitAll(root, 'init', '2026-01-01T00:00:00Z');
+    const inventory = buildInventory(root, {isNpmAuditEnabled: false});
+    const data = reportData(inventory);
+    assert.doesNotMatch(renderReport(data), new RegExp(HISTORY_LEAKS_TITLE));
+    assert.doesNotMatch(renderHtmlReport(data), new RegExp(HISTORY_LEAKS_TITLE));
+});
+
+test(
+    'a secret committed then deleted is reported as removed but still in the history',
+    {skip: !isGitleaksInstalled && 'gitleaks is not installed'},
+    () => {
+        const root = makeDirectory();
+        git(root, 'init', '-q');
+        fs.writeFileSync(path.join(root, 'old-config.js'), `const awsKey = "${REMOVED_SECRET}";\n`);
+        fs.writeFileSync(path.join(root, 'config.js'), `const awsKey = "${CURRENT_SECRET}";\n`);
+        const addingCommit = commitAll(root, 'add config', '2026-01-15T10:00:00Z');
+        fs.rmSync(path.join(root, 'old-config.js'));
+        commitAll(root, 'remove the key', '2026-02-01T10:00:00Z');
+        const inventory = buildInventory(root, {isNpmAuditEnabled: false});
+
+        // The secret still in the files comes from the scan of the files only.
+        assert.deepEqual(
+            inventory.gitleaks.results.map((leak) => leak.file),
+            ['config.js']
+        );
+        assert.equal(inventory.gitleaksHistory.isAvailable, true);
+        assert.deepEqual(
+            inventory.gitleaksHistory.results.map(({file, line, commit, date}) => ({
+                file,
+                line,
+                commit,
+                date
+            })),
+            [{file: 'old-config.js', line: 1, commit: addingCommit.slice(0, 7), date: '2026-01-15'}]
+        );
+
+        // The removed value is masked like the others: the report must not publish it again.
+        assert.doesNotMatch(maskSecrets(`leaked: ${REMOVED_SECRET}`), new RegExp(REMOVED_SECRET));
+
+        assert.match(
+            formatInventory(inventory),
+            new RegExp(
+                `- old-config\\.js:1 — aws-access-token — added in commit ${addingCommit.slice(0, 7)} \\(2026-01-15\\), removed since`
+            )
+        );
+
+        const data = reportData(inventory);
+        const markdown = renderReport(data);
+        const securityStart = markdown.indexOf('## Security');
+        const historyStart = markdown.indexOf(`### ${HISTORY_LEAKS_TITLE} — 1`);
+        assert.ok(
+            securityStart >= 0 && historyStart > securityStart,
+            'the history section is in the Security section'
+        );
+        assert.match(
+            markdown,
+            new RegExp(
+                `\\| \`old-config\\.js:1\` \\| aws-access-token \\| \`${addingCommit.slice(0, 7)}\` \\(2026-01-15\\) \\|`
+            )
+        );
+        assert.doesNotMatch(markdown, new RegExp(`${REMOVED_SECRET}|${CURRENT_SECRET}`));
+
+        const html = renderHtmlReport(data);
+        assert.match(
+            html,
+            new RegExp(
+                `<h3 id="history-leaks">${HISTORY_LEAKS_TITLE} <span class="section-count">— 1</span></h3>`
+            )
+        );
+        assert.match(html, /<section data-axis="security">[\s\S]*id="history-leaks"[\s\S]*<\/section>/);
+        assert.match(html, /<td><code>old-config\.js:1<\/code><\/td><td>aws-access-token<\/td>/);
+        assert.doesNotMatch(html, new RegExp(`${REMOVED_SECRET}|${CURRENT_SECRET}`));
+    }
+);
