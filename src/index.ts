@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import Anthropic from '@anthropic-ai/sdk';
 import {runAxisAgent} from './agents.ts';
+import {formatGreenFacts} from './green.ts';
 import {renderHtmlReport} from './html.ts';
 import {buildInventory, formatInventory} from './inventory.ts';
 import {
@@ -105,9 +106,12 @@ async function main(): Promise<void> {
     // Traces of a previous run are removed: verification traces are named after the files that had findings.
     fs.rmSync(tracesDirectory, {recursive: true, force: true});
     fs.mkdirSync(tracesDirectory, {recursive: true});
+    // What is published: the shared inventory, then the facts only the Green IT agent receives. Both may
+    // quote a line or a URL that carries a secret.
+    const publishedInventoryText = maskSecrets(`${inventoryText}\n${formatGreenFacts(inventory).join('\n')}`);
     fs.writeFileSync(
         path.join(outputDirectory, 'inventory.md'),
-        maskSecrets(`# Inventory — ${inventory.name}\n\n${inventoryText}\n`)
+        `# Inventory — ${inventory.name}\n\n${publishedInventoryText}\n`
     );
 
     console.log(`▶ Axis agents (${config.model}, effort ${config.effort})`);
@@ -148,7 +152,7 @@ async function main(): Promise<void> {
 
     const reportData: ReportData = {
         inventory,
-        inventoryText,
+        inventoryText: publishedInventoryText,
         config,
         retained,
         rejected,

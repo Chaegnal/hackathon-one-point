@@ -330,7 +330,7 @@ const PATTERN_TITLES: Record<string, string> = {
 export function formatGreenFacts(inventory: Inventory): string[] {
     const lines = [
         '',
-        '## Green IT facts (computed by code: leads to check in the code, not findings)',
+        '## Green IT facts (computed by code and given to the Green IT agent only: leads to check in the code, not findings)',
         '',
         `### Heavy assets (≥ ${formatBytes(HEAVY_ASSET_BYTES)})`
     ];
