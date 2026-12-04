@@ -129,9 +129,12 @@ npm run audit -- ../repos/audit-finale --model claude-opus-5-5
 npm run studio        # http://127.0.0.1:4173
 ```
 
-A local page to browse the runs of `reports/`: an A–E grade per axis, the findings with a link that opens
-the file at the right line in VS Code, the estimated cost and duration of each run, and the comparison of
-two runs of the same repository (fixed, new, still there). It can also launch an audit and stream its log.
+A local page to browse the runs of `reports/`. For each repository: a quality gate (passed when there is
+no critical finding and every axis is graded C or better), an A–E grade per axis with its trend, and the
+findings, most severe first, filterable by axis, severity, rule and file. Opening a finding shows the code
+around it, read from the repository on disk, its fix, and a link that opens the file at the right line in
+VS Code. Two runs of a repository can be compared (fixed, new, still there), and an audit can be launched
+from the page with its log streamed live.
 It has no dependency and nothing leaves the machine except the calls the audit itself makes to the model.
 The server only listens on `127.0.0.1` and answers only requests addressed to it, and audits can only be
 launched from the Studio page itself, so another web site cannot spend the API credits. Options: `--port`,

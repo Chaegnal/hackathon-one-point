@@ -55,6 +55,7 @@ export interface RunSummary {
     /** Estimated cost in dollars, or null for an unknown model. */
     cost: number | null;
     hasHtml: boolean;
+    gate: Gate;
 }
 
 export interface RunDetail extends RunSummary {
@@ -81,6 +82,34 @@ export function grade(counts: Counts): {grade: string; penalty: number} {
     const found = GRADE_LIMITS.find(([, limit]) => penalty <= limit);
 
     return {grade: found ? found[0] : 'E', penalty};
+}
+
+export interface Gate {
+    passed: boolean;
+    /** Plain-language reasons why the gate failed, empty when it passed. */
+    reasons: string[];
+}
+
+const AXIS_LABELS: Record<Axis, string> = {
+    accessibility: 'Accessibility',
+    security: 'Security',
+    'green-it': 'Green IT'
+};
+
+/** Quality gate: no critical finding, and no axis graded below C. */
+export function qualityGate(axes: RunSummary['axes']): Gate {
+    const reasons: string[] = [];
+    const critical = AXES.reduce((sum, axis) => sum + axes[axis].counts.critical, 0);
+    if (critical > 0) {
+        reasons.push(`${critical} critical finding${critical > 1 ? 's' : ''} (0 allowed)`);
+    }
+    for (const axis of AXES) {
+        if (axes[axis].grade > 'C') {
+            reasons.push(`${AXIS_LABELS[axis]} graded ${axes[axis].grade} (C or better required)`);
+        }
+    }
+
+    return {passed: reasons.length === 0, reasons};
 }
 
 export function estimateCost(model: string, usage: Usage): number | null {
@@ -149,7 +178,14 @@ function summarize(reportsRoot: string, repository: string, run: string): RunDet
     } catch {
         return null;
     }
-    const retained = Array.isArray(data.retained) ? data.retained : [];
+    // Older reports store the line as a string.
+    const normalize = (findings: unknown): Finding[] =>
+        (Array.isArray(findings) ? (findings as Finding[]) : []).map((finding) => ({
+            ...finding,
+            line: finding.line === null || finding.line === undefined ? null : Number(finding.line) || null
+        }));
+    const retained = normalize(data.retained);
+    const rejected = normalize(data.rejected);
     const axes = Object.fromEntries(
         AXES.map((axis) => {
             const counts = emptyCounts();
@@ -172,12 +208,13 @@ function summarize(reportsRoot: string, repository: string, run: string): RunDet
         release: data.release ?? null,
         axes,
         total: retained.length,
-        rejected: Array.isArray(data.rejected) ? data.rejected.length : 0,
+        rejected: rejected.length,
         usage,
         cost: estimateCost(data.model ?? '', usage),
         hasHtml: fs.existsSync(path.join(runDirectory, 'REPORT.html')),
+        gate: qualityGate(axes),
         findings: retained,
-        rejectedFindings: Array.isArray(data.rejected) ? data.rejected : []
+        rejectedFindings: rejected
     };
 }
 
@@ -304,4 +341,50 @@ export function compareFindings(before: Finding[], after: Finding[]): Omit<Compa
         added: after.filter((finding) => !usedAfter.has(finding)),
         persisting
     };
+}
+
+// ---------------------------------------------------------------------------
+// Source excerpt around a finding
+
+/** Lines shown before and after the line of a finding. */
+const CONTEXT_LINES = 6;
+const MAX_SOURCE_BYTES = 2_000_000;
+
+export interface SourceExcerpt {
+    file: string;
+    start: number;
+    lines: string[];
+}
+
+/** Lines around `line` in `file`, read inside `repositoryRoot` only; null when outside or unreadable. */
+export function readSourceExcerpt(
+    repositoryRoot: string,
+    file: string,
+    line: number | null
+): SourceExcerpt | null {
+    const root = path.resolve(repositoryRoot);
+    const filePath = path.resolve(root, file);
+    if (!filePath.startsWith(root + path.sep)) {
+        return null;
+    }
+    try {
+        const stat = fs.statSync(filePath);
+        if (!stat.isFile() || stat.size > MAX_SOURCE_BYTES) {
+            return null;
+        }
+        const all = fs.readFileSync(filePath, 'utf8').split('\n');
+        if (all.slice(0, 50).some((text) => text.includes('\u0000'))) {
+            return null;
+        }
+        const center = line && line > 0 ? Math.min(line, all.length) : 1;
+        const start = Math.max(1, center - CONTEXT_LINES);
+
+        return {
+            file,
+            start,
+            lines: all.slice(start - 1, center + CONTEXT_LINES).map((text) => text.slice(0, 400))
+        };
+    } catch {
+        return null;
+    }
 }

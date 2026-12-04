@@ -7,7 +7,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {after, test} from 'node:test';
-import {compareFindings, estimateCost, grade, listRuns, readRun} from '../src/studio/runs.ts';
+import {
+    compareFindings,
+    estimateCost,
+    grade,
+    listRuns,
+    qualityGate,
+    readRun,
+    readSourceExcerpt
+} from '../src/studio/runs.ts';
 import type {Finding} from '../src/types.ts';
 
 function finding(overrides: Partial<Finding>): Finding {
@@ -115,4 +123,32 @@ test('listRuns and readRun: read findings.json and traces, refuse unsafe names',
     assert.equal(runs[0]?.usage.durationMs, 7000);
     assert.equal(readRun(reportsRoot, 'demo', '2026-12-04_10-00-00Z')?.findings.length, 1);
     assert.equal(readRun(reportsRoot, '..', 'demo'), null);
+});
+
+test('qualityGate: fails on a critical finding or an axis below C', () => {
+    const axis = (critical: number, major: number) => ({
+        counts: {critical, major, minor: 0},
+        ...grade({critical, major, minor: 0})
+    });
+    assert.deepEqual(qualityGate({accessibility: axis(0, 1), security: axis(0, 2), 'green-it': axis(0, 0)}), {
+        passed: true,
+        reasons: []
+    });
+    const failed = qualityGate({accessibility: axis(0, 6), security: axis(1, 0), 'green-it': axis(0, 0)});
+    assert.equal(failed.passed, false);
+    assert.equal(failed.reasons.length, 2);
+});
+
+test('readSourceExcerpt: lines around the finding, never outside the repository', () => {
+    const repository = path.join(reportsRoot, 'repo');
+    fs.mkdirSync(repository);
+    fs.writeFileSync(
+        path.join(repository, 'app.js'),
+        Array.from({length: 30}, (_, i) => `line ${i + 1}`).join('\n')
+    );
+    const excerpt = readSourceExcerpt(repository, 'app.js', 20);
+    assert.equal(excerpt?.start, 14);
+    assert.equal(excerpt?.lines[6], 'line 20');
+    assert.equal(readSourceExcerpt(repository, '../demo/2026-12-04_10-00-00Z/findings.json', 1), null);
+    assert.equal(readSourceExcerpt(repository, '/etc/hostname', 1), null);
 });

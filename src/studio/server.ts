@@ -16,7 +16,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import {AXES} from '../types.ts';
-import {SAFE_NAME, compareFindings, listRuns, readRun} from './runs.ts';
+import {SAFE_NAME, compareFindings, listRuns, readRun, readSourceExcerpt} from './runs.ts';
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PAGE = path.join(PROJECT_ROOT, 'studio', 'index.html');
@@ -252,6 +252,14 @@ async function handle(request: http.IncomingMessage, response: http.ServerRespon
             after: afterSummary,
             ...compareFindings(beforeFindings, afterFindings)
         });
+        return;
+    }
+    // Source lines around a finding, read from the audited repository on this machine.
+    if (request.method === 'GET' && url.pathname === '/api/source') {
+        const root = readRepositories()[url.searchParams.get('repository') ?? ''];
+        const line = Number(url.searchParams.get('line')) || null;
+        const excerpt = root ? readSourceExcerpt(root, url.searchParams.get('file') ?? '', line) : null;
+        sendJson(response, excerpt ? 200 : 404, excerpt ?? {error: 'Source not available on this machine.'});
         return;
     }
     if (request.method === 'POST' && url.pathname === '/api/audits') {
