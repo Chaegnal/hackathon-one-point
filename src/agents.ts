@@ -50,6 +50,40 @@ export function cleanToolInput<T extends Record<string, unknown>>(input: T): T {
     return Object.fromEntries(entries) as T;
 }
 
+// The SDK client already retries each request twice with backoff: an axis agent that still fails is restarted
+// once, after a pause, before its axis is given up.
+export const AXIS_ATTEMPTS = 2;
+export const AXIS_RETRY_DELAY_MS = 20_000;
+/** `error.type` of an error sent in the middle of a stream, where the SDK leaves `status` undefined. */
+const TRANSIENT_ERROR_TYPES = new Set(['overloaded_error', 'api_error', 'rate_limit_error']);
+
+/** Errors worth retrying: the network or the API was unavailable for a moment. */
+export function isTransientError(error: unknown): boolean {
+    if (error instanceof Anthropic.APIConnectionError) {
+        return true;
+    }
+    if (!(error instanceof Anthropic.APIError)) {
+        // A connection cut in the middle of a stream: the SDK wraps the network error in a plain AnthropicError.
+        return error instanceof Anthropic.AnthropicError && error.cause instanceof Error;
+    }
+    if (error.status === undefined || error.status === null) {
+        return TRANSIENT_ERROR_TYPES.has(String(error.type));
+    }
+
+    return error.status === 429 || error.status >= 500;
+}
+
+/** A transient API error, with the trace of the agent up to the failure (its stop reason is "error"). */
+export class AgentRunError extends Error {
+    constructor(
+        readonly trace: Trace,
+        override readonly cause: unknown
+    ) {
+        super((cause as Error).message);
+        this.name = 'AgentRunError';
+    }
+}
+
 /** Runs an agent until it stops calling tools, and returns its full trace. */
 export async function runAgent(
     client: Anthropic,
@@ -87,19 +121,29 @@ export async function runAgent(
         stream: true
     });
 
-    for await (const stream of runner) {
-        const message = await stream.finalMessage();
-        trace.usage.requests++;
-        trace.usage.inputTokens += message.usage.input_tokens;
-        trace.usage.outputTokens += message.usage.output_tokens;
-        trace.usage.cacheReadTokens += message.usage.cache_read_input_tokens ?? 0;
-        trace.usage.cacheWriteTokens += message.usage.cache_creation_input_tokens ?? 0;
-        trace.stopReason = message.stop_reason;
-        for (const block of message.content) {
-            if (block.type === 'text' && block.text.trim()) {
-                journal({type: 'text', text: block.text});
+    try {
+        for await (const stream of runner) {
+            const message = await stream.finalMessage();
+            trace.usage.requests++;
+            trace.usage.inputTokens += message.usage.input_tokens;
+            trace.usage.outputTokens += message.usage.output_tokens;
+            trace.usage.cacheReadTokens += message.usage.cache_read_input_tokens ?? 0;
+            trace.usage.cacheWriteTokens += message.usage.cache_creation_input_tokens ?? 0;
+            trace.stopReason = message.stop_reason;
+            for (const block of message.content) {
+                if (block.type === 'text' && block.text.trim()) {
+                    journal({type: 'text', text: block.text});
+                }
             }
         }
+    } catch (error) {
+        if (!isTransientError(error)) {
+            throw error;
+        }
+        trace.stopReason = 'error';
+        journal({type: 'error', message: (error as Error).message});
+        trace.durationMs = Date.now() - startedAt;
+        throw new AgentRunError(trace, error);
     }
 
     // "tool_use" at the end of the loop means the iteration cap was reached before the agent finished.
@@ -120,7 +164,7 @@ export async function runAxisAgent(
 ): Promise<{findings: Finding[]; trace: Trace}> {
     const findings: Finding[] = [];
 
-    const trace = await runAgent(client, config, {
+    const params = {
         agent: `axis-${axis}`,
         system: buildAxisSystemPrompt(axis),
         // The Green IT agent also gets measured facts (dependency usage, third-party resources, costly patterns).
@@ -129,7 +173,7 @@ export async function runAxisAgent(
                 ? `${inventoryText}\n${formatGreenFacts(inventory).join('\n')}`
                 : inventoryText
         ),
-        tools: (journal) => [
+        tools: (journal: Journal) => [
             ...createReadTools(inventory, journal),
             betaZodTool({
                 name: 'report_finding',
@@ -152,7 +196,68 @@ export async function runAxisAgent(
                 }
             })
         ]
-    });
+    };
+    try {
+        return {findings, trace: await runAgent(client, config, params)};
+    } catch (error) {
+        // The findings recorded before a transient API error are kept: the caller decides what to do with them.
+        if (error instanceof AgentRunError) {
+            return {findings, trace: error.trace};
+        }
+        throw error;
+    }
+}
 
-    return {findings, trace};
+type AxisResult = {findings: Finding[]; trace: Trace};
+
+function addUsage(total: Trace['usage'], usage: Trace['usage']): void {
+    total.inputTokens += usage.inputTokens;
+    total.outputTokens += usage.outputTokens;
+    total.cacheReadTokens += usage.cacheReadTokens;
+    total.cacheWriteTokens += usage.cacheWriteTokens;
+    total.requests += usage.requests;
+}
+
+/**
+ * Runs an axis agent and restarts it after a pause when it stopped on a transient API error. A successful
+ * attempt is returned whole (a restarted agent reports everything again). When every attempt fails, the one
+ * that recorded the most findings is returned with its "error" stop reason. The usage covers every attempt.
+ */
+export async function retryAxisAgent(
+    attempt: () => Promise<AxisResult>,
+    options: {attempts: number; delayMs: number; onRetry?: (message: string) => void}
+): Promise<AxisResult> {
+    const usage = emptyUsage();
+    let best: AxisResult | null = null;
+    for (let index = 1; ; index++) {
+        const result = await attempt();
+        addUsage(usage, result.trace.usage);
+        if (result.trace.stopReason !== 'error') {
+            return {...result, trace: {...result.trace, usage}};
+        }
+        if (!best || result.findings.length > best.findings.length) {
+            best = result;
+        }
+        if (index >= options.attempts) {
+            return {...best, trace: {...best.trace, usage}};
+        }
+        const error = result.trace.events.find((event) => event.type === 'error');
+        options.onRetry?.(String(error?.message ?? 'API error'));
+        await new Promise((resolve) => setTimeout(resolve, options.delayMs));
+    }
+}
+
+export function runAxisAgentWithRetry(
+    client: Anthropic,
+    config: Config,
+    inventory: Inventory,
+    inventoryText: string,
+    axis: Axis,
+    onRetry: (message: string) => void
+): Promise<AxisResult> {
+    return retryAxisAgent(() => runAxisAgent(client, config, inventory, inventoryText, axis), {
+        attempts: AXIS_ATTEMPTS,
+        delayMs: AXIS_RETRY_DELAY_MS,
+        onRetry
+    });
 }

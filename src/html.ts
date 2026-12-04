@@ -10,7 +10,7 @@
  * Every text that comes from the audited repository or from the model is
  * escaped: an extract is often a piece of HTML.
  */
-import {sumUsage, type ReportData} from './report.ts';
+import {describeAxisFailure, sumUsage, type ReportData} from './report.ts';
 import {maskSecrets} from './secrets.ts';
 import {AXES, AXIS_LABELS, SEVERITIES, type Axis, type Finding, type Severity} from './types.ts';
 
@@ -333,6 +333,10 @@ function renderMethod(data: ReportData): string {
         if (trace.stopReason === 'refusal') {
             notes.push(`The ${trace.agent} agent stopped on a model refusal: its axis is incomplete.`);
         }
+        const failure = describeAxisFailure(trace, '');
+        if (failure) {
+            notes.push(failure);
+        }
     }
     const agentSummaries = axisTraces
         .map((trace) => {
@@ -374,12 +378,17 @@ export function renderHtmlReport(data: ReportData): string {
         : '';
     const axisSections = AXES.map((axis) => {
         const findings = retained.filter((finding) => finding.axis === axis);
+        const trace = data.axisTraces.find((candidate) => candidate.agent === `axis-${axis}`);
+        const failure = trace ? describeAxisFailure(trace, '') : null;
+        const warning = failure
+            ? `<p class="axis-failure" role="note"><strong>⚠️ ${escapeHtml(failure)}</strong></p>`
+            : '';
         const body =
             findings.length > 0
                 ? findings.map(renderFinding).join('\n')
                 : '<p class="muted">No finding retained on this axis.</p>';
 
-        return `<section data-axis="${axis}"><h2 id="axis-${axis}">${AXIS_LABELS[axis]} <span class="section-count">— ${findings.length} finding${findings.length > 1 ? 's' : ''}</span></h2>\n${body}</section>`;
+        return `<section data-axis="${axis}"><h2 id="axis-${axis}">${AXIS_LABELS[axis]} <span class="section-count">— ${findings.length} finding${findings.length > 1 ? 's' : ''}</span></h2>\n${warning}${body}</section>`;
     }).join('\n');
     const chips = [
         inventory.release ? `Release <strong>${escapeHtml(inventory.release)}</strong>` : '',
