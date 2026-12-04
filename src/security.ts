@@ -33,10 +33,14 @@ const USE_DECLARATION = /^\s*(\w+)\.use\s*\((.*)$/;
 /** `const users = require("./x")`, `const {router} = require("./x")`, `import users, {admin as a} from "./x"`. */
 const LOCAL_MODULE =
     /(?:const|let|var)\s+(\{[^}]*\}|[\w$]+)\s*=\s*require\(\s*["'`](\.[^"'`]+)["'`]\s*\)|import\s+(?!type\s)([^"'`;]+?)\s+from\s+["'`](\.[^"'`]+)["'`]/;
+/** One name picked inside braces: `router`, `router: orders`, `adminRouter as admin`, `type Options`. */
+const PICKED_NAME = /^(?:type\s+)?([A-Za-z_$][\w$]*)(?:\s*(?::|\bas\b)\s*([A-Za-z_$][\w$]*))?$/;
 /** A router required where it is mounted: `app.use("/users", auth, require("./routes/users"))`. */
 const INLINE_REQUIRE = /^require\(\s*["'`](\.[^"'`]+)["'`]\s*\)$/;
 /** Start of an inline handler: `function`, `async (req…`, `(req, res) =>`, `req =>`. */
 const INLINE_HANDLER = /\b(?:async\s+)?function\b|\basync\s*\(|\(\s*req\b|\breq\s*=>/;
+/** A function written inside a call: `asyncHandler(async (req, res) => {…})`. */
+const FUNCTION_IN_CALL = /=>|\bfunction\b/;
 const MAX_MIDDLEWARE_LABEL = 40;
 const AUTH_MIDDLEWARE =
     /auth|login|logged|connect[eé]|jwt|token|verif|requir|ensure|protect|guard|admin|role|exiger|permission|passport|habilit/i;
@@ -457,6 +461,8 @@ interface DirectMount {
     prefix: string;
     /** Middleware in front of the mount in the parent: `use` before it (global or covering its path), then its own. */
     middleware: string[];
+    /** Name the mounted router is exported under (`{adminRouter}`), or null when the whole module is mounted. */
+    routerName: string | null;
 }
 
 /** Where a router file ends up once the mounts of its parents are followed up to the app. */
@@ -466,6 +472,8 @@ interface Mount {
     middleware: string[];
     /** False when a parent router is mounted nowhere: the prefix is then incomplete. */
     isComplete: boolean;
+    /** Name the mounted router is exported under, or null when the whole module is mounted. */
+    routerName: string | null;
 }
 
 /**
@@ -552,7 +560,9 @@ function middlewareLabel(argument: string): string {
  * Middleware of a route or of a `use`, from the arguments after the path.
  * A route ends with its handler: written in place, or a reference
  * (`router.get("/", ctrl.list)`), which is then dropped and returned, but only
- * when the whole call was read. A `use` has no handler.
+ * when the whole call was read. A handler written in place inside a wrapper
+ * (`asyncHandler(async (req, res) => {…})`) is dropped too, but it is not a
+ * reference: its body is under the route. A `use` has no handler.
  */
 function middlewareNames(
     argumentsText: string,
@@ -570,9 +580,10 @@ function middlewareNames(
     if (!isClosed) {
         return {middleware};
     }
+    const isWrittenInPlace = FUNCTION_IN_CALL.test(parts.at(-1) ?? '');
     const handlerReference = middleware.pop();
 
-    return handlerReference === undefined ? {middleware} : {middleware, handlerReference};
+    return handlerReference === undefined || isWrittenInPlace ? {middleware} : {middleware, handlerReference};
 }
 
 /**
@@ -659,26 +670,38 @@ interface ExpressFile {
     objects: Set<string>;
     /** Local modules required by the file, by the name they are bound to. */
     modules: Map<string, string>;
+    /** Name each of these is exported under by its module, for those picked by name (`{a}`, `{a: b}`, `{a as b}`). */
+    exportedNames: Map<string, string>;
 }
 
 /**
- * Local names bound by a `require` or an `import`: `users`, `{router}`,
- * `{a: b}` and `{a as b}` (the name after the colon or `as`), `* as ns`,
- * `users, {admin}`. Every name points to the whole module: a file that exports
- * several routers gives all its routes to each of their mounts.
+ * Local names bound by a `require` or an `import`: `users`, `* as ns`,
+ * `users, {admin}`, and inside braces `{router}`, `{a: b}` and `{a as b}`
+ * (bound to the name after the colon or `as`). A name picked inside braces
+ * keeps the name it is exported under, to tell the routers of one file apart.
  */
-function boundNames(binding: string): string[] {
-    return binding
-        .replace(/[{}]/g, ',')
+function boundNames(binding: string): Array<{name: string; exportedName: string | null}> {
+    const picked = /\{([^}]*)\}/.exec(binding)?.[1] ?? '';
+    const whole = binding
+        .replace(/\{[^}]*\}/, '')
         .split(',')
         .map((part) => /([A-Za-z_$][\w$]*)\s*$/.exec(part.trim())?.[1])
-        .filter((name): name is string => Boolean(name) && name !== 'type');
+        .filter((name): name is string => Boolean(name))
+        .map((name) => ({name, exportedName: null}));
+    const named = picked
+        .split(',')
+        .map((part) => PICKED_NAME.exec(part.trim()))
+        .filter((match): match is RegExpExecArray => match !== null)
+        .map((match) => ({name: match[2] ?? match[1] ?? '', exportedName: match[1] ?? null}));
+
+    return [...whole, ...named];
 }
 
 function readExpressFile(inventory: Inventory, file: RepoFile): ExpressFile {
     const lines = readLines(inventory, file.path) ?? [];
     const objects = new Set(['app', 'router']);
     const modules = new Map<string, string>();
+    const exportedNames = new Map<string, string>();
     for (const text of lines) {
         const object = EXPRESS_OBJECT.exec(text);
         if (object?.[1]) {
@@ -689,13 +712,16 @@ function readExpressFile(inventory: Inventory, file: RepoFile): ExpressFile {
         const specifier = module?.[2] ?? module?.[4];
         const resolved = binding && specifier ? resolveLocalModule(inventory, file.path, specifier) : null;
         if (binding && resolved) {
-            for (const name of boundNames(binding)) {
+            for (const {name, exportedName} of boundNames(binding)) {
                 modules.set(name, resolved);
+                if (exportedName) {
+                    exportedNames.set(name, exportedName);
+                }
             }
         }
     }
 
-    return {file, lines, objects, modules};
+    return {file, lines, objects, modules, exportedNames};
 }
 
 /**
@@ -781,7 +807,8 @@ export function findRoutes(inventory: Inventory): Route[] {
                     parent: expressFile.file.path,
                     prefix,
                     // `app.use("/api", auth)` then `app.use("/api/users", users)`: auth runs in front of users.
-                    middleware: [...appliedUnder(applied, prefix), ...middlewareOf(expressFile, use)]
+                    middleware: [...appliedUnder(applied, prefix), ...middlewareOf(expressFile, use)],
+                    routerName: expressFile.exportedNames.get(use.arguments.at(-1) ?? '') ?? null
                 };
                 directMounts.set(targetFile, [...(directMounts.get(targetFile) ?? []), mount]);
             }
@@ -804,7 +831,8 @@ export function findRoutes(inventory: Inventory): Route[] {
                         {
                             prefix: joinPaths('', direct.prefix),
                             middleware: direct.middleware,
-                            isComplete: appFiles.has(direct.parent)
+                            isComplete: appFiles.has(direct.parent),
+                            routerName: direct.routerName
                         }
                     ];
                 }
@@ -812,7 +840,8 @@ export function findRoutes(inventory: Inventory): Route[] {
                 return parentMounts.map((parent) => ({
                     prefix: joinPaths(parent.prefix, direct.prefix),
                     middleware: [...parent.middleware, ...direct.middleware],
-                    isComplete: parent.isComplete
+                    isComplete: parent.isComplete,
+                    routerName: direct.routerName
                 }));
             });
 
@@ -821,6 +850,10 @@ export function findRoutes(inventory: Inventory): Route[] {
     for (const expressFile of expressFiles) {
         const {file, lines, objects} = expressFile;
         const fileMounts = resolveMounts(file.path, new Set());
+        // The routers this file declares routes on: a mount by name only takes the routes of that router.
+        const routers = new Set(
+            lines.map((text) => ROUTE_DECLARATION.exec(text)?.[1] ?? '').filter((name) => objects.has(name))
+        );
         const applied: Applied = [];
         lines.forEach((text, index) => {
             const use = parseUse(expressFile, index);
@@ -849,7 +882,11 @@ export function findRoutes(inventory: Inventory): Route[] {
                 readsCurrentUser: handlerReference === undefined && currentUser.test(handler),
                 ...(handlerReference === undefined ? {} : {handlerReference})
             };
-            if (fileMounts.length === 0) {
+            // A name this file declares no route on (renamed on export) says nothing: the mount takes every route.
+            const routeMounts = fileMounts.filter(
+                ({routerName}) => routerName === null || !routers.has(routerName) || routerName === route[1]
+            );
+            if (routeMounts.length === 0) {
                 const isApp = /^\s*app\./.test(text);
                 routes.push({
                     ...base,
@@ -857,7 +894,7 @@ export function findRoutes(inventory: Inventory): Route[] {
                     middleware: [...fromUse, ...own]
                 });
             }
-            for (const mount of fileMounts) {
+            for (const mount of routeMounts) {
                 const fullPath = joinPaths(mount.prefix, localPath);
                 routes.push({
                     ...base,
@@ -892,13 +929,15 @@ export function describeRouteRisks(route: Route): string[] {
             ? null
             : `handler \`${route.handlerReference}\` defined elsewhere`;
     if (!hasAuth && mayNeedAuth) {
-        risks.push(
-            elsewhere
-                ? `no authentication middleware (${elsewhere}: check it refuses anonymous calls)`
-                : route.readsCurrentUser
-                  ? 'no authentication middleware (the handler reads the user: check it refuses anonymous calls)'
-                  : 'no authentication middleware or check'
-        );
+        if (elsewhere) {
+            risks.push(`no authentication middleware (${elsewhere}: check it refuses anonymous calls)`);
+        } else if (route.readsCurrentUser) {
+            risks.push(
+                'no authentication middleware (the handler reads the user: check it refuses anonymous calls)'
+            );
+        } else {
+            risks.push('no authentication middleware or check');
+        }
     }
     // Without authentication, "no authentication" already says it all.
     if (takesId && hasAuth && !route.readsCurrentUser) {

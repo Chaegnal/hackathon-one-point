@@ -524,6 +524,79 @@ test('routers required in place, destructured or imported by name are mounted', 
     }
 });
 
+test('a handler written in place inside a wrapper is read, not said to be defined elsewhere', () => {
+    const {inventory: repo, cleanup} = inventoryOf({
+        'server.js': [
+            'const express = require("express");',
+            'const ctrl = require("./controllers/orders");',
+            'const app = express();',
+            'app.get("/orders/:id", requireAuth, asyncHandler(async (req, res) => { res.json(req.user.id); }));',
+            'app.get("/bills/:id", requireAuth, catchAsync(async function (req, res) {',
+            '  res.json(req.params.id);',
+            '}));',
+            'app.get("/items/:id", requireAuth, asyncHandler(ctrl.getItem));'
+        ].join('\n'),
+        'controllers/orders.js': 'exports.getItem = (req, res) => res.json(req.user);'
+    });
+    try {
+        const routes = findRoutes(repo);
+        const orders = routeOf(routes, 'GET', '/orders/:id');
+        assert.deepEqual(orders.middleware, ['requireAuth']);
+        assert.equal(orders.handlerReference, undefined);
+        assert.deepEqual(describeRouteRisks(orders), []);
+        assert.deepEqual(describeRouteRisks(routeOf(routes, 'GET', '/bills/:id')), [
+            'takes an id but never reads the logged-in user: possible IDOR'
+        ]);
+        // A wrapper around a reference still points elsewhere.
+        assert.equal(routeOf(routes, 'GET', '/items/:id').handlerReference, 'asyncHandler(ctrl.getItem)');
+    } finally {
+        cleanup();
+    }
+});
+
+test('a file that exports several routers gives each mount the routes of its own router', () => {
+    const {inventory: repo, cleanup} = inventoryOf({
+        'server.js': [
+            'const express = require("express");',
+            'const {publicRouter, adminRouter: admin} = require("./routes");',
+            'const {router: renamed} = require("./renamed");',
+            'const app = express();',
+            'app.use("/public", publicRouter);',
+            'app.use("/admin", requireAdmin, admin);',
+            'app.use("/renamed", renamed);'
+        ].join('\n'),
+        'routes.js': [
+            'const express = require("express");',
+            'const publicRouter = express.Router();',
+            'const adminRouter = express.Router();',
+            'const unusedRouter = express.Router();',
+            'publicRouter.get("/news", function (req, res) {});',
+            'adminRouter.delete("/users/:id", function (req, res) {});',
+            'unusedRouter.get("/debug", function (req, res) {});',
+            'module.exports = {publicRouter, adminRouter};'
+        ].join('\n'),
+        // Renamed on export: the name says nothing, the mount takes every route of the file.
+        'renamed.js': [
+            'const express = require("express");',
+            'const api = express.Router();',
+            'api.get("/ping", function (req, res) {});',
+            'module.exports = {router: api};'
+        ].join('\n')
+    });
+    try {
+        const routes = findRoutes(repo);
+        assert.deepEqual(routes.map((route) => `${route.method} ${route.path}`).sort(), [
+            'DELETE /admin/users/:id',
+            'GET /debug (mount not found)',
+            'GET /public/news',
+            'GET /renamed/ping'
+        ]);
+        assert.deepEqual(routeOf(routes, 'DELETE', '/admin/users/:id').middleware, ['requireAdmin']);
+    } finally {
+        cleanup();
+    }
+});
+
 const usersRouter = [
     'const express = require("express");',
     'const router = express.Router();',
