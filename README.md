@@ -20,13 +20,17 @@ directory contains:
 - `inventory.md`: the inventory given to the agents;
 - `traces/`: for each agent, the prompts sent, all its tool calls and its answers.
 
-Test runs on the warm-up repository (the evaluated repositories are not audited yet):
+Test runs on the training repositories (the evaluated repositories are not audited yet). The Haiku runs
+are baselines to compare a checklist change against:
 
 | Repository              | Model              | Report                                                                                                                                                   |
 | ----------------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `audit-00-echauffement` | `claude-opus-5-5`  | [REPORT.md](reports/audit-00-echauffement/2026-12-04_09-30-22Z/REPORT.md)                                                                                |
 | `audit-00-echauffement` | `claude-haiku-5-5` | [REPORT.md](reports/audit-00-echauffement/2026-12-04_09-41-39Z/REPORT.md)                                                                                |
 | `audit-00-echauffement` | `claude-haiku-5-5` | [REPORT.md](reports/audit-00-echauffement/2026-12-04_10-15-46Z/REPORT.md), [REPORT.html](reports/audit-00-echauffement/2026-12-04_10-15-46Z/REPORT.html) |
+| `audit-01-vitrine`      | `claude-haiku-5-5` | [REPORT.md](reports/audit-01-vitrine/2026-12-04_10-43-17Z/REPORT.md), [REPORT.html](reports/audit-01-vitrine/2026-12-04_10-43-17Z/REPORT.html)           |
+| `audit-02-api-node`     | `claude-haiku-5-5` | [REPORT.md](reports/audit-02-api-node/2026-12-04_10-43-17Z/REPORT.md), [REPORT.html](reports/audit-02-api-node/2026-12-04_10-43-17Z/REPORT.html)         |
+| `audit-04-spa-react`    | `claude-haiku-5-5` | [REPORT.md](reports/audit-04-spa-react/2026-12-04_10-37-25Z/REPORT.md), [REPORT.html](reports/audit-04-spa-react/2026-12-04_10-37-25Z/REPORT.html)       |
 
 ## How it works
 
