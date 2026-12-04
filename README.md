@@ -5,11 +5,14 @@ An agent that audits a code repository on three axes: **accessibility**, **secur
 Give it the path of a cloned repository. It explores the code on its own and writes a report in which every
 bad practice is sorted by axis, with a severity, the file and line, the proof and a fix ready to paste.
 
+The **[Audit Studio](#audit-studio-local-dashboard)**, a local dashboard, then shows every run: a quality
+gate, a grade per axis, the findings next to their code, and what changed between two runs.
+
 Built for the Epitech × onepoint hackathon of December 4, 2026.
 
-**On this page:** [Quick start](#quick-start) · [Reports](#reports) · [How it works](#how-it-works) ·
-[Design choices](#design-choices) · [Limits](#limits) · [Options and cost](#options-and-cost) ·
-[Audit Studio](#audit-studio-local-dashboard) · [Development](#development)
+**On this page:** [Quick start](#quick-start) · [Audit Studio](#audit-studio-local-dashboard) ·
+[Reports](#reports) · [How it works](#how-it-works) · [Design choices](#design-choices) · [Limits](#limits) ·
+[Options and cost](#options-and-cost) · [Development](#development)
 
 ## Quick start
 
@@ -18,6 +21,7 @@ git clone https://github.com/RoxaneGall/audit-finale.git ../repos/audit-finale  
 npm install
 echo 'ANTHROPIC_API_KEY=...' > .env   # or: export ANTHROPIC_API_KEY=..., or: ant auth login
 npm run audit -- ../repos/audit-finale
+npm run studio                        # browse the runs: http://127.0.0.1:4173
 ```
 
 What you need:
@@ -33,8 +37,38 @@ The audited repository can be anywhere on disk: the path is the only argument. T
 evaluation and the Audit Studio assume the hackathon repositories (`audit-00-echauffement` to `audit-finale`)
 are cloned next to this project, in `../repos/`.
 
-The report is written in `reports/audit-finale/<date>_<time>/`. Open `REPORT.html` in a browser, or read
-`REPORT.md`.
+The report is written in `reports/audit-finale/<date>_<time>/`. Browse it in the Audit Studio, open
+`REPORT.html` in a browser, or read `REPORT.md`.
+
+## Audit Studio (local dashboard)
+
+```bash
+npm run studio        # http://127.0.0.1:4173
+```
+
+A local page to browse the runs of `reports/`. For each repository it shows:
+
+- **A quality gate**, passed when there is no critical finding and every axis is graded C or better.
+- **An A–E grade per axis**, with its trend.
+- **The findings**, most severe first, filterable by axis, severity, rule and file. Opening a finding shows
+  the code around it (read from the repository on disk), its fix, and a link that opens the file at the right
+  line in VS Code.
+- **A comparison of two runs** of a repository: fixed, new, still there.
+- **A form to launch an audit**, with its log streamed live.
+
+The page has a light and a dark theme, works on a phone, and is checked with axe-core (WCAG 2.1 AA, no
+violation).
+
+**Security of the Studio.** It has no dependency, and nothing leaves the machine except the calls the audit
+itself makes to the model. The server only listens on `127.0.0.1` and answers only requests addressed to it.
+Audits can only be launched from the Studio page itself, so another web site cannot spend the API credits.
+
+**Grades and costs.** Grades come from a penalty per axis (critical 10, major 4, minor 1): A ≤ 2, B ≤ 8,
+C ≤ 20, D ≤ 40, E above. Costs are estimates from the token usage in `traces/` and the public prices of each
+model family.
+
+**Options:** `--port`, `--reports <directory>`, `--repos <directory>` (where the repositories are cloned,
+default `../repos`).
 
 ## Reports
 
@@ -320,36 +354,6 @@ prices of December 2026:
 
 The inventory and the checklist are the same at every request of an agent, so they are read from the prompt
 cache: most input tokens are billed at the cache price.
-
-## Audit Studio (local dashboard)
-
-```bash
-npm run studio        # http://127.0.0.1:4173
-```
-
-A local page to browse the runs of `reports/`. For each repository it shows:
-
-- **A quality gate**, passed when there is no critical finding and every axis is graded C or better.
-- **An A–E grade per axis**, with its trend.
-- **The findings**, most severe first, filterable by axis, severity, rule and file. Opening a finding shows
-  the code around it (read from the repository on disk), its fix, and a link that opens the file at the right
-  line in VS Code.
-- **A comparison of two runs** of a repository: fixed, new, still there.
-- **A form to launch an audit**, with its log streamed live.
-
-The page has a light and a dark theme, works on a phone, and is checked with axe-core (WCAG 2.1 AA, no
-violation).
-
-**Security of the Studio.** It has no dependency, and nothing leaves the machine except the calls the audit
-itself makes to the model. The server only listens on `127.0.0.1` and answers only requests addressed to it.
-Audits can only be launched from the Studio page itself, so another web site cannot spend the API credits.
-
-**Grades and costs.** Grades come from a penalty per axis (critical 10, major 4, minor 1): A ≤ 2, B ≤ 8,
-C ≤ 20, D ≤ 40, E above. Costs are estimates from the token usage in `traces/` and the public prices of each
-model family.
-
-**Options:** `--port`, `--reports <directory>`, `--repos <directory>` (where the repositories are cloned,
-default `../repos`).
 
 ## Development
 
