@@ -63,8 +63,37 @@ const MARKUP_FILES = /\.(html?|ejs|hbs|handlebars|njk|twig|php|vue|jsx|tsx|svelt
 const PAGE_FILES = /\.(html?|ejs|hbs|handlebars|njk|twig|php|erb|liquid)$/i;
 const STYLE_FILES = /\.css$/i;
 const SCRIPT_FILES = /\.(js|mjs|cjs|ts|jsx|tsx|vue|svelte)$/i;
+const COMPONENT_FILES = /\.(jsx|tsx|vue|svelte)$/i;
+/** At or below this period, a timer that changes the page is reported as auto-updating content (WCAG 2.2.2). */
+const AUTO_UPDATE_MAX_MS = 10_000;
+// react-chartjs-2 components: each one renders a <canvas> and passes its other props to it.
+// The lookbehind leaves out type arguments (useRef<Line>).
+const CHARTJS_COMPONENTS = /(?<![\w$.)\]])<(Bar|Line|Pie|Doughnut|Radar|PolarArea|Bubble|Scatter|Chart)\b/g;
+// Recharts containers: each one renders an <svg>. Their children (<Bar>, <Line>…) are series, not charts.
+const RECHARTS_CONTAINERS =
+    /(?<![\w$.)\]])<(BarChart|LineChart|PieChart|AreaChart|RadarChart|ScatterChart|ComposedChart|RadialBarChart|FunnelChart|Treemap)\b/g;
+const RECHARTS_SERIES = /(?<![\w$.)\]])<(?:Bar|Line|Area|Pie|Radar|Scatter|RadialBar|Funnel|Cell)\b/g;
+const CHARTJS_SERIES_COLORS = /\b(?:backgroundColor|borderColor)\s*:\s*(\[[^\]]*\]|['"][^'"]+['"])/g;
+const COLOR_TOKEN = /#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi;
+// How far the end of a tag or of a call is looked for.
+const MAX_TAG_LENGTH = 5000;
 const LIVE_ROLES = /^(status|alert|log|timer|marquee|progressbar)$/;
+// An opening or closing tag, letting EJS expressions contain ">".
+const MARKUP_TAG = /<(\/?)([a-z][\w-]*)\b((?:<%[\s\S]*?%>|[^<>])*)>/gi;
+const VOID_ELEMENTS = /^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/;
+const STYLE_ATTRIBUTE = /\sstyle\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)')/i;
+const BGCOLOR_ATTRIBUTE = /\sbgcolor\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)'|([^\s"'<>]+))/i;
+/** Text at or below this size (0.75rem) is reported as hard to read. */
+const SMALL_TEXT_PX = 12;
 // A script that writes into an element found by its id: getElementById / querySelector('#id') / jQuery('#id').
+const ELEMENT_ALIAS =
+    /(?:var|let|const)\s+(\w+)\s*=\s*document\s*\.\s*(?:getElementById\(\s*['"]([\w-]+)['"]|querySelector\(\s*['"]#([\w-]+)['"])\s*\)/g;
+// What changes an element once it is held in a variable: a property assignment (not a comparison) or a class change.
+const ELEMENT_WRITE =
+    '(?:(?:textContent|innerHTML|innerText|outerHTML|className)\\s*\\+?=(?!=)|classList\\s*\\.\\s*(?:add|remove|toggle|replace)\\s*\\()';
+const CHILD_LOOKUP = '(?:querySelectorAll|querySelector|children|getElementsBy\\w+)\\b';
+// How far a write may be from the lookup it follows, inside the same statement.
+const MAX_STATEMENT_LENGTH = 300;
 const DYNAMIC_WRITES = [
     /getElementById\(\s*['"]([\w-]+)['"]\s*\)\s*\.\s*(textContent|innerHTML|innerText|outerHTML)\s*\+?=/g,
     /querySelector\(\s*['"]#([\w-]+)['"]\s*\)\s*\.\s*(textContent|innerHTML|innerText|outerHTML)\s*\+?=/g,
@@ -77,6 +106,8 @@ const TAG = /<([a-zA-Z][a-zA-Z0-9-]*)\b((?:<%[\s\S]*?%>|\{\{[\s\S]*?\}\}|\{[^{}]
 const EJS_INCLUDE = /<%[-=_]?\s*include\s*\(?\s*['"]?([^'")\s%]+)['"]?/g;
 const COMMENT = /<!--[\s\S]*?-->/g;
 const TEMPLATE_EXPRESSION = /<%|\{\{|\{[^}]*\}/;
+// Whole template expressions, to tell them from the text around them.
+const TEMPLATE_EXPRESSIONS = /<%[\s\S]*?%>|\{\{[\s\S]*?\}\}|\{[^}]*\}/g;
 const INTERACTIVE_ROLES = /^(button|link|checkbox|menuitem|tab|switch|option|radio)$/;
 
 // ---------------------------------------------------------------------------
@@ -161,8 +192,13 @@ function scanMarkupFile(file: string, source: string): AccessibilityFact[] {
     );
     const ids = new Map<string, number[]>();
 
+    const isComponentFile = COMPONENT_FILES.test(file);
     for (const tag of tags) {
         const {name, attributes, offset} = tag;
+        // <BoutonIcone onClick> is a component, not an element: what it renders is checked in its own file.
+        if (isComponentFile && /[A-Z]/.test(text[offset + 1])) {
+            continue;
+        }
         const role = getAttribute(attributes, 'role');
         const id = getAttribute(attributes, 'id');
         if (id && !TEMPLATE_EXPRESSION.test(id)) {
@@ -521,7 +557,23 @@ function toHex(color: Rgb): string {
 
 interface CssRule {
     selector: string;
+    /** Offset of the first character after the "{" of the rule. */
+    bodyOffset: number;
     declarations: Map<string, {value: string; offset: number}>;
+}
+
+/** A background set by an enclosing element, with the selector it is reported under. */
+interface InheritedBackground {
+    selector: string;
+    value: string;
+}
+
+/** A style sheet, or a markup file masked down to its <style> blocks and inline style attributes. */
+interface StyleSource {
+    file: string;
+    source: string;
+    /** For inline style attributes: the background of the closest styled ancestor, by rule body offset. */
+    inlineBackgrounds?: Map<number, InheritedBackground>;
 }
 
 function parseCss(source: string): {rules: CssRule[]; text: string} {
@@ -536,7 +588,7 @@ function parseCss(source: string): {rules: CssRule[]; text: string} {
                 offset: bodyOffset + declaration.index
             });
         }
-        rules.push({selector: match[1].trim().replace(/\s+/g, ' '), declarations});
+        rules.push({selector: match[1].trim().replace(/\s+/g, ' '), bodyOffset, declarations});
     }
 
     return {rules, text};
@@ -564,13 +616,23 @@ function backgroundColor(value: string): Rgb | null {
     return tokens.map(parseColor).find((color): color is Rgb => color !== null) ?? null;
 }
 
+/** Size in pixels of a font-size or font value, with a 16px base for rem, em and %. */
+function fontSizeInPixels(value: string): number | null {
+    const match = /(?:^|\s)([\d.]+)(px|rem|em|pt|%)(?=$|\s|\/)/.exec(value.replace(/!important/, '').trim());
+    if (!match) {
+        return null;
+    }
+    const units: Record<string, number> = {px: 1, pt: 4 / 3, rem: 16, em: 16, '%': 0.16};
+
+    return parseFloat(match[1]) * units[match[2]];
+}
+
 function isLargeText(declarations: CssRule['declarations']): boolean {
     const size = declarations.get('font-size')?.value ?? '';
-    const match = /^([\d.]+)(px|rem|em|pt)$/.exec(size);
-    if (!match) {
+    const pixels = /^[\d.]+(px|rem|em|pt)$/.test(size) ? fontSizeInPixels(size) : null;
+    if (pixels === null) {
         return false;
     }
-    const pixels = parseFloat(match[1]) * (match[2] === 'px' ? 1 : match[2] === 'pt' ? 4 / 3 : 16);
     const weight = declarations.get('font-weight')?.value ?? '';
     const isBold = weight === 'bold' || weight === 'bolder' || Number(weight) >= 700;
 
@@ -579,12 +641,16 @@ function isLargeText(declarations: CssRule['declarations']): boolean {
 
 const PAGE_SELECTOR = /(^|,)\s*(html|body|:root)\s*(,|$)/;
 
-function scanCss(files: Array<{file: string; source: string}>): {
+function scanCss(files: StyleSource[]): {
     contrasts: ContrastFact[];
     facts: AccessibilityFact[];
     checked: number;
 } {
-    const parsed = files.map(({file, source}) => ({file, ...parseCss(source)}));
+    const parsed = files.map(({file, source, inlineBackgrounds}) => ({
+        file,
+        inlineBackgrounds,
+        ...parseCss(source)
+    }));
     const variables = new Map<string, string>();
     for (const {rules} of parsed) {
         for (const rule of rules) {
@@ -643,7 +709,7 @@ function scanCss(files: Array<{file: string; source: string}>): {
     const contrasts: ContrastFact[] = [];
     const facts: AccessibilityFact[] = [];
     let checked = 0;
-    for (const {file, rules, text} of parsed) {
+    for (const {file, rules, text, inlineBackgrounds} of parsed) {
         for (const rule of rules) {
             const colorDeclaration = rule.declarations.get('color');
             const backgroundDeclaration =
@@ -656,8 +722,17 @@ function scanCss(files: Array<{file: string; source: string}>): {
                     ? backgroundColor(resolveVariables(backgroundDeclaration.value, variables))
                     : null;
                 const isPageRule = PAGE_SELECTOR.test(rule.selector);
+                // An inline style attribute takes the background of the element that encloses it in the markup.
+                const inherited = inlineBackgrounds?.get(rule.bodyOffset);
                 const ancestor =
-                    ownBackground || backgroundDeclaration ? null : ancestorBackground(rule.selector);
+                    ownBackground || backgroundDeclaration
+                        ? null
+                        : inherited
+                          ? {
+                                selector: inherited.selector,
+                                color: backgroundColor(resolveVariables(inherited.value, variables))
+                            }
+                          : ancestorBackground(rule.selector);
                 // A background declared but not readable (gradient, image): no reliable pair.
                 const hasUnreadableBackground =
                     (Boolean(backgroundDeclaration) && !ownBackground) ||
@@ -690,6 +765,16 @@ function scanCss(files: Array<{file: string; source: string}>): {
                     }
                 }
             }
+            const size = rule.declarations.get('font-size') ?? rule.declarations.get('font');
+            const pixels = size ? fontSizeInPixels(size.value) : null;
+            if (size && pixels !== null && pixels > 0 && pixels <= SMALL_TEXT_PX) {
+                facts.push({
+                    file,
+                    line: lineAt(text, size.offset),
+                    check: 'small text',
+                    detail: `"${rule.selector}" sets a font size of ${size.value}${/(^|\s)[\d.]+px\b/.test(size.value) ? '' : ` (${Math.round(pixels * 10) / 10}px with a 16px base)`}: text this small is hard to read for people with low vision, use at least 0.875rem (14px)`
+                });
+            }
             for (const property of ['outline', 'outline-style', 'outline-width']) {
                 const declaration = rule.declarations.get(property);
                 if (declaration && /^(none|0(px)?)(\s*!important)?$/.test(declaration.value)) {
@@ -720,22 +805,73 @@ function scanCss(files: Array<{file: string; source: string}>): {
 // ---------------------------------------------------------------------------
 
 /**
+ * First write through a variable that holds an element: `zone.textContent = …`, `zone.classList.add(…)`, or a
+ * write on its children, either chained in the same statement (`zone.querySelectorAll(…).forEach(… className = …)`)
+ * or through a second variable (`var points = zone.querySelectorAll(…)` then `points.forEach(… className = …)`).
+ * Reads (`zone.classList.contains(…)`, `zone.className === …`) are not writes. Returns the offset, or null.
+ */
+function findWriteThroughVariable(code: string, name: string): number | null {
+    const statement = `[^;]{0,${MAX_STATEMENT_LENGTH}}?`;
+    const direct = new RegExp(
+        `\\b${name}\\s*\\.\\s*(?:${ELEMENT_WRITE}|${CHILD_LOOKUP}${statement}\\.\\s*${ELEMENT_WRITE})`
+    ).exec(code);
+    const offsets: number[] = direct ? [direct.index] : [];
+    const children = new RegExp(
+        `(?:var|let|const)\\s+(\\w+)\\s*=\\s*${name}\\s*\\.\\s*${CHILD_LOOKUP}[^;\\n]*`,
+        'g'
+    );
+    for (const child of code.matchAll(children)) {
+        const after = child.index + child[0].length;
+        const write = new RegExp(`\\b${child[1]}\\b${statement}\\.\\s*${ELEMENT_WRITE}`).exec(
+            code.slice(after)
+        );
+        if (write) {
+            offsets.push(after + write.index);
+        }
+    }
+
+    return offsets.length > 0 ? Math.min(...offsets) : null;
+}
+
+/** Ids of the elements a script writes into, with the location of each write. */
+function collectDynamicWrites(scripts: Array<{file: string; source: string}>): Map<string, string[]> {
+    const writes = new Map<string, string[]>();
+    const record = (id: string, file: string, source: string, offset: number) => {
+        const location = `${file}:${lineAt(source, offset)}`;
+        writes.set(id, [...(writes.get(id) ?? []), location]);
+    };
+    for (const {file, source} of scripts) {
+        for (const pattern of DYNAMIC_WRITES) {
+            for (const match of source.matchAll(pattern)) {
+                record(match[1], file, source, match.index);
+            }
+        }
+        // The same writes through a variable: `var zone = document.getElementById("x")` then `zone.textContent = …`.
+        for (const alias of source.matchAll(ELEMENT_ALIAS)) {
+            const name = alias[1];
+            const id = alias[2] ?? alias[3];
+            const start = alias.index + alias[0].length;
+            // The variable holds this element until its name is declared again (another function, another element).
+            const next = new RegExp(`\\b(?:var|let|const)\\s+${name}\\s*=`).exec(source.slice(start));
+            const scope = source.slice(start, next ? start + next.index : undefined);
+            const offset = findWriteThroughVariable(scope, name);
+            if (offset !== null) {
+                record(id, file, source, start + offset);
+            }
+        }
+    }
+
+    return writes;
+}
+
+/**
  * Elements whose content a script replaces, without aria-live or a live role: a screen reader is not told
  * that the content changed (search results, form messages, live scores, carousels).
  */
 function scanDynamicContent(
     markup: Array<{file: string; source: string}>,
-    scripts: Array<{file: string; source: string}>
+    writes: Map<string, string[]>
 ): AccessibilityFact[] {
-    const writes = new Map<string, string[]>();
-    for (const {file, source} of scripts) {
-        for (const pattern of DYNAMIC_WRITES) {
-            for (const match of source.matchAll(pattern)) {
-                const location = `${file}:${lineAt(source, match.index)}`;
-                writes.set(match[1], [...(writes.get(match[1]) ?? []), location]);
-            }
-        }
-    }
     const facts: AccessibilityFact[] = [];
     for (const {file, source} of markup) {
         const text = source.replace(COMMENT, blankOut);
@@ -752,9 +888,373 @@ function scanDynamicContent(
                     file,
                     line: lineAt(text, tag.offset),
                     check: 'dynamic content not announced',
-                    detail: `<${tag.name} id="${id}"> has its content replaced by a script (${locations.join(', ')}) but has no aria-live or live role: screen reader users are not told it changed`
+                    detail: `<${tag.name} id="${id}"> has its content or state changed by a script (${locations.join(', ')}) but has no aria-live or live role: screen reader users are not told it changed`
                 });
             }
+        }
+    }
+
+    return facts;
+}
+
+/**
+ * Empty elements whose only content is a background color given by their classes (status dots, colored bars):
+ * the information they carry is invisible to screen readers and to people who do not perceive the colors.
+ */
+function scanColorOnly(
+    markup: Array<{file: string; source: string}>,
+    styles: Array<{file: string; source: string}>,
+    writes: Map<string, string[]>
+): AccessibilityFact[] {
+    // Class combinations (".place.libre") that set a solid background color.
+    const colored: Array<{classes: string[]; selector: string; color: string; location: string}> = [];
+    for (const {file, source} of styles) {
+        const {rules, text} = parseCss(source);
+        for (const rule of rules) {
+            const declaration =
+                rule.declarations.get('background-color') ?? rule.declarations.get('background');
+            const color = declaration ? backgroundColor(declaration.value) : null;
+            if (!declaration || !color) {
+                continue;
+            }
+            for (const selector of rule.selector.split(',').map((part) => part.trim())) {
+                if (/^(\.[\w-]+)+$/.test(selector)) {
+                    colored.push({
+                        classes: selector.slice(1).split('.'),
+                        selector,
+                        color: toHex(color),
+                        location: `${file}:${lineAt(text, declaration.offset)}`
+                    });
+                }
+            }
+        }
+    }
+    const facts: AccessibilityFact[] = [];
+    for (const {file, source} of markup) {
+        const text = source.replace(COMMENT, blankOut);
+        for (const match of text.matchAll(
+            /<(span|div|p|i|li|td|em|b)\b((?:<%[\s\S]*?%>|[^<>])*)>\s*<\/\1\s*>/gi
+        )) {
+            const attributes = match[2];
+            const classValue = getAttribute(attributes, 'class');
+            const id = getAttribute(attributes, 'id');
+            if (
+                !classValue ||
+                hasAccessibleNameAttribute(attributes) ||
+                getAttribute(attributes, 'aria-hidden') === 'true' ||
+                /^(presentation|none)$/.test(getAttribute(attributes, 'role') ?? '') ||
+                // An empty element a script fills is a container, not a colored mark.
+                (id !== null && writes.has(id))
+            ) {
+                continue;
+            }
+            // Class names are the words written outside a template expression, and the quoted words inside one.
+            const expressions = classValue.match(TEMPLATE_EXPRESSIONS) ?? [];
+            const quoted = expressions.flatMap((expression) =>
+                [...expression.matchAll(/['"]([^'"]+)['"]/g)].map((quote) => quote[1])
+            );
+            const classes = new Set(
+                [classValue.replace(TEMPLATE_EXPRESSIONS, ' '), ...quoted].flatMap((value) =>
+                    value.trim().split(/\s+/)
+                )
+            );
+            const matches = colored.filter((entry) => entry.classes.every((name) => classes.has(name)));
+            if (matches.length > 0) {
+                facts.push({
+                    file,
+                    line: lineAt(text, match.index),
+                    check: 'information conveyed by color only',
+                    detail: `empty <${match[1].toLowerCase()} class="${classValue.replace(/\s+/g, ' ').slice(0, 80)}"> whose only content is a background color (${matches
+                        .map((entry) => `${entry.selector} ${entry.color} at ${entry.location}`)
+                        .join(
+                            '; '
+                        )}): if it carries information (status, availability, error), it has no text alternative`
+                });
+            }
+        }
+    }
+
+    return facts;
+}
+
+/**
+ * Value in milliseconds of a timer delay: a number expression, or a constant / config key defined in the scripts.
+ * The definitions of the file that starts the timer come first; a name with several values is not resolved.
+ */
+function resolveDelay(expression: string, source: string, scripts: Array<{source: string}>): number | null {
+    const evaluate = (value: string): number | null =>
+        /^[\d\s_*.]+$/.test(value) && /\d/.test(value)
+            ? value
+                  .replace(/_/g, '')
+                  .split('*')
+                  .reduce((product, factor) => product * parseFloat(factor), 1)
+            : null;
+    const direct = evaluate(expression.trim());
+    if (direct !== null) {
+        return direct;
+    }
+    const name = /([A-Za-z_$][\w$]*)\s*$/.exec(expression.trim())?.[1];
+    if (!name) {
+        return null;
+    }
+    const definition = new RegExp(
+        `(?<![\\w$])${name.replace(/\$/g, '\\$')}\\s*(?::\\s*number\\s*=|[:=])\\s*([\\d\\s_*.]+)(?=[,;\\n}]|$)`,
+        'g'
+    );
+    const valuesIn = (text: string): number[] => [
+        ...new Set(
+            [...text.matchAll(definition)]
+                .map((match) => evaluate(match[1]))
+                .filter((value): value is number => value !== null)
+        )
+    ];
+    const local = valuesIn(source);
+    const values =
+        local.length > 0 ? local : [...new Set(scripts.flatMap((script) => valuesIn(script.source)))];
+
+    return values.length === 1 ? values[0] : null;
+}
+
+/** Arguments of the call whose opening parenthesis is at `open`, split at the top level; none when it is not closed. */
+function callArguments(source: string, open: number): string[] {
+    const parts: string[] = [];
+    let depth = 0;
+    let start = open + 1;
+    for (let index = open; index < source.length && index < open + MAX_TAG_LENGTH; index++) {
+        const char = source[index];
+        if ('([{'.includes(char)) {
+            depth++;
+        } else if (')]}'.includes(char)) {
+            depth--;
+            if (depth === 0) {
+                parts.push(source.slice(start, index));
+                return parts;
+            }
+        } else if (char === ',' && depth === 1) {
+            parts.push(source.slice(start, index));
+            start = index + 1;
+        }
+    }
+
+    return [];
+}
+
+/** A script with its comments blanked out, at the same offsets: commented-out code does not run. */
+function blankScriptComments(source: string): string {
+    const text = source.replace(COMMENT, blankOut);
+    const chars = text.split('');
+    let quote = '';
+    for (let index = 0; index < text.length; index++) {
+        const char = text[index];
+        if (quote) {
+            if (char === '\\') {
+                index++;
+            } else if (char === quote || (char === '\n' && quote !== '`')) {
+                quote = '';
+            }
+        } else if (char === '"' || char === "'" || char === '`') {
+            quote = char;
+        } else if (char === '/' && text[index + 1] === '/' && text[index - 1] !== ':') {
+            for (; index < text.length && text[index] !== '\n'; index++) {
+                chars[index] = ' ';
+            }
+        } else if (char === '/' && text[index + 1] === '*') {
+            const close = text.indexOf('*/', index + 2);
+            const stop = close === -1 ? text.length : close + 2;
+            for (; index < stop; index++) {
+                if (text[index] !== '\n') {
+                    chars[index] = ' ';
+                }
+            }
+            index--;
+        }
+    }
+
+    return chars.join('');
+}
+
+/**
+ * Timers that change the page on their own (carousels, live scores, refreshed lists): WCAG 2.2.2 asks for a way to
+ * pause, stop or hide content that moves or updates automatically for more than 5 seconds.
+ */
+function scanAutoUpdate(scripts: Array<{file: string; source: string}>): AccessibilityFact[] {
+    const facts: AccessibilityFact[] = [];
+    const sources = scripts.map(({file, source}) => ({file, source: blankScriptComments(source)}));
+    for (const {file, source} of sources) {
+        // Only scripts that run in the page: server jobs also use setInterval.
+        if (!/\b(document|window)\s*\.|\$\(|\buse(State|Effect)\b|\bsetState\b/.test(source)) {
+            continue;
+        }
+        for (const match of source.matchAll(/\bsetInterval\s*\(/g)) {
+            const parts = callArguments(source, match.index + match[0].length - 1);
+            const expression = parts.length >= 2 ? parts[parts.length - 1].trim() : '';
+            const delay = expression ? resolveDelay(expression, source, sources) : null;
+            if (delay !== null && delay > AUTO_UPDATE_MAX_MS) {
+                continue;
+            }
+            let period = `with the delay "${expression.slice(0, 40)}"`;
+            if (delay !== null) {
+                period = `every ${delay / 1000} s`;
+            } else if (!expression) {
+                period = parts.length === 1 ? 'with no delay' : 'with a delay the scan could not read';
+            }
+            facts.push({
+                file,
+                line: lineAt(source, match.index),
+                check: 'content updated automatically',
+                detail: `setInterval runs ${period}: if it moves or changes visible content (carousel, scores, list, status), users need a control to pause, stop or hide it (WCAG 2.2.2), and the changes must not steal focus; check such a control exists`
+            });
+        }
+    }
+
+    return facts;
+}
+
+/**
+ * Attributes of the tag whose name ends at `start`, up to its closing ">" outside JSX braces and quotes.
+ * Null when the tag is not closed.
+ */
+function tagAttributes(text: string, start: number): {attributes: string; end: number} | null {
+    let depth = 0;
+    let quote = '';
+    for (let index = start; index < text.length && index < start + MAX_TAG_LENGTH; index++) {
+        const char = text[index];
+        if (quote) {
+            if (char === quote) {
+                quote = '';
+            }
+        } else if (char === '"' || char === "'" || char === '`') {
+            quote = char;
+        } else if (char === '{') {
+            depth++;
+        } else if (char === '}') {
+            depth--;
+        } else if (depth === 0 && char === '<') {
+            return null;
+        } else if (depth === 0 && char === '>') {
+            return {attributes: text.slice(start, index), end: index + 1};
+        }
+    }
+
+    return null;
+}
+
+/** A chart color as it shows on a white background: a translucent color is blended with white. */
+function chartColorOnWhite(value: string): Rgb | null {
+    const solid = parseColor(value);
+    if (solid) {
+        return solid;
+    }
+    const match = /^rgba\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)[\s,/]+([\d.]+)\s*\)$/i.exec(value.trim());
+    if (!match) {
+        return null;
+    }
+    const alpha = Math.min(1, parseFloat(match[4]));
+
+    return [match[1], match[2], match[3]].map((channel) =>
+        Math.round(Number(channel) * alpha + 255 * (1 - alpha))
+    ) as Rgb;
+}
+
+/**
+ * Charts drawn in a <canvas> (Chart.js, react-chartjs-2) or an <svg> (Recharts): a screen reader gets nothing from
+ * them unless they have a text alternative, and pale series colors fail the 3:1 non-text contrast (WCAG 1.4.11).
+ */
+function scanCharts(markup: Array<{file: string; source: string}>): AccessibilityFact[] {
+    const facts: AccessibilityFact[] = [];
+    for (const {file, source} of markup) {
+        const text = source.replace(COMMENT, blankOut);
+        const charts: Array<{offset: number; name: string; attributes: string; surface: 'canvas' | 'svg'}> =
+            [];
+        const seriesColors: string[] = [];
+        for (const match of text.matchAll(/<canvas\b/gi)) {
+            const tag = tagAttributes(text, match.index + match[0].length);
+            // Empty: self-closed (JSX) or closed right away, with no fallback content.
+            if (
+                tag &&
+                (tag.attributes.trimEnd().endsWith('/') || /^\s*<\/canvas\s*>/i.test(text.slice(tag.end)))
+            ) {
+                charts.push({
+                    offset: match.index,
+                    name: 'canvas',
+                    attributes: tag.attributes,
+                    surface: 'canvas'
+                });
+            }
+        }
+        if (/from\s+['"]react-chartjs-2['"]/.test(text)) {
+            for (const match of text.matchAll(CHARTJS_COMPONENTS)) {
+                const tag = tagAttributes(text, match.index + match[0].length);
+                if (tag && getAttribute(tag.attributes, 'fallbackContent') === null) {
+                    charts.push({
+                        offset: match.index,
+                        name: match[1],
+                        attributes: tag.attributes,
+                        surface: 'canvas'
+                    });
+                }
+            }
+        }
+        if (/from\s+['"]recharts['"]/.test(text)) {
+            for (const match of text.matchAll(RECHARTS_CONTAINERS)) {
+                const tag = tagAttributes(text, match.index + match[0].length);
+                if (tag) {
+                    charts.push({
+                        offset: match.index,
+                        name: match[1],
+                        attributes: tag.attributes,
+                        surface: 'svg'
+                    });
+                }
+            }
+            for (const match of text.matchAll(RECHARTS_SERIES)) {
+                const attributes = tagAttributes(text, match.index + match[0].length)?.attributes ?? '';
+                for (const name of ['fill', 'stroke']) {
+                    seriesColors.push(getAttribute(attributes, name) ?? '');
+                }
+            }
+        }
+        if (charts.length === 0) {
+            continue;
+        }
+        // Chart.js datasets, in the component or in an inline script of the page.
+        for (const match of text.matchAll(CHARTJS_SERIES_COLORS)) {
+            seriesColors.push(match[1]);
+        }
+        const white: Rgb = [255, 255, 255];
+        const paleColors = [
+            ...new Set(
+                seriesColors
+                    .flatMap((value) => value.match(COLOR_TOKEN) ?? [])
+                    .filter((color) => {
+                        const rgb = chartColorOnWhite(color);
+                        return rgb !== null && contrastRatio(rgb, white) < 3;
+                    })
+            )
+        ];
+        for (const chart of charts) {
+            // aria-hidden: a decorative canvas (confetti, background), hidden from screen readers on purpose.
+            if (
+                hasAccessibleNameAttribute(chart.attributes) ||
+                /\brole\s*=\s*["']?img/.test(chart.attributes) ||
+                ['true', ''].includes(getAttribute(chart.attributes, 'aria-hidden') ?? 'false')
+            ) {
+                continue;
+            }
+            const colors =
+                paleColors.length > 0
+                    ? `; its series colors ${paleColors.join(', ')} are below 3:1 against white (WCAG 1.4.11)`
+                    : '';
+            const missing =
+                chart.surface === 'canvas'
+                    ? 'a canvas with no aria-label, no role="img" and no fallback content'
+                    : 'an SVG with no aria-label, no title and no role="img"';
+            facts.push({
+                file,
+                line: lineAt(text, chart.offset),
+                check: 'chart without text alternative',
+                detail: `<${chart.name}> draws a chart in ${missing}: screen reader users get none of its data, add a summary or a data table${colors}`
+            });
         }
     }
 
@@ -806,6 +1306,69 @@ function scanMotion(
 // Entry point and text rendering
 // ---------------------------------------------------------------------------
 
+interface InlineStyle {
+    tag: string;
+    tagOffset: number;
+    value: string;
+    valueOffset: number;
+    /** Background set by the attributes of the element itself (bgcolor), or of the closest one around it. */
+    inherited: InheritedBackground | null;
+}
+
+/**
+ * Inline style="…" attributes of a markup source (comments already blanked out). The tags are followed as
+ * they open and close, so that text colored inside `<td style="background:#222">` or `<td bgcolor="#222">`
+ * is compared with that background and not with the page.
+ */
+function inlineStyles(text: string): InlineStyle[] {
+    const styles: InlineStyle[] = [];
+    const open: Array<{name: string; background: InheritedBackground | null}> = [];
+    for (const match of text.matchAll(MARKUP_TAG)) {
+        const name = match[2].toLowerCase();
+        if (match[1]) {
+            const index = open.map((element) => element.name).lastIndexOf(name);
+            if (index >= 0) {
+                open.length = index;
+            }
+            continue;
+        }
+        const attributes = match[3];
+        const style = STYLE_ATTRIBUTE.exec(attributes);
+        const value = style ? (style[1] ?? style[2]) : null;
+        const declared =
+            value === null
+                ? []
+                : [...value.matchAll(/(?:^|;)\s*background(?:-color)?\s*:\s*([^;]+)/gi)].map((found) =>
+                      found[1].trim()
+                  );
+        const bgcolor = BGCOLOR_ATTRIBUTE.exec(attributes);
+        const background: InheritedBackground | null =
+            declared.length > 0
+                ? {selector: `${name}[style]`, value: declared[declared.length - 1]}
+                : bgcolor
+                  ? {selector: `${name}[bgcolor]`, value: bgcolor[1] ?? bgcolor[2] ?? bgcolor[3]}
+                  : null;
+        if (style && value !== null) {
+            const attributesOffset = match.index + 1 + match[1].length + match[2].length;
+            styles.push({
+                tag: name,
+                tagOffset: match.index,
+                value,
+                valueOffset: attributesOffset + style.index + style[0].length - value.length - 1,
+                inherited:
+                    background ??
+                    [...open].reverse().find((element) => element.background)?.background ??
+                    null
+            });
+        }
+        if (!VOID_ELEMENTS.test(name) && !attributes.trimEnd().endsWith('/')) {
+            open.push({name, background});
+        }
+    }
+
+    return styles;
+}
+
 export function scanAccessibility(root: string, files: RepoFile[]): AccessibilityScan {
     const candidates = files.filter((file) => !file.isBinary && !file.isGenerated && file.lineCount !== null);
     const known = new Set(candidates.map((file) => file.path));
@@ -840,19 +1403,30 @@ export function scanAccessibility(root: string, files: RepoFile[]): Accessibilit
         .filter((outline): outline is PageOutline => outline !== null);
 
     // Style sheets and <style> blocks of the markup (kept at their position to preserve line numbers).
-    const styles = candidates
+    const styles: StyleSource[] = candidates
         .filter((file) => STYLE_FILES.test(file.path))
         .map((file) => ({file: file.path, source: read(file.path)!}));
     for (const file of markup) {
         const source = read(file.path)!;
         const blocks = [...source.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)];
-        if (blocks.length > 0) {
+        const inline = inlineStyles(source.replace(COMMENT, blankOut));
+        if (blocks.length > 0 || inline.length > 0) {
             let masked = blankOut(source);
+            const write = (offset: number, value: string) =>
+                (masked = masked.slice(0, offset) + value + masked.slice(offset + value.length));
             for (const block of blocks) {
-                const start = block.index + block[0].indexOf('>') + 1;
-                masked = masked.slice(0, start) + block[1] + masked.slice(start + block[1].length);
+                write(block.index + block[0].indexOf('>') + 1, block[1]);
             }
-            styles.push({file: file.path, source: masked});
+            // An inline style becomes a rule "tag[style] { … }" written over its tag, at the same offsets.
+            const inlineBackgrounds = new Map<number, InheritedBackground>();
+            for (const attribute of inline) {
+                write(attribute.tagOffset, `${attribute.tag}[style]`);
+                write(attribute.valueOffset - 1, `{${attribute.value.replace(/[{}]/g, ' ')}}`);
+                if (attribute.inherited) {
+                    inlineBackgrounds.set(attribute.valueOffset, attribute.inherited);
+                }
+            }
+            styles.push({file: file.path, source: masked, inlineBackgrounds});
         }
     }
     const css = scanCss(styles);
@@ -867,13 +1441,18 @@ export function scanAccessibility(root: string, files: RepoFile[]): Accessibilit
         }
     }
 
+    const writes = collectDynamicWrites(scripts);
+
     return {
         pages,
         facts: [
             ...facts,
             ...css.facts,
-            ...scanDynamicContent(markupSources, scripts),
-            ...scanMotion(styles, scripts)
+            ...scanDynamicContent(markupSources, writes),
+            ...scanColorOnly(markupSources, styles, writes),
+            ...scanMotion(styles, scripts),
+            ...scanAutoUpdate(scripts),
+            ...scanCharts(markupSources)
         ].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line),
         contrasts: css.contrasts,
         checkedContrasts: css.checked

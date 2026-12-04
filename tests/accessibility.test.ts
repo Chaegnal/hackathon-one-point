@@ -175,3 +175,337 @@ test('content replaced by a script without aria-live, and motion without reduced
         fs.rmSync(directory, {recursive: true, force: true});
     }
 });
+
+test('writes through a variable and information carried by color only are listed', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-color-'));
+    try {
+        const files: Record<string, string> = {
+            'seats.ejs': [
+                '<div id="seats">',
+                "<% for (let i = 0; i < 4; i++) { %><span class=\"<%= i < free ? 'seat free' : 'seat taken' %>\"></span><% } %>",
+                '</div>',
+                '<p class="error"></p>',
+                '<span class="seat free" aria-label="Free seat"></span>',
+                '<p class="error">Invalid city</p>'
+            ].join('\n'),
+            'map.js': [
+                'var zone = document.getElementById("seats");',
+                'setInterval(function () {',
+                '  zone.querySelectorAll(".seat").forEach(function (seat) { seat.className = "seat taken"; });',
+                '}, 2000);'
+            ].join('\n'),
+            'mail.html':
+                '<table><tr>\n<td style="color:#bbbbbb;font-size:10px">Unsubscribe</td>\n</tr></table>',
+            'style.css': [
+                '.seat.free { background: #4caf50; }',
+                '.seat.taken { background-color: #e53935; }',
+                '.error { height: 4px; background: #e53935; }',
+                '.legal { font-size: 0.75rem; }',
+                '.note { font-size: 0.875rem; }'
+            ].join('\n')
+        };
+        for (const [filePath, content] of Object.entries(files)) {
+            fs.writeFileSync(path.join(directory, filePath), content);
+        }
+        const repoFiles = Object.entries(files).map(([filePath, content]) => ({
+            path: filePath,
+            bytes: Buffer.byteLength(content),
+            isBinary: false,
+            lineCount: content.split('\n').length,
+            isGenerated: false,
+            isGitTracked: true
+        }));
+        const scan = scanAccessibility(directory, repoFiles);
+        const found = scan.facts.map((fact) => `${fact.file}:${fact.line} ${fact.check}`);
+        assert.ok(found.includes('mail.html:2 small text'), 'inline style attribute');
+        const inline = scan.contrasts.find((contrast) => contrast.selector === 'td[style]');
+        assert.equal(inline?.file, 'mail.html');
+        assert.equal(inline?.ratio, 1.92);
+        assert.ok(found.includes('seats.ejs:1 dynamic content not announced'), 'write through a variable');
+        assert.ok(found.includes('seats.ejs:2 information conveyed by color only'), 'classes in a template');
+        assert.ok(found.includes('seats.ejs:4 information conveyed by color only'), 'empty colored bar');
+        assert.ok(
+            !found.some((fact) => fact.startsWith('seats.ejs:5 ')),
+            'aria-label gives a text alternative'
+        );
+        assert.ok(!found.some((fact) => fact.startsWith('seats.ejs:6 ')), 'the element has text');
+        assert.ok(found.includes('style.css:4 small text'), '0.75rem is 12px');
+        assert.ok(!found.some((fact) => fact.startsWith('style.css:5 ')), '0.875rem is readable');
+    } finally {
+        fs.rmSync(directory, {recursive: true, force: true});
+    }
+});
+
+test('inline styles take the background of the element around them, quotes and comments included', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-inline-'));
+    try {
+        const files: Record<string, string> = {
+            'mail.html': [
+                '<table><tr>',
+                '<td style="background:#222222">',
+                '<span style="color:#ffffff">White on dark</span>',
+                '<a style="color:#444444">Dark on dark</a>',
+                '</td>',
+                '<td bgcolor="#222222"><b style="color:#ffffff">White on bgcolor</b></td>',
+                '<td style="color:#ffffff">White on the page</td>',
+                '<td><i style="font-family:\'Arial\';color:#bbbbbb;font-size:10px">Quoted family</i></td>',
+                '<!-- <em style="color:#bbbbbb;font-size:10px">Removed</em> -->',
+                '</tr></table>'
+            ].join('\n'),
+            'style.css': ['.hidden { font-size: 0px; }', '.caption { font: bold 10px Arial; }'].join('\n')
+        };
+        for (const [filePath, content] of Object.entries(files)) {
+            fs.writeFileSync(path.join(directory, filePath), content);
+        }
+        const repoFiles = Object.entries(files).map(([filePath, content]) => ({
+            path: filePath,
+            bytes: Buffer.byteLength(content),
+            isBinary: false,
+            lineCount: content.split('\n').length,
+            isGenerated: false,
+            isGitTracked: true
+        }));
+        const scan = scanAccessibility(directory, repoFiles);
+        const contrasts = new Map(scan.contrasts.map((contrast) => [contrast.line, contrast]));
+        assert.deepEqual(
+            [...contrasts.keys()].sort(),
+            [4, 7, 8],
+            'lines 3 and 6 are readable, line 9 is a comment'
+        );
+        assert.equal(contrasts.get(4)?.background, '#222222');
+        assert.equal(contrasts.get(4)?.backgroundSource, 'ancestor td[style]');
+        assert.equal(contrasts.get(7)?.ratio, 1);
+        assert.equal(contrasts.get(8)?.ratio, 1.92);
+        const found = scan.facts.map((fact) => `${fact.file}:${fact.line} ${fact.check}`);
+        assert.ok(found.includes('mail.html:8 small text'), 'a quoted font family does not hide the rule');
+        assert.ok(!found.some((fact) => fact.startsWith('mail.html:9 ')), 'commented markup is skipped');
+        assert.ok(!found.includes('style.css:1 small text'), 'a size of 0 hides the text');
+        const caption = scan.facts.find((fact) => fact.file === 'style.css' && fact.line === 2);
+        assert.equal(caption?.check, 'small text');
+        assert.ok(!caption?.detail.includes('16px base'), 'a size in px is not converted');
+    } finally {
+        fs.rmSync(directory, {recursive: true, force: true});
+    }
+});
+
+test('timers that update the page, charts without text alternative, and React components', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-react-'));
+    try {
+        const files: Record<string, string> = {
+            'Banner.jsx': [
+                'import {useEffect, useState} from "react";',
+                'export default function Banner() {',
+                '  useEffect(() => { const t = setInterval(() => setIndex((i) => i + 1), 3000); }, []);',
+                '  useEffect(() => { setInterval(refresh, REFRESH_MS); }, []);',
+                '  useEffect(() => { setInterval(poll, 60 * 1000); }, []);',
+                '  return <IconButton onClick={next} />;',
+                '}'
+            ].join('\n'),
+            'config.js': 'export const REFRESH_MS = 5000;',
+            'Stats.jsx': [
+                'import {Bar} from "react-chartjs-2";',
+                'const data = {datasets: [{backgroundColor: ["#e8f1fb", "#0b4f7c"]}]};',
+                'export default function Stats() {',
+                '  return <div><Bar data={data} /><Bar data={data} aria-label="Visits per month" /></div>;',
+                '}'
+            ].join('\n'),
+            'job.js': 'setInterval(sendReminders, 1000);'
+        };
+        for (const [filePath, content] of Object.entries(files)) {
+            fs.writeFileSync(path.join(directory, filePath), content);
+        }
+        const repoFiles = Object.entries(files).map(([filePath, content]) => ({
+            path: filePath,
+            bytes: Buffer.byteLength(content),
+            isBinary: false,
+            lineCount: content.split('\n').length,
+            isGenerated: false,
+            isGitTracked: true
+        }));
+        const facts = scanAccessibility(directory, repoFiles).facts;
+        const found = facts.map((fact) => `${fact.file}:${fact.line} ${fact.check}`);
+        assert.ok(found.includes('Banner.jsx:3 content updated automatically'), 'literal delay');
+        assert.ok(found.includes('Banner.jsx:4 content updated automatically'), 'constant from another file');
+        assert.ok(
+            !found.some((fact) => fact.startsWith('Banner.jsx:5 ')),
+            'a one-minute refresh is not reported'
+        );
+        assert.ok(!found.some((fact) => fact.startsWith('Banner.jsx:6 ')), 'a component is not an element');
+        assert.ok(!found.some((fact) => fact.startsWith('job.js')), 'a server job does not touch the page');
+        const charts = facts.filter((fact) => fact.check === 'chart without text alternative');
+        assert.equal(charts.length, 1, 'the labelled chart is not reported');
+        assert.ok(charts[0].detail.includes('#e8f1fb') && !charts[0].detail.includes('#0b4f7c'));
+    } finally {
+        fs.rmSync(directory, {recursive: true, force: true});
+    }
+});
+
+test('reads, reused variable names and unrelated writes are not dynamic updates', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-alias-'));
+    try {
+        const files: Record<string, string> = {
+            'page.html': [
+                '<p id="first">a</p>',
+                '<p id="second">b</p>',
+                '<p id="read">c</p>',
+                '<form id="form"><input></form>',
+                '<ul id="list"></ul>',
+                '<p id="query">d</p>'
+            ].join('\n'),
+            'app.js': [
+                'function one() { var el = document.getElementById("first"); console.log(el.id); }',
+                'function two() { var el = document.getElementById("second"); el.textContent = "new"; }',
+                'var read = document.getElementById("read");',
+                'if (read.classList.contains("open") || read.className === "x") { console.log(1); }',
+                'var form = document.getElementById("form");',
+                'var value = form.querySelector("input").value;',
+                'other.textContent = value;',
+                'var list = document.getElementById("list");',
+                'var items = list.querySelectorAll("li");',
+                'items.forEach(function (item) { item.classList.toggle("done"); });',
+                'const query = document.querySelector("#query");',
+                'query.innerHTML += "more";'
+            ].join('\n')
+        };
+        for (const [filePath, content] of Object.entries(files)) {
+            fs.writeFileSync(path.join(directory, filePath), content);
+        }
+        const repoFiles = Object.entries(files).map(([filePath, content]) => ({
+            path: filePath,
+            bytes: Buffer.byteLength(content),
+            isBinary: false,
+            lineCount: content.split('\n').length,
+            isGenerated: false,
+            isGitTracked: true
+        }));
+        const found = scanAccessibility(directory, repoFiles)
+            .facts.filter((fact) => fact.check === 'dynamic content not announced')
+            .map((fact) => `${fact.file}:${fact.line} ${fact.detail.match(/\(([^)]*)\)/)?.[1]}`);
+        assert.deepEqual(found, ['page.html:2 app.js:2', 'page.html:5 app.js:10', 'page.html:6 app.js:12']);
+    } finally {
+        fs.rmSync(directory, {recursive: true, force: true});
+    }
+});
+
+test('color only: static and template classes are combined, containers and decoration are skipped', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-classes-'));
+    try {
+        const files: Record<string, string> = {
+            'page.ejs': [
+                "<span class=\"seat <%= free ? 'free' : 'taken' %>\"></span>",
+                '<div id="app" class="panel"></div>',
+                '<div class="bar" role="presentation"></div>',
+                '<div class="bar"></div>'
+            ].join('\n'),
+            'app.js': 'document.getElementById("app").innerHTML = "<p>loaded</p>";',
+            'style.css': [
+                '.seat.free { background: #4caf50; }',
+                '.seat.taken { background: #e53935; }',
+                '.panel { background: #ffffff; }',
+                '.bar { background: #e53935; }'
+            ].join('\n')
+        };
+        for (const [filePath, content] of Object.entries(files)) {
+            fs.writeFileSync(path.join(directory, filePath), content);
+        }
+        const repoFiles = Object.entries(files).map(([filePath, content]) => ({
+            path: filePath,
+            bytes: Buffer.byteLength(content),
+            isBinary: false,
+            lineCount: content.split('\n').length,
+            isGenerated: false,
+            isGitTracked: true
+        }));
+        const found = scanAccessibility(directory, repoFiles)
+            .facts.filter((fact) => fact.check === 'information conveyed by color only')
+            .map((fact) => fact.line);
+        assert.deepEqual(found, [1, 4]);
+    } finally {
+        fs.rmSync(directory, {recursive: true, force: true});
+    }
+});
+
+test('chart series, decorative canvases, commented timers and homonym delays are not reported', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-charts-'));
+    try {
+        const files: Record<string, string> = {
+            'Sales.jsx': [
+                'import {BarChart, Bar, LineChart, Line} from "recharts";',
+                'export default function Sales() {',
+                '  return <div>',
+                '    <BarChart data={d} aria-label="Sales"><Bar dataKey="a" fill="#e8f1fb" /></BarChart>',
+                '    <LineChart data={d}><Line dataKey="a" stroke="#e8f1fb" /><Line dataKey="b" stroke="#0b4f7c" /></LineChart>',
+                '    <svg><path fill="#ffffff" /></svg>',
+                '  </div>;',
+                '}'
+            ].join('\n'),
+            'Visits.tsx': [
+                'import {Bar, Line} from "react-chartjs-2";',
+                'const chart = useRef<Line>(null);',
+                'const data = {datasets: [{backgroundColor: "rgba(54, 162, 235, 0.2)"}]};',
+                'export default function Visits() {',
+                '  return <div>',
+                '    <Bar data={data} options={{plugins: {legend: {display: false}}}} />',
+                '    <Bar data={data} fallbackContent={<p>Visits per month</p>} />',
+                '    <canvas ref={ref} />',
+                '  </div>;',
+                '}'
+            ].join('\n'),
+            'page.html': [
+                '<canvas id="confetti" aria-hidden="true"></canvas>',
+                '<canvas id="chart"></canvas>',
+                '<canvas id="legacy">Visits per month: 12, 15, 9</canvas>'
+            ].join('\n'),
+            'page.js': [
+                'const settings = {delay: 60000};',
+                'document.title = "Scores";',
+                'setInterval(refresh, settings.delay);',
+                '// setInterval(oldRefresh, 1000);',
+                '/* setInterval(oldRefresh, 1000); */',
+                'fetch("http://example.org"); setInterval(tick);',
+                'setInterval(poll, POLL_MS);',
+                'setInterval(sync, timeout);'
+            ].join('\n'),
+            'constants.ts': 'export const POLL_MS: number = 2000;\nexport const animation = {delay: 300};',
+            'a.js': 'const timeout = 500;',
+            'b.js': 'const timeout = 30000;'
+        };
+        for (const [filePath, content] of Object.entries(files)) {
+            fs.writeFileSync(path.join(directory, filePath), content);
+        }
+        const repoFiles = Object.entries(files).map(([filePath, content]) => ({
+            path: filePath,
+            bytes: Buffer.byteLength(content),
+            isBinary: false,
+            lineCount: content.split('\n').length,
+            isGenerated: false,
+            isGitTracked: true
+        }));
+        const facts = scanAccessibility(directory, repoFiles).facts;
+        const charts = facts
+            .filter((fact) => fact.check === 'chart without text alternative')
+            .map((fact) => `${fact.file}:${fact.line}`);
+        assert.deepEqual(charts, ['page.html:2', 'Sales.jsx:5', 'Visits.tsx:6', 'Visits.tsx:8']);
+        const detail = (location: string) =>
+            facts.find((fact) => `${fact.file}:${fact.line}` === location && fact.check.startsWith('chart'))!
+                .detail;
+        assert.ok(detail('Sales.jsx:5').includes('<LineChart> draws a chart in an SVG'));
+        assert.ok(detail('Sales.jsx:5').includes('#e8f1fb'), 'pale series color');
+        assert.ok(
+            !detail('Sales.jsx:5').includes('#ffffff'),
+            'the color of another svg is not a series color'
+        );
+        assert.ok(!detail('Sales.jsx:5').includes('#0b4f7c'));
+        assert.ok(detail('Visits.tsx:6').includes('rgba(54, 162, 235, 0.2)'), 'translucent color on white');
+        const timers = facts
+            .filter((fact) => fact.check === 'content updated automatically')
+            .map((fact) => `${fact.file}:${fact.line} ${/setInterval runs (.*?):/.exec(fact.detail)![1]}`);
+        assert.deepEqual(timers, [
+            'page.js:6 with no delay',
+            'page.js:7 every 2 s',
+            'page.js:8 with the delay "timeout"'
+        ]);
+    } finally {
+        fs.rmSync(directory, {recursive: true, force: true});
+    }
+});
