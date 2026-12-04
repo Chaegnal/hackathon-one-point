@@ -82,6 +82,8 @@ async function main(): Promise<void> {
     };
     const startedAt = new Date();
     const client = new Anthropic();
+    // Fails before the inventory when nobody is logged in or when the model name is wrong.
+    await client.models.retrieve(config.model);
 
     console.log(`▶ Inventory of ${root}`);
     const inventory = buildInventory(root, {isNpmAuditEnabled: config.isNpmAuditEnabled});
@@ -172,14 +174,19 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
+    const message = (error as Error).message ?? '';
     if (error instanceof Anthropic.AuthenticationError) {
         console.error('✖ Claude credentials rejected. Run `ant auth login` or set ANTHROPIC_API_KEY.');
+    } else if (message.includes('Could not resolve authentication method')) {
+        console.error('✖ No Claude credentials found. Run `ant auth login` or set ANTHROPIC_API_KEY.');
+    } else if (error instanceof Anthropic.NotFoundError) {
+        console.error(`✖ Unknown model or resource (${message}). Check --model and AUDIT_MODEL.`);
     } else if (error instanceof Anthropic.RateLimitError) {
         console.error('✖ Claude API rate limit reached. Try again in a moment.');
     } else if (error instanceof Anthropic.APIError) {
         console.error(`✖ Claude API error (${error.status}): ${error.message}`);
     } else {
-        console.error(`✖ ${(error as Error).message}`);
+        console.error(`✖ ${message}`);
     }
     process.exit(1);
 });
