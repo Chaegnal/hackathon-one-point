@@ -503,7 +503,19 @@ export function findRiskyPatterns(inventory: Inventory): SecurityFact[] {
                 add('jwt', source, 'no algorithms option: the accepted algorithms are not pinned');
             }
             if (JWT_DECODE.test(text)) {
-                const authenticates = REQUEST_PROPERTY_ASSIGNMENT.test(text)
+                // `req.user = jwt.decode(…)`, or `const claims = jwt.decode(…)` then `req.user = claims`.
+                const decoded = ASSIGNMENT.exec(text)?.[1] ?? '';
+                const fillsRequest =
+                    REQUEST_PROPERTY_ASSIGNMENT.test(text) ||
+                    (/^[\w$]+$/.test(decoded) &&
+                        window(index)
+                            .split('\n')
+                            .some((next) =>
+                                new RegExp(`\\b${escapeRegex(decoded)}\\b`).test(
+                                    REQUEST_PROPERTY_ASSIGNMENT.exec(next)?.[2] ?? ''
+                                )
+                            ));
+                const authenticates = fillsRequest
                     ? ' — here it fills the logged-in user: any client can forge a token (authentication bypass)'
                     : AUTH_FILE.test(file.path)
                       ? ' — in an authentication file: check its result is not trusted as the logged-in user'

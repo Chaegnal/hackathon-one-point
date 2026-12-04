@@ -345,6 +345,25 @@ test('JWT: a decode in an authentication file is a bypass only when it fills the
     );
 });
 
+test('JWT: a decode kept in a variable that later fills the request is a bypass', () => {
+    withRepo(
+        {
+            'src/middleware/authentification.js': [
+                'function authentifier(req, res, next) {',
+                '  const charge = jwt.decode(jeton);',
+                '  if (!charge) return res.status(401).json({});',
+                '  req.utilisateur = charge;',
+                '  next();',
+                '}'
+            ].join('\n')
+        },
+        (root) => {
+            const [decode] = findRiskyPatterns(inventoryOf(root)).filter((fact) => fact.kind === 'jwt');
+            assert.match(decode?.text ?? '', /fills the logged-in user/);
+        }
+    );
+});
+
 test('mass assignment: res.status(…) is not a privileged field', () => {
     withRepo(
         {
