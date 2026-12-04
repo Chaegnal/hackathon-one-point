@@ -17,7 +17,8 @@ directory contains:
 - `REPORT.html`: the same report as a single self-contained page (no script, no external resource), with
   filters by axis and severity. GitHub shows its source, not the page: download it to read it;
 - `findings.json`: the retained and rejected findings, as data;
-- `inventory.md`: the inventory given to the agents, followed by the facts computed for the Green IT agent;
+- `inventory.md`: the inventory given to the agents, followed by the facts computed for the Security and Green IT
+  agents;
 - `traces/`: for each agent, the prompts sent, all its tool calls and its answers.
 
 Test runs on the training repositories. The Haiku runs are baselines to compare a checklist change against:
@@ -39,6 +40,8 @@ demanding. The delivered reports will be generated with `claude-opus-5-5`:
 | ------------------ | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `audit-05-piscine` | `claude-haiku-5-5` | [REPORT.md](reports/audit-05-piscine/2026-12-04_12-00-25Z/REPORT.md), [REPORT.html](reports/audit-05-piscine/2026-12-04_12-00-25Z/REPORT.html) |
 | `audit-finale`     | `claude-haiku-5-5` | [REPORT.md](reports/audit-finale/2026-12-04_12-00-25Z/REPORT.md), [REPORT.html](reports/audit-finale/2026-12-04_12-00-25Z/REPORT.html)         |
+| `audit-05-piscine` | `claude-haiku-5-5` | [REPORT.md](reports/audit-05-piscine/2026-12-04_12-39-41Z/REPORT.md), [REPORT.html](reports/audit-05-piscine/2026-12-04_12-39-41Z/REPORT.html) |
+| `audit-finale`     | `claude-haiku-5-5` | [REPORT.md](reports/audit-finale/2026-12-04_12-39-41Z/REPORT.md), [REPORT.html](reports/audit-finale/2026-12-04_12-39-41Z/REPORT.html)         |
 
 ## How it works
 
@@ -50,6 +53,12 @@ demanding. The delivered reports will be generated with `claude-opus-5-5`:
       generated code, package.json, gitleaks, npm audit
       accessibility pre-scan: page outlines with their   src/accessibility.ts
       includes, unnamed elements, focus, contrast ratios
+      facts for one agent only, leads to check:
+      - Security: Express routes with their full path   src/security.ts
+        and middleware, user input reaching dangerous
+        calls, server settings, risky patterns
+      - Green IT: dependency usage, third-party         src/green.ts
+        resources, server delivery, calls in loops
              │
    2. ONE AGENT PER AXIS, in parallel                   src/agents.ts
       ┌──────────────┬──────────────┬──────────────┐    src/prompts.ts
@@ -78,7 +87,9 @@ A few design choices:
   and checks the context; a pair whose background is only assumed is marked as a lead, not a fact.
 - **Short, verifiable checklists** per axis, taken from the standards, rather than a vague instruction.
   There is one file per axis in [src/checklists/](src/checklists/); the method and the severity scale shared
-  by the three agents are in [src/prompts.ts](src/prompts.ts).
+  by the three agents are in [src/prompts.ts](src/prompts.ts). The Green IT and accessibility checklists were
+  completed after a comparison with the [skill-nr](https://github.com/Institut-du-Numerique-Responsable/skill-nr)
+  rules of the Institut du Numérique Responsable (CC BY-SA 4.0); the wording is ours, no rule text is copied.
 - **A finding must quote its proof.** Each finding carries the exact copy of a line of the file. The code
   looks for it in the file: a missing file causes an automatic rejection, and an extract that cannot be
   found is flagged to the verifier.
@@ -122,6 +133,27 @@ severities and a less demanding verifier. Generate the reports that are delivere
 ```bash
 npm run audit -- ../repos/audit-finale --model claude-opus-5-5
 ```
+
+## Audit Studio (local dashboard)
+
+```bash
+npm run studio        # http://127.0.0.1:4173
+```
+
+A local page to browse the runs of `reports/`. For each repository: a quality gate (passed when there is
+no critical finding and every axis is graded C or better), an A–E grade per axis with its trend, and the
+findings, most severe first, filterable by axis, severity, rule and file. Opening a finding shows the code
+around it, read from the repository on disk, its fix, and a link that opens the file at the right line in
+VS Code. The page has a light and a dark theme, works on a phone, and is checked with axe-core (WCAG 2.1 AA,
+no violation). Two runs of a repository can be compared (fixed, new, still there), and an audit can be launched
+from the page with its log streamed live.
+It has no dependency and nothing leaves the machine except the calls the audit itself makes to the model.
+The server only listens on `127.0.0.1` and answers only requests addressed to it, and audits can only be
+launched from the Studio page itself, so another web site cannot spend the API credits. Options: `--port`,
+`--reports <directory>`, `--repos <directory>` (where the repositories are cloned, default `../repos`).
+
+Grades come from a penalty per axis (critical 10, major 4, minor 1): A ≤ 2, B ≤ 8, C ≤ 20, D ≤ 40, E above.
+Costs are estimates from the token usage in `traces/` and the public prices of each model family.
 
 ## Development
 

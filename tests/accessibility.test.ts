@@ -25,7 +25,7 @@ const FILES: Record<string, string> = {
         '  <label for="q">Search</label>',
         '  <input id="q" name="q">',
         '  <input name="city" placeholder="City">',
-        '  <label>Email <input type="email" name="email"></label>',
+        '  <label>Email <input type="email" name="email" autocomplete="email"></label>',
         '  <input type="hidden" name="token">',
         '  <img src="/img/<%= item.photo %>">',
         '  <img src="/img/deco.png" alt="">',
@@ -510,9 +510,103 @@ test('chart series, decorative canvases, commented timers and homonym delays are
     }
 });
 
+test('personal data fields without autocomplete and links that open a new window without warning', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-autocomplete-'));
+    try {
+        const files: Record<string, string> = {
+            'signup.html': [
+                '<form>',
+                '<input type="text" name="nom">',
+                '<input type="text" name="prenom">',
+                '<input type="email" name="contact" autocomplete="email">',
+                '<input type="tel" name="numero">',
+                '<input type="text" name="ville" placeholder="Departure city">',
+                '<input type="search" name="q">',
+                '</form>'
+            ].join('\n'),
+            'contact.html': '<input type="text" id="contact-nom" name="contact-nom">',
+            'inscription.html': '<input type="password" name="mdp">',
+            'login.html': '<input type="password" name="password">\n<input name="userName">',
+            'account.html': [
+                '<input type="password" name="old_password">',
+                '<input type="password" name="password">',
+                '<input type="password" name="password_confirm">',
+                '<input name="user_prenom">',
+                '<input name="user_nom">',
+                '<textarea name="adresse"></textarea>'
+            ].join('\n'),
+            'product.html': [
+                '<input name="company_name">',
+                '<input name="file-name">',
+                '<input name="search-name">'
+            ].join('\n'),
+            'App.jsx': 'export default () => <a href="https://f.example" target={"_blank"}>F</a>;',
+            'links.html': [
+                '<a href="https://a.example" target="_blank">Partners</a>',
+                '<a href="https://b.example" target="_blank">Bus 21<span class="sr-only"> (nouvelle fenêtre)</span></a>',
+                '<a href="https://c.example" target="_blank" aria-label="Map (opens in a new tab)"><i class="icon"></i></a>',
+                '<a href="/about">About</a>',
+                '<a href="https://d.example" target="_blank">Découvre une sélection</a>',
+                '<a href="https://e.example" target="_blank"><abbr title="Portable Document Format">PDF</abbr> (new tab)</a>'
+            ].join('\n')
+        };
+        for (const [filePath, content] of Object.entries(files)) {
+            fs.writeFileSync(path.join(directory, filePath), content);
+        }
+        const repoFiles = Object.entries(files).map(([filePath, content]) => ({
+            path: filePath,
+            bytes: Buffer.byteLength(content),
+            isBinary: false,
+            lineCount: content.split('\n').length,
+            isGenerated: false,
+            isGitTracked: true
+        }));
+        const facts = scanAccessibility(directory, repoFiles).facts;
+        const autocomplete = new Map(
+            facts
+                .filter((fact) => fact.check === 'personal data field without autocomplete')
+                .map((fact) => [
+                    `${fact.file}:${fact.line}`,
+                    /autocomplete="([\w-]+)"/.exec(fact.detail)?.[1]
+                ])
+        );
+        assert.equal(autocomplete.get('signup.html:2'), 'family-name', 'nom next to prenom');
+        assert.equal(autocomplete.get('signup.html:3'), 'given-name');
+        assert.ok(!autocomplete.has('signup.html:4'), 'autocomplete is set');
+        assert.equal(autocomplete.get('signup.html:5'), 'tel', 'from the type');
+        assert.ok(!autocomplete.has('signup.html:6'), 'a search criterion is not personal data');
+        assert.ok(!autocomplete.has('signup.html:7'));
+        assert.equal(autocomplete.get('contact.html:1'), 'name', 'nom alone is the full name');
+        assert.equal(autocomplete.get('inscription.html:1'), 'new-password', 'a sign-up page');
+        assert.equal(autocomplete.get('login.html:1'), 'current-password');
+        assert.equal(autocomplete.get('login.html:2'), 'username');
+        assert.equal(autocomplete.get('account.html:1'), 'current-password', 'the old password');
+        assert.equal(autocomplete.get('account.html:2'), 'new-password', 'several password fields');
+        assert.equal(autocomplete.get('account.html:3'), 'new-password');
+        assert.equal(autocomplete.get('account.html:4'), 'given-name');
+        assert.equal(autocomplete.get('account.html:5'), 'family-name', 'prefixed nom next to prenom');
+        assert.equal(autocomplete.get('account.html:6'), 'street-address', 'a textarea');
+        assert.ok(
+            ![...autocomplete.keys()].some((key) => key.startsWith('product.html')),
+            'a name that is not a person name'
+        );
+        const newWindow = facts
+            .filter((fact) => fact.check === 'new window not announced')
+            .map((fact) => `${fact.file}:${fact.line}`);
+        assert.deepEqual(
+            newWindow.sort(),
+            ['App.jsx:1', 'links.html:1', 'links.html:5'],
+            'warned in hidden text or aria-label'
+        );
+    } finally {
+        fs.rmSync(directory, {recursive: true, force: true});
+    }
+});
+
 test('a title shared by several pages, a single-page app title, and toggles shown only visually', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-title-'));
     const write = (files: Record<string, string>) => {
+        fs.rmSync(directory, {recursive: true, force: true});
         for (const [filePath, content] of Object.entries(files)) {
             fs.mkdirSync(path.join(directory, path.dirname(filePath)), {recursive: true});
             fs.writeFileSync(path.join(directory, filePath), content);
@@ -526,6 +620,17 @@ test('a title shared by several pages, a single-page app title, and toggles show
             isGitTracked: true
         }));
     };
+    const titleFacts = (files: RepoFile[]) =>
+        scanAccessibility(directory, files)
+            .facts.filter((fact) => fact.check === 'same title on several pages')
+            .map((fact) => `${fact.file}:${fact.line}`);
+    const spa = {
+        'index.html':
+            '<html lang="en"><head><title>Agenda</title></head><body><div id="root"></div></body></html>',
+        '404.html': '<html lang="en"><head><title>Not found</title></head><body><h1>404</h1></body></html>',
+        'App.jsx': 'export default () => <main><svg><title>Logo</title></svg></main>;',
+        'data.js': 'export const events = [{title: "Concert"}];'
+    };
     try {
         const site = write({
             'partials/head.ejs': '<html lang="en">\n<head><title>Shop</title></head>\n<body>',
@@ -536,17 +641,28 @@ test('a title shared by several pages, a single-page app title, and toggles show
             'item.ejs':
                 '<html lang="en"><head><title><%= item.name %></title></head><body><h1>x</h1></body></html>'
         });
-        const siteFacts = scanAccessibility(directory, site).facts.filter(
-            (fact) => fact.check === 'same title on several pages'
+        assert.deepEqual(
+            titleFacts(site),
+            ['partials/head.ejs:2'],
+            'distinct and template titles are not reported'
         );
-        assert.equal(siteFacts.length, 1, 'distinct and template titles are not reported');
-        assert.equal(`${siteFacts[0].file}:${siteFacts[0].line}`, 'partials/head.ejs:2');
 
-        fs.rmSync(directory, {recursive: true, force: true});
-        fs.mkdirSync(directory);
+        assert.deepEqual(
+            titleFacts(write(spa)),
+            ['index.html:1'],
+            'a 404 page, a data title and an SVG title do not hide the problem'
+        );
+        assert.deepEqual(
+            titleFacts(write({...spa, 'title.js': 'useEffect(() => { document.title = view; });'})),
+            []
+        );
+        assert.deepEqual(
+            titleFacts(write({...spa, 'router.js': 'const routes = [{path: "/", meta: {title: "Home"}}];'})),
+            [],
+            'a route meta title'
+        );
+
         const app = write({
-            'index.html':
-                '<html lang="en"><head><title>Agenda</title></head><body><div id="root"></div></body></html>',
             'App.jsx': [
                 'export default function App() {',
                 '  return <nav>',
@@ -554,33 +670,24 @@ test('a title shared by several pages, a single-page app title, and toggles show
                 '    <button className={view === "b" ? "on" : ""} aria-current={view === "b"} onClick={b}>B</button>',
                 '    <IconButton icon={liked ? "fa-solid fa-heart" : "fa-regular fa-heart"} onClick={toggle} />',
                 '    <IconButton icon={liked ? "a" : "b"} aria-pressed={liked} onClick={toggle} />',
+                '    <button className={isMobile ? "btn-sm" : "btn-lg"} onClick={go}>Go</button>',
+                '    <button className={loading ? "btn loading" : "btn"} disabled={loading} onClick={send}>Send</button>',
+                '    <button className={theme?.button ?? "a:b"} onClick={go}>Theme</button>',
+                '    <button className={`tab ${active ? "on" : ""}`} onClick={pick}>Tab</button>',
+                '    <button className={liked ? "on" : "off"} onClick={toggle}>{liked ? "Remove favorite" : "Add favorite"}</button>',
                 '  </nav>;',
                 '}'
-            ].join('\n')
+            ].join('\n'),
+            'Like.vue':
+                '<template>\n<button :class="liked ? \'on\' : \'off\'" @click="toggle">Like</button>\n</template>'
         });
-        const found = scanAccessibility(directory, app).facts.map(
-            (fact) => `${fact.file}:${fact.line} ${fact.check}`
-        );
-        assert.ok(
-            found.includes('index.html:1 same title on several pages'),
-            'the app never sets document.title'
-        );
-        assert.ok(found.includes('App.jsx:3 toggle state shown only visually'), 'active tab by class only');
-        assert.ok(
-            !found.some((fact) => fact.startsWith('App.jsx:4 toggle')),
-            'aria-current exposes the state'
-        );
-        assert.ok(found.includes('App.jsx:5 toggle state shown only visually'), 'icon that changes');
-        assert.ok(
-            !found.some((fact) => fact.startsWith('App.jsx:6 toggle')),
-            'aria-pressed exposes the state'
-        );
-
-        fs.writeFileSync(path.join(directory, 'App.jsx'), 'useEffect(() => { document.title = view; });');
-        const titled = scanAccessibility(directory, app).facts;
-        assert.ok(
-            !titled.some((fact) => fact.check === 'same title on several pages'),
-            'document.title is set'
+        const toggles = scanAccessibility(directory, app)
+            .facts.filter((fact) => fact.check === 'toggle state shown only visually')
+            .map((fact) => `${fact.file}:${fact.line}`);
+        assert.deepEqual(
+            toggles.sort(),
+            ['App.jsx:10', 'App.jsx:3', 'App.jsx:5', 'Like.vue:2'],
+            'active tab, icon, template literal and Vue class'
         );
     } finally {
         fs.rmSync(directory, {recursive: true, force: true});

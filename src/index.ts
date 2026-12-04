@@ -8,8 +8,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import Anthropic from '@anthropic-ai/sdk';
-import {AgentRunError, AXIS_RETRY_DELAY_MS, runAxisAgentWithRetry} from './agents.ts';
-import {formatGreenFacts} from './green.ts';
+import {AgentRunError, AXIS_FACTS, AXIS_RETRY_DELAY_MS, runAxisAgentWithRetry} from './agents.ts';
 import {renderHtmlReport} from './html.ts';
 import {buildInventory, formatInventory} from './inventory.ts';
 import {
@@ -120,9 +119,10 @@ async function main(): Promise<void> {
     // Traces of a previous run are removed: verification traces are named after the files that had findings.
     fs.rmSync(tracesDirectory, {recursive: true, force: true});
     fs.mkdirSync(tracesDirectory, {recursive: true});
-    // What is published: the shared inventory, then the facts only the Green IT agent receives. Both may
-    // quote a line or a URL that carries a secret.
-    const publishedInventoryText = maskSecrets(`${inventoryText}\n${formatGreenFacts(inventory).join('\n')}`);
+    // What is published: the shared inventory, then the facts only one axis agent receives (Green IT,
+    // Security). All may quote a line or a URL that carries a secret.
+    const axisFacts = AXES.flatMap((axis) => AXIS_FACTS[axis]?.(inventory) ?? []);
+    const publishedInventoryText = maskSecrets([inventoryText, ...axisFacts].join('\n'));
     fs.writeFileSync(
         path.join(outputDirectory, 'inventory.md'),
         `# Inventory — ${inventory.name}\n\n${publishedInventoryText}\n`

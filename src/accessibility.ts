@@ -65,6 +65,45 @@ const MARKUP_FILES = /\.(html?|ejs|hbs|handlebars|njk|twig|php|vue|jsx|tsx|svelt
 const PAGE_FILES = /\.(html?|ejs|hbs|handlebars|njk|twig|php|erb|liquid)$/i;
 const STYLE_FILES = /\.css$/i;
 const SCRIPT_FILES = /\.(js|mjs|cjs|ts|jsx|tsx|vue|svelte)$/i;
+// Text that warns that a link opens a new window or tab (French and English).
+// Ways a single-page app sets the title of each view. SVG <title> elements are removed before the test.
+const TITLE_SETTERS =
+    /\bdocument\s*\.\s*title\s*=|\b(Helmet|useHead|useSeoMeta|useTitle|useDocumentTitle|useMeta)\b|<title\b|\bmeta\s*:\s*\{[^{}]*\btitle\s*:/;
+// Error pages shipped next to the entry page of a single-page app (404.html…).
+const ERROR_PAGE = /(^|\/)(404|500|50x|error|erreur|not-?found|offline)\.[a-z]+$/i;
+// Click handlers in JSX, HTML and Vue.
+const CLICK_HANDLER = /(?:^|[\s"'}])(?:on[Cc]lick|@click|v-on:click)\s*=/;
+// Attributes whose value can switch the look of a control: icon, class, image.
+const TOGGLED_ATTRIBUTE =
+    /(?:^|[\s"'}])(icon|icone|className|class|src|:class|v-bind:class|:src)\s*=\s*([{"'])/g;
+const STATE_ATTRIBUTE = /(?:^|[\s"'}:])aria-(pressed|checked|expanded|selected|current)\s*=/;
+// Class or icon words that name a state, not a size or a loading step.
+const STATE_WORD =
+    /^(active|actif|actifs|selected|selectionne|current|courant|on|off|open|opened|ouvert|closed|ferme|checked|pressed|toggled|expanded|collapsed|fav|favori|favorite|favourite|liked|solid|regular|filled|outline|outlined|plein|vide|empty|play|pause|playing|paused|muted|unmuted|o)$/;
+const NEW_WINDOW_WARNING =
+    /nouvelle\s+fen[eê]tre|nouvel\s+onglet|new\s+(window|tab)|external\s+(link|site)|lien\s+externe|\bouvre\s+(dans\s+)?une?\s+(nouvelle|autre)\b/i;
+// Personal data fields and the autocomplete value they need (WCAG 1.3.5).
+const PERSONAL_DATA: Array<[RegExp, string]> = [
+    [/^(e-?mail|mail|courriel)$/, 'email'],
+    [/^(tel|telephone|phone|mobile|portable)$/, 'tel'],
+    [/^(prenom|first-?name|given-?name)$/, 'given-name'],
+    [/^(nom|last-?name|family-?name|surname)$/, 'family-name'],
+    [/^(name|full-?name|nom-?complet|auteur|author)$/, 'name'],
+    [/^(adresse|address|street|rue)$/, 'street-address'],
+    [/^(code-?postal|cp|postal-?code|zip)$/, 'postal-code'],
+    [/^(naissance|date-?de-?naissance|birth-?date|birthday|bday|dob)$/, 'bday'],
+    [/^(user-?name|login|identifiant|pseudo)$/, 'username'],
+    [/^(password|mot-?de-?passe|mdp|pass)$/, 'current-password']
+];
+// "name" and "nom" also name things (company_name, file-name): after another word, only these keep them personal.
+const PERSON_WORDS =
+    /^(contact|user|utilisateur|client|customer|member|membre|billing|shipping|facturation|livraison|passager|passenger|conducteur|driver|input|field|form|your|votre)$/;
+const PERSON_NAME_PURPOSES = ['name', 'family-name'];
+const FORM_FIELDS = ['input', 'textarea', 'select'];
+// A password that is being chosen, not the one already known: its field, or the page it is on.
+const NEW_PASSWORD_FIELD = /new|nouveau|confirm|repeat|retype|verif/i;
+const KNOWN_PASSWORD_FIELD = /old|current|ancien|actuel/i;
+const SIGN_UP_FILE = /sign-?up|regist|inscription|create-?account/i;
 const COMPONENT_FILES = /\.(jsx|tsx|vue|svelte)$/i;
 /** At or below this period, a timer that changes the page is reported as auto-updating content (WCAG 2.2.2). */
 const AUTO_UPDATE_MAX_MS = 10_000;
@@ -180,6 +219,79 @@ function parseTags(text: string): Tag[] {
 // Element checks, file by file
 // ---------------------------------------------------------------------------
 
+function fieldName(attributes: string): string {
+    const name = getAttribute(attributes, 'name') ?? getAttribute(attributes, 'id');
+
+    return name ? `name="${name}"` : `type="${getAttribute(attributes, 'type') ?? 'text'}"`;
+}
+
+/** The personal data a field asks for, as an autocomplete value, from its type, name or id. */
+function personalDataPurpose(attributes: string): string | null {
+    const type = (getAttribute(attributes, 'type') ?? 'text').toLowerCase();
+    if (type === 'email') {
+        return 'email';
+    }
+    if (type === 'tel') {
+        return 'tel';
+    }
+    if (type === 'password') {
+        return 'current-password';
+    }
+    if (!['text', ''].includes(type)) {
+        return null;
+    }
+    for (const value of [getAttribute(attributes, 'name'), getAttribute(attributes, 'id')]) {
+        // contact-nom, user_email, inputEmail: the last word gives the purpose.
+        const words = (value ?? '')
+            .replace(/([a-z])([A-Z])/g, '$1-$2')
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[̀-ͯ]/g, '')
+            .split(/[-_\s]+/);
+        const whole = PERSONAL_DATA.find(([pattern]) => pattern.test(words.join('-')));
+        if (whole) {
+            return whole[1];
+        }
+        const last = PERSONAL_DATA.find(([pattern]) => pattern.test(words[words.length - 1]));
+        if (
+            last &&
+            (!PERSON_NAME_PURPOSES.includes(last[1]) ||
+                words.slice(0, -1).every((word) => PERSON_WORDS.test(word)))
+        ) {
+            return last[1];
+        }
+    }
+
+    return null;
+}
+
+/** What the page tells about a purpose: "nom" next to a "prenom" field, a password that is being chosen. */
+interface FormContext {
+    hasFirstNameField: boolean;
+    passwordFieldCount: number;
+    isSignUpFile: boolean;
+}
+
+/** The autocomplete value a personal data field needs, null when the field asks for none. */
+function autocompleteValue(attributes: string, context: FormContext): string | null {
+    const purpose = personalDataPurpose(attributes);
+    if (purpose === 'family-name' && !context.hasFirstNameField) {
+        // "nom" alone usually holds the full name; next to a "prenom" field, it is the family name.
+        return 'name';
+    }
+    if (purpose === 'current-password') {
+        const field = `${getAttribute(attributes, 'name') ?? ''} ${getAttribute(attributes, 'id') ?? ''}`;
+        if (KNOWN_PASSWORD_FIELD.test(field)) {
+            return purpose;
+        }
+        if (NEW_PASSWORD_FIELD.test(field) || context.passwordFieldCount > 1 || context.isSignUpFile) {
+            return 'new-password';
+        }
+    }
+
+    return purpose;
+}
+
 function scanMarkupFile(file: string, source: string): AccessibilityFact[] {
     const text = source.replace(COMMENT, blankOut);
     const facts: AccessibilityFact[] = [];
@@ -195,6 +307,14 @@ function scanMarkupFile(file: string, source: string): AccessibilityFact[] {
     const ids = new Map<string, number[]>();
 
     const isComponentFile = COMPONENT_FILES.test(file);
+    const fieldPurposes = tags
+        .filter((tag) => FORM_FIELDS.includes(tag.name))
+        .map((tag) => personalDataPurpose(tag.attributes));
+    const formContext: FormContext = {
+        hasFirstNameField: fieldPurposes.includes('given-name'),
+        passwordFieldCount: fieldPurposes.filter((purpose) => purpose === 'current-password').length,
+        isSignUpFile: SIGN_UP_FILE.test(file)
+    };
     for (const tag of tags) {
         const {name, attributes, offset} = tag;
         // <BoutonIcone onClick> is a component, not an element: what it renders is checked in its own file.
@@ -243,6 +363,35 @@ function scanMarkupFile(file: string, source: string): AccessibilityFact[] {
                     'form field without label',
                     `<${name}${name === 'input' ? ` type="${type}"` : ''} name="${getAttribute(attributes, 'name') ?? '?'}"> has no <label for>, wrapping label, aria-label or aria-labelledby` +
                         (placeholder !== null ? ` (only a placeholder: "${placeholder}")` : '')
+                );
+            }
+        }
+        if (FORM_FIELDS.includes(name)) {
+            const purpose = autocompleteValue(attributes, formContext);
+            if (purpose && getAttribute(attributes, 'autocomplete') === null) {
+                add(
+                    offset,
+                    'personal data field without autocomplete',
+                    `<${name} ${fieldName(attributes)}> asks for personal data but has no autocomplete attribute: add autocomplete="${purpose}" so that it can be filled in automatically`
+                );
+            }
+        }
+        // target="_blank", and target={"_blank"} in JSX.
+        const target = (getAttribute(attributes, 'target') ?? '').replace(/["'`\s]/g, '').toLowerCase();
+        if (name === 'a' && target === '_blank') {
+            const rest = text.slice(tag.end, tag.end + MAX_TAG_LENGTH);
+            const close = rest.search(/<\/a\s*>/i);
+            const content = close >= 0 ? rest.slice(0, close) : '';
+            const warning = [
+                content,
+                getAttribute(attributes, 'aria-label') ?? '',
+                getAttribute(attributes, 'title') ?? ''
+            ].join(' ');
+            if (!NEW_WINDOW_WARNING.test(warning)) {
+                add(
+                    offset,
+                    'new window not announced',
+                    `<a href="${shortenUrl(getAttribute(attributes, 'href'))}" target="_blank"> opens a new window or tab without saying so in its text, aria-label or title`
                 );
             }
         }
@@ -1291,55 +1440,95 @@ function scanTitles(
         }
     }
     const setsTitle = scripts.some(({source}) =>
-        /\bdocument\s*\.\s*title\s*=|\b(Helmet|useHead|useTitle|useDocumentTitle|useMeta)\b|<title\b|\btitle\s*:\s*['"`]/.test(
-            source
-        )
+        TITLE_SETTERS.test(source.replace(/<svg\b[\s\S]*?<\/svg\s*>/gi, ''))
     );
-    if (hasComponents && !setsTitle && pages.length === 1 && pages[0].titleTag) {
+    const entries = pages.filter((page) => !ERROR_PAGE.test(page.files[0]));
+    if (hasComponents && !setsTitle && entries.length === 1 && entries[0].titleTag) {
         facts.push({
-            ...at(pages[0].titleTag),
+            ...at(entries[0].titleTag),
             check: 'same title on several pages',
-            detail: `single-page app: its <title> "${pages[0].title ?? ''}" is never changed by the scripts (no document.title, Helmet or useHead), so every view has the same title`
+            detail: `single-page app: its <title> "${entries[0].title ?? ''}" is never changed by the scripts (no document.title, Helmet, useHead or route meta title), so every view has the same title`
         });
     }
 
     return facts;
 }
 
-/** A button whose icon or class changes with a state (favorite, play/pause) without aria-pressed: the state is only visual. */
+/** Value of an attribute that starts at `open` ({…} with nested braces, or a quoted string). */
+function attributeValue(text: string, open: number): string {
+    const quote = text[open];
+    if (quote !== '{') {
+        const close = text.indexOf(quote, open + 1);
+        return close >= 0 ? text.slice(open + 1, close) : '';
+    }
+    let depth = 0;
+    for (let index = open; index < text.length && index < open + MAX_TAG_LENGTH; index++) {
+        if (text[index] === '{') {
+            depth++;
+        } else if (text[index] === '}' && --depth === 0) {
+            return text.slice(open + 1, index);
+        }
+    }
+
+    return '';
+}
+
+/** A real conditional operator: `a ? b : c`, not `?.` nor `??`. */
+function hasTernary(value: string): boolean {
+    return /(?<!\?)\?(?![.?])[^:]*:/.test(value);
+}
+
+/**
+ * A control whose icon or class switches between two states (favorite, active tab, play/pause) without aria-pressed,
+ * aria-current or aria-selected and without a text that changes: the state is only visual.
+ */
 function scanIconToggles(markup: Array<{file: string; source: string}>): AccessibilityFact[] {
     const facts: AccessibilityFact[] = [];
-    const STATE_ATTRIBUTES = [
-        'aria-pressed',
-        'aria-checked',
-        'aria-expanded',
-        'aria-selected',
-        'aria-current'
-    ];
     for (const {file, source} of markup) {
         const text = source.replace(COMMENT, blankOut);
         for (const match of text.matchAll(TAG)) {
             const attributes = match[2];
-            if (!/\bon[Cc]lick\s*=/.test(attributes)) {
+            if (!CLICK_HANDLER.test(attributes) || STATE_ATTRIBUTE.test(attributes)) {
                 continue;
             }
-            // An icon or a class chosen by a condition: icone={on ? "fa-solid fa-heart" : "fa-regular fa-heart"}.
-            const toggle = /\b(icon|icone|className|class|src)\s*=\s*\{([^{}]*\?[^{}]*:[^{}]*)\}/.exec(
-                attributes
-            );
-            if (!toggle) {
+            let toggled: {name: string; value: string} | null = null;
+            for (const attribute of attributes.matchAll(TOGGLED_ATTRIBUTE)) {
+                const value = attributeValue(attributes, attribute.index + attribute[0].length - 1);
+                // The words of the strings in the condition must name a state: "on", "actif", "fa-solid"…
+                const literals = [
+                    ...[...value.matchAll(/"([^"]*)"|'([^']*)'/g)].map((literal) => literal[1] ?? literal[2]),
+                    ...[...value.matchAll(/`([^`]*)`/g)].map((literal) =>
+                        literal[1].replace(/\$\{[^}]*\}/g, ' ')
+                    )
+                ];
+                const words = literals.flatMap((literal) => literal.toLowerCase().split(/[^a-z0-9]+/));
+                if (hasTernary(value) && words.some((word) => STATE_WORD.test(word))) {
+                    toggled = {name: attribute[1], value};
+                    break;
+                }
+            }
+            if (!toggled) {
                 continue;
             }
-            const hasState = STATE_ATTRIBUTES.some((name) => getAttribute(attributes, name) !== null);
-            const label = getAttribute(attributes, 'aria-label') ?? getAttribute(attributes, 'title') ?? '';
-            if (hasState || /\?/.test(label)) {
+            // A label or a visible text that changes with the same condition already tells the state.
+            const label = [
+                getAttribute(attributes, 'aria-label') ?? '',
+                getAttribute(attributes, 'title') ?? '',
+                /:aria-label\s*=\s*"([^"]*)"/.exec(attributes)?.[1] ?? ''
+            ].join(' ');
+            const close = text.indexOf(`</${match[1]}`, match.index + match[0].length);
+            const content =
+                !match[0].endsWith('/>') && close >= 0
+                    ? text.slice(match.index + match[0].length, close)
+                    : '';
+            if (hasTernary(label) || hasTernary(content)) {
                 continue;
             }
             facts.push({
                 file,
                 line: lineAt(text, match.index),
                 check: 'toggle state shown only visually',
-                detail: `<${match[1]}> changes its ${toggle[1]} with a condition (${toggle[2].trim().replace(/\s+/g, ' ').slice(0, 90)}) but no state attribute (aria-pressed for a toggle button, aria-current or aria-selected for the active tab or item) and no label that changes: screen reader users cannot tell its state`
+                detail: `<${match[1]}> changes its ${toggled.name} with a condition (${toggled.value.trim().replace(/\s+/g, ' ').slice(0, 90)}) but no state attribute (aria-pressed for a toggle button, aria-current or aria-selected for the active tab or item, aria-checked or aria-expanded where they fit) and no label or text that changes: screen reader users cannot tell its state`
             });
         }
     }

@@ -8,6 +8,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import {betaZodTool} from '@anthropic-ai/sdk/helpers/beta/zod';
 import {formatGreenFacts} from './green.ts';
+import {formatSecurityFacts} from './security.ts';
 import {buildAxisInstruction, buildAxisSystemPrompt} from './prompts.ts';
 import {createReadTools} from './tools.ts';
 import {
@@ -25,6 +26,12 @@ import {
 // An agent may think, then emit many report_finding calls in a single turn: 16k tokens were not enough and the
 // turn was cut before any tool call. Values this high require streaming (the SDK refuses them otherwise).
 const MAX_OUTPUT_TOKENS = 64000;
+
+/** Facts computed by code that only one axis agent receives, appended to the shared inventory. */
+export const AXIS_FACTS: Partial<Record<Axis, (inventory: Inventory) => string[]>> = {
+    'green-it': formatGreenFacts,
+    security: formatSecurityFacts
+};
 
 /**
  * Small models sometimes leave the end of their tool call syntax at the end of
@@ -163,15 +170,14 @@ export async function runAxisAgent(
     axis: Axis
 ): Promise<{findings: Finding[]; trace: Trace}> {
     const findings: Finding[] = [];
+    const axisFacts = AXIS_FACTS[axis]?.(inventory) ?? [];
 
     const params = {
         agent: `axis-${axis}`,
         system: buildAxisSystemPrompt(axis),
-        // The Green IT agent also gets measured facts (dependency usage, third-party resources, costly patterns).
+        // Some agents also get facts computed by code, that only they need.
         instruction: buildAxisInstruction(
-            axis === 'green-it'
-                ? `${inventoryText}\n${formatGreenFacts(inventory).join('\n')}`
-                : inventoryText
+            axisFacts.length > 0 ? `${inventoryText}\n${axisFacts.join('\n')}` : inventoryText
         ),
         tools: (journal: Journal) => [
             ...createReadTools(inventory, journal),
