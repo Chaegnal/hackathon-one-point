@@ -28,3 +28,45 @@ the measured gain is the severity agreement, from 74 % to 89 %, which the severi
 
 The list is not exhaustive: a finding that matches no expected problem is not necessarily wrong. A single Haiku run
 varies by one or two findings.
+
+# Accessibility evaluation
+
+`accessibility.expected.json` lists the accessibility problems we expect in `audit-finale`, `audit-05-piscine` and
+`audit-04-spa-react`, written by reading their code, with the severity of `ACCESSIBILITY_SEVERITY`. Its `forbidden`
+lists good practices already in place that a report must not give as problems: `audit-05-piscine` is accessible
+almost everywhere (skip link, `lang`, labelled fields, table headers, new window announced, visible focus). Debatable
+problems are in neither list. `score-accessibility.ts` scores runs the same way as the Green IT script (shared code in
+`score.ts`) and adds up the totals.
+
+```bash
+npm run audit -- ../repos/audit-finale --output /tmp/run-finale
+npx tsx eval/score-accessibility.ts /tmp/run-finale
+```
+
+Results with `claude-haiku-5-5`, on the 11 runs committed in `reports/`, before and after the accessibility pre-scan
+and prompt work (#17 to #29: color only, small text, inline styles, timers, charts, titles, toggles, autocomplete, new
+window, severity guide, RGAA / WCAG table):
+
+| Repository           | Before                                    | After                                     |
+| -------------------- | ----------------------------------------- | ----------------------------------------- |
+| `audit-finale`       | 16/18 found, 12 with the severity (12:06) | 18/18 found, 18 with the severity (13:35) |
+| `audit-05-piscine`   | 4/4 found, 4 with the severity (12:00)    | 4/4 found, 4 with the severity (13:35)    |
+| `audit-04-spa-react` | 22/25 found, 18 with the severity (10:37) | 22/25 found, 21 with the severity (12:34) |
+| **Total**            | **42/47 (89 %), severity 34/42 (81 %)**   | **44/47 (94 %), severity 43/44 (98 %)**   |
+
+No false positive in any run, including `audit-05-piscine`. Over the 11 runs: recall 145/156 (93 %), severity 124/145
+(86 %).
+
+```bash
+npx tsx eval/score-accessibility.ts reports/audit-finale/2026-12-04_1{2-00-25,2-06-57,2-34-05,2-39-41,3-35-45}Z \
+    reports/audit-05-piscine/2026-12-04_1{2-00-25,2-39-41,2-48-50,3-35-45}Z \
+    reports/audit-04-spa-react/2026-12-04_1{0-37-25,2-34-09}Z
+```
+
+- The `audit-finale` 12:06 run predates #18 and #19: it misses the small text and the 2 s timer without a pause,
+  which they added to the pre-scan.
+- The `audit-04-spa-react` 12:34 run predates #26: it misses the SPA title, the active tab state and the favorite
+  state, which #26 added to the pre-scan.
+- The search field and the filter `<select>` of `audit-finale` are one expected problem: most runs report them in one
+  finding, as rule 4 of the method asks (same problem in one file).
+- A single Haiku run varies by one or two findings.
