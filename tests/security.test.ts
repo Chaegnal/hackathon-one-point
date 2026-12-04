@@ -1,0 +1,376 @@
+/**
+ * Offline tests of the security facts: no model call, a small fixture
+ * repository written in a temporary directory.
+ */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {after, before, test} from 'node:test';
+import {buildInventory} from '../src/inventory.ts';
+import {
+    describeRouteRisks,
+    findDangerousCalls,
+    findRiskyPatterns,
+    findRoutes,
+    findServerSettings,
+    findTaintedNames,
+    findUserProperties,
+    formatSecurityFacts,
+    isAuthMiddleware,
+    splitArguments
+} from '../src/security.ts';
+import type {Inventory} from '../src/types.ts';
+
+let root: string;
+let inventory: Inventory;
+
+const FILES: Record<string, string> = {
+    'package.json': JSON.stringify({name: 'fixture', dependencies: {express: '4.0.0'}}),
+    'server.js': [
+        'const express = require("express");',
+        'const session = require("express-session");',
+        'const cors = require("cors");',
+        'const comptes = require("./routes/comptes");',
+        'const admin = require("./routes/admin.js");',
+        'const app = express();',
+        'app.use(cors({ origin: "*", credentials: true }));',
+        'app.use(express.static(__dirname));',
+        'app.use(session({',
+        '  secret: process.env.SECRET || "dev-secret",',
+        '  cookie: { httpOnly: false }',
+        '}));',
+        'app.use("/comptes", comptes);',
+        'app.use("/admin", verifierJeton, admin);',
+        'app.get("/sante", function (req, res) { res.json({ ok: true }); });',
+        'app.use(function (err, req, res, next) {',
+        '  res.status(500).json({ erreur: err.message });',
+        '});'
+    ].join('\n'),
+    'routes/comptes.js': [
+        'const express = require("express");',
+        'const { exec } = require("child_process");',
+        'const router = express.Router();',
+        'router.post("/connexion", function (req, res) {',
+        '  const { email } = req.body;',
+        '  const sql = "SELECT * FROM comptes WHERE email = \'" + email + "\'";',
+        '  db.get(sql, function () {});',
+        '});',
+        'router.use(authentifier);',
+        'router.get("/:id", function (req, res) {',
+        '  db.get("SELECT * FROM comptes WHERE id = ?", [req.params.id], function () {});',
+        '});',
+        'router.put("/:id", function (req, res) {',
+        '  const compte = Object.assign({}, req.body);',
+        '  if (compte.id !== req.utilisateur.id) return res.sendStatus(403);',
+        '});',
+        'router.get("/export", function (req, res) {',
+        '  const nom = req.query.nom;',
+        '  const fichier = nom + ".zip";',
+        '  exec("zip " + fichier);',
+        '  res.redirect("/comptes/" + nom);',
+        '  // eval(nom) in a comment is not a lead',
+        '});',
+        'module.exports = router;'
+    ].join('\n'),
+    'routes/admin.js': [
+        'const express = require("express");',
+        'const router = express.Router();',
+        'router.delete("/utilisateurs/:id", exigerRole("admin"), function (req, res) {});',
+        'module.exports = router;'
+    ].join('\n'),
+    'middleware/auth.js': [
+        'const jwt = require("jsonwebtoken");',
+        'module.exports = function authentifier(req, res, next) {',
+        '  req.utilisateur = jwt.decode(req.headers.authorization);',
+        '  const jeton = jwt.sign({ id: 1 }, "secret");',
+        '  const code = Math.random().toString(36);',
+        '  crypto.createHash("md5").update(code);',
+        '  next();',
+        '};'
+    ].join('\n'),
+    'public/app.js': [
+        'const params = new URLSearchParams(location.search);',
+        'const prenom = params.get("prenom");',
+        'document.getElementById("accueil").innerHTML =',
+        '  "Bonjour " + prenom;',
+        'document.getElementById("vide").innerHTML = "<p>Fixe</p>";',
+        'window.location.href = "connexion.html?retour=" + encodeURIComponent(location.hash);',
+        'localStorage.setItem("token", jeton);'
+    ].join('\n'),
+    'views/page.ejs': ['<%- include("entete") %>', '<p><%- commentaire.texte %></p>'].join('\n')
+};
+
+before(() => {
+    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'audit-security-')));
+    for (const [file, content] of Object.entries(FILES)) {
+        fs.mkdirSync(path.join(root, path.dirname(file)), {recursive: true});
+        fs.writeFileSync(path.join(root, file), content);
+    }
+    inventory = buildInventory(root, {isNpmAuditEnabled: false});
+});
+
+after(() => {
+    fs.rmSync(root, {recursive: true, force: true});
+});
+
+const findRoute = (method: string, routePath: string) => {
+    const route = findRoutes(inventory).find(
+        (candidate) => candidate.method === method && candidate.path === routePath
+    );
+    assert.ok(route, `${method} ${routePath} is found`);
+
+    return route;
+};
+
+test('arguments are split at the top level, nested calls and quotes kept whole', () => {
+    assert.deepEqual(splitArguments('express.static(path.join(a, "b,c"), { maxAge: 1 }), auth);'), [
+        'express.static(path.join(a, "b,c"), { maxAge: 1 })',
+        'auth'
+    ]);
+    assert.deepEqual(splitArguments('auth, function (req, res) {'), ['auth', 'function (req, res) {']);
+});
+
+test('routes get their mounted path and the middleware declared before them', () => {
+    assert.deepEqual(findRoute('POST', '/comptes/connexion').middleware.slice(-1), ['session(…)']);
+    assert.ok(findRoute('GET', '/comptes/:id').middleware.includes('authentifier'));
+    const adminRoute = findRoute('DELETE', '/admin/utilisateurs/:id');
+    assert.ok(adminRoute.middleware.includes('verifierJeton'));
+    assert.ok(adminRoute.middleware.includes('exigerRole("admin")'));
+    assert.ok(findRoute('GET', '/sante'));
+});
+
+test('the user property is learned from the authentication middleware', () => {
+    assert.ok(findUserProperties(inventory).includes('req.utilisateur'));
+    assert.equal(findRoute('PUT', '/comptes/:id').readsCurrentUser, true);
+});
+
+test('route warnings: IDOR behind authentication, rate limit on login, public GET left alone', () => {
+    assert.deepEqual(describeRouteRisks(findRoute('GET', '/comptes/:id')), [
+        'takes an id but never reads the logged-in user: possible IDOR'
+    ]);
+    assert.deepEqual(describeRouteRisks(findRoute('PUT', '/comptes/:id')), []);
+    assert.deepEqual(describeRouteRisks(findRoute('POST', '/comptes/connexion')), [
+        'no rate limit on this route'
+    ]);
+    assert.deepEqual(describeRouteRisks(findRoute('GET', '/sante')), []);
+});
+
+test('taint follows input through destructuring and reassignment', () => {
+    const tainted = findTaintedNames(FILES['routes/comptes.js']!.split('\n'));
+    assert.equal(tainted.get('email')?.origin, 'req.body');
+    assert.equal(tainted.get('fichier')?.origin, 'req.query');
+    assert.equal(tainted.has('router'), false);
+});
+
+test('dangerous calls are found with the input that reaches them', () => {
+    const facts = findDangerousCalls(inventory);
+    const byKind = (kind: string) => facts.filter((fact) => fact.kind === kind);
+    assert.match(byKind('sql')[0]?.text ?? '', /uses `email` \(from req\.body, line 5\)/);
+    assert.equal(byKind('sql').length, 1, 'a query with placeholders is not listed');
+    assert.match(byKind('command')[0]?.text ?? '', /uses `fichier` \(from req\.query/);
+    assert.equal(byKind('eval').length, 0, 'a commented-out call is not listed');
+    // The value of a multi-line assignment is on the next line.
+    const domSinks = byKind('dom-html');
+    assert.equal(domSinks.length, 1, 'a literal written with innerHTML is not listed');
+    assert.match(domSinks[0]?.text ?? '', /uses `prenom` \(from URLSearchParams/);
+    assert.equal(byKind('redirect').length, 0, 'redirects to a fixed local path are not open redirects');
+    assert.deepEqual(
+        byKind('raw-template').map((fact) => fact.line),
+        [2],
+        'an include is not raw output'
+    );
+    assert.equal(byKind('error-leak')[0]?.line, 17);
+});
+
+test('risky patterns: weak hashing and randomness, JWT, mass assignment, browser storage', () => {
+    const kinds = findRiskyPatterns(inventory).map((fact) => `${fact.kind}@${fact.file}:${fact.line}`);
+    assert.deepEqual(kinds.sort(), [
+        'browser-storage@public/app.js:7',
+        'jwt@middleware/auth.js:3',
+        'jwt@middleware/auth.js:4',
+        'mass-assignment@routes/comptes.js:14',
+        'weak-crypto@middleware/auth.js:5',
+        'weak-crypto@middleware/auth.js:6'
+    ]);
+});
+
+test('server settings flag open CORS, the session, the static root and missing protections', () => {
+    const settings = findServerSettings(inventory).join('\n');
+    assert.match(settings, /CORS at server\.js:7 .* open to every origin, with credentials/);
+    assert.match(
+        settings,
+        /hardcoded fallback secret, cookie without secure: true, httpOnly: false, no sameSite/
+    );
+    assert.match(settings, /Static files at server\.js:8 .* serves the project root/);
+    assert.match(settings, /Rate limiting: none found/);
+    assert.match(settings, /CSRF: cookie-based authentication/);
+    assert.match(settings, /Security headers: no helmet/);
+});
+
+test('the formatted section hides plumbing middleware', () => {
+    const text = formatSecurityFacts(inventory).join('\n');
+    assert.match(text, /^## Security facts/m);
+    assert.match(text, /- GET \/comptes\/:id — routes\/comptes\.js:10 — middleware: authentifier —/);
+    assert.doesNotMatch(text, /middleware: [^—]*cors/);
+});
+
+// Regressions from the review of this module: each case is a small repository of its own.
+function inventoryOf(files: Record<string, string>): {inventory: Inventory; cleanup: () => void} {
+    const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'audit-security-case-')));
+    for (const [file, content] of Object.entries(files)) {
+        fs.mkdirSync(path.join(directory, path.dirname(file)), {recursive: true});
+        fs.writeFileSync(path.join(directory, file), content);
+    }
+
+    return {
+        inventory: buildInventory(directory, {isNpmAuditEnabled: false}),
+        cleanup: () => fs.rmSync(directory, {recursive: true, force: true})
+    };
+}
+
+const routeOf = (routes: ReturnType<typeof findRoutes>, method: string, routePath: string) => {
+    const route = routes.find((candidate) => candidate.method === method && candidate.path === routePath);
+    assert.ok(
+        route,
+        `${method} ${routePath} is found in ${routes.map((r) => `${r.method} ${r.path}`).join(', ')}`
+    );
+
+    return route;
+};
+
+test('setup middleware and the arguments of a call do not count as authentication', () => {
+    assert.equal(isAuthMiddleware('passport.initialize()'), false);
+    assert.equal(isAuthMiddleware('express.json({ verify: keepRaw })'), false);
+    assert.equal(isAuthMiddleware('passport.authenticate("jwt")'), true);
+    assert.equal(isAuthMiddleware('exigerRole("admin")'), true);
+});
+
+test('a local middleware applied with app.use protects the routers mounted after it', () => {
+    const {inventory: repo, cleanup} = inventoryOf({
+        'server.js': [
+            'const express = require("express");',
+            'const auth = require("./middleware/auth");',
+            'const authRoutes = require("./routes/auth");',
+            'const orders = require("./routes/orders");',
+            'const app = express();',
+            'app.use(authRoutes);',
+            'app.use(auth);',
+            'app.use("/orders", orders);',
+            'app.delete("/api/users/:id", function (req, res) {});'
+        ].join('\n'),
+        'middleware/auth.js': 'module.exports = function (req, res, next) { next(); };',
+        'routes/auth.js': [
+            'const express = require("express");',
+            'const router = express.Router();',
+            'router.post("/login", function (req, res) {});',
+            'module.exports = router;'
+        ].join('\n'),
+        'routes/orders.js': [
+            'const express = require("express");',
+            'const router = express.Router();',
+            'router.delete("/:id", (req, res) => db.del(req.params.id));',
+            'module.exports = router;'
+        ].join('\n')
+    });
+    try {
+        const routes = findRoutes(repo);
+        assert.deepEqual(routeOf(routes, 'DELETE', '/orders/:id').middleware, ['auth']);
+        // The auth router mounted before is not middleware; `auth` itself, declared before, is.
+        assert.deepEqual(routeOf(routes, 'DELETE', '/api/users/:id').middleware, ['auth']);
+        assert.deepEqual(routeOf(routes, 'POST', '/login').middleware, []);
+    } finally {
+        cleanup();
+    }
+});
+
+test('multi-line routes, path-scoped middleware and TypeScript imports are resolved', () => {
+    const {inventory: repo, cleanup} = inventoryOf({
+        'src/server.ts': [
+            'import express from "express";',
+            'import api from "./routes/api.js";',
+            'const app = express();',
+            'app.use("/api", api);'
+        ].join('\n'),
+        'src/routes/api.ts': [
+            'import express from "express";',
+            'const router = express.Router();',
+            'router.use("/admin", requireAdmin);',
+            'router.delete("/admin/users/:id", handler);',
+            'router.get("/administration", handler);',
+            'router.post("/:id", requireAuth,',
+            '  async (req, res) => { res.json(req.params.id); });',
+            'export default router;'
+        ].join('\n')
+    });
+    try {
+        const routes = findRoutes(repo);
+        assert.deepEqual(routeOf(routes, 'DELETE', '/api/admin/users/:id').middleware, ['requireAdmin']);
+        assert.deepEqual(routeOf(routes, 'GET', '/api/administration').middleware, []);
+        assert.deepEqual(routeOf(routes, 'POST', '/api/:id').middleware, ['requireAuth']);
+    } finally {
+        cleanup();
+    }
+});
+
+test('a password change or an admin reset is not public by design', () => {
+    const route = (method: string, routePath: string) => ({
+        method,
+        path: routePath,
+        file: 'f.js',
+        line: 1,
+        middleware: [],
+        readsCurrentUser: false
+    });
+    assert.ok(
+        describeRouteRisks(route('PUT', '/users/password')).includes('no authentication middleware or check')
+    );
+    assert.ok(
+        describeRouteRisks(route('POST', '/admin/reset-database')).includes(
+            'no authentication middleware or check'
+        )
+    );
+    assert.deepEqual(describeRouteRisks(route('POST', '/forgot-password')), ['no rate limit on this route']);
+});
+
+test('built-in request fields are never learned as the logged-in user', () => {
+    const {inventory: repo, cleanup} = inventoryOf({
+        'routes/auth.js': ['req.body = sanitize(req.body);', 'req.compte = jwt.verify(jeton, secret);'].join(
+            '\n'
+        )
+    });
+    try {
+        const properties = findUserProperties(repo);
+        assert.ok(properties.includes('req.compte'));
+        assert.ok(!properties.includes('req.body'));
+    } finally {
+        cleanup();
+    }
+});
+
+test('input on a later line is not blamed on a statement without semicolons', () => {
+    const {inventory: repo, cleanup} = inventoryOf({
+        'nosemi.js': [
+            'const fs = require("fs")',
+            'const data = fs.readFileSync("config.json")',
+            'const name = req.query.name',
+            'exec("zip " + name, function (err) {',
+            '  console.log(req.query.other)',
+            '})'
+        ].join('\n'),
+        'hash.js': [
+            ...Array.from({length: 15}, () => '// filler'),
+            'const bcrypt = require("bcrypt")',
+            'const h = bcrypt.hash(pw, 4)'
+        ].join('\n')
+    });
+    try {
+        assert.deepEqual(
+            findDangerousCalls(repo).filter((fact) => fact.kind === 'file-path'),
+            []
+        );
+        assert.ok(findRiskyPatterns(repo).some((fact) => fact.kind === 'weak-crypto' && fact.line === 17));
+    } finally {
+        cleanup();
+    }
+});

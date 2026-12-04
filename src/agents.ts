@@ -8,6 +8,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import {betaZodTool} from '@anthropic-ai/sdk/helpers/beta/zod';
 import {formatGreenFacts} from './green.ts';
+import {formatSecurityFacts} from './security.ts';
 import {buildAxisInstruction, buildAxisSystemPrompt} from './prompts.ts';
 import {createReadTools} from './tools.ts';
 import {
@@ -167,11 +168,13 @@ export async function runAxisAgent(
     const params = {
         agent: `axis-${axis}`,
         system: buildAxisSystemPrompt(axis),
-        // The Green IT agent also gets measured facts (dependency usage, third-party resources, costly patterns).
+        // The Green IT and Security agents also get facts computed by code, that only they need.
         instruction: buildAxisInstruction(
             axis === 'green-it'
                 ? `${inventoryText}\n${formatGreenFacts(inventory).join('\n')}`
-                : inventoryText
+                : axis === 'security'
+                  ? `${inventoryText}\n${formatSecurityFacts(inventory).join('\n')}`
+                  : inventoryText
         ),
         tools: (journal: Journal) => [
             ...createReadTools(inventory, journal),
