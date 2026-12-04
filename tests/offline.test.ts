@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {after, before, test} from 'node:test';
 import {buildInventory, formatInventory} from '../src/inventory.ts';
-import {numberFindings, renderReport} from '../src/report.ts';
+import {buildRunDirectoryName, numberFindings, renderReport} from '../src/report.ts';
 import {maskSecrets, maskSecretsDeep} from '../src/secrets.ts';
 import {createReadTools} from '../src/tools.ts';
 import {emptyUsage, type Finding, type Inventory} from '../src/types.ts';
@@ -158,4 +158,20 @@ test('the report keeps multi-line fixes inside their list item and masks secrets
     assert.match(report, /\n  ```js\n  const SECRET = process\.env\.SECRET;\n  ```/);
     assert.doesNotMatch(report, /supersecret123/);
     assert.match(report, /Generated on 2026-12-04 at 10:00 UTC/);
+});
+
+test('a run directory is named after the date, the time and the release', () => {
+    const date = new Date('2026-12-04T10:32:05.123Z');
+    assert.equal(buildRunDirectoryName(date, null), '2026-12-04_10-32-05Z');
+    assert.equal(buildRunDirectoryName(date, 'release/v1.2.0'), '2026-12-04_10-32-05Z_release-v1.2.0');
+});
+
+test('the release of the audited repository is read from its git tags', () => {
+    assert.equal(inventory.release, null);
+    const git = (...args: string[]) => execFileSync('git', ['-C', root, ...args], {stdio: 'ignore'});
+    git('-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'init');
+    git('tag', 'v1.2.0');
+    const tagged = buildInventory(root, {isNpmAuditEnabled: false});
+    assert.equal(tagged.release, 'v1.2.0');
+    assert.match(formatInventory(tagged), /^Repository: .* \(release v1\.2\.0, commit [0-9a-f]+\)/);
 });

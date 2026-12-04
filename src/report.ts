@@ -3,6 +3,7 @@
  */
 import Anthropic from '@anthropic-ai/sdk';
 import {zodOutputFormat} from '@anthropic-ai/sdk/helpers/zod';
+import {describeRevision} from './inventory.ts';
 import {SUMMARY_SYSTEM_PROMPT} from './prompts.ts';
 import {maskSecrets} from './secrets.ts';
 import {
@@ -26,6 +27,21 @@ const MAX_EXTRACT_CHARACTERS = 300;
 const ID_PADDING = 2;
 /** Indentation that keeps a multi-line text inside its Markdown list item. */
 const LIST_ITEM_INDENT = '  ';
+
+/**
+ * Name of the directory of one audit run: UTC date and time, then the release of the audited repository
+ * when it has one, e.g. `2026-12-04_10-32-05Z_v1.2.0`. Each run gets its own directory.
+ */
+export function buildRunDirectoryName(date: Date, release: string | null): string {
+    const timestamp = date
+        .toISOString()
+        .replace('T', '_')
+        .replace(/:/g, '-')
+        .replace(/\.\d{3}Z$/, 'Z');
+    const safeRelease = release?.replace(/[^a-zA-Z0-9._-]+/g, '-');
+
+    return safeRelease ? `${timestamp}_${safeRelease}` : timestamp;
+}
 
 /**
  * Sorts the findings (axis, severity, file, line) and gives them their final
@@ -318,7 +334,7 @@ export function renderReport(data: {
         `# Rapport d'audit — ${inventory.name}`,
         '',
         '> Automatic audit on three axes: accessibility, security, green IT.  ',
-        `> Audited repository: \`${inventory.name}\`${inventory.commit ? ` (commit \`${inventory.commit}\`)` : ''} — ${inventory.files.length} files.  `,
+        `> Audited repository: \`${inventory.name}\`${describeRevision(inventory, '`')} — ${inventory.files.length} files.  `,
         `> Generated on ${generatedAt} by \`${config.model}\` agents${verificationNote}.`,
         '',
         ...renderSummarySection(retained, data.summary)

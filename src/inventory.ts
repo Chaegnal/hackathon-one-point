@@ -320,6 +320,7 @@ export function buildInventory(root: string, options: {isNpmAuditEnabled: boolea
         root,
         name: path.basename(root),
         commit: runGit(root, ['rev-parse', '--short', 'HEAD'])?.trim() ?? null,
+        release: runGit(root, ['describe', '--tags'])?.trim() || null,
         files,
         manifests,
         gitleaks: runGitleaks(root),
@@ -466,11 +467,24 @@ function formatNpmAuditSection(npmAudit: ToolResult<Vulnerability>): string[] {
     return lines;
 }
 
+/** Release and commit of the audited repository, e.g. ` (release v1.2.0, commit abc1234)`. */
+export function describeRevision(inventory: Inventory, quote: string): string {
+    const parts: string[] = [];
+    if (inventory.release) {
+        parts.push(`release ${quote}${inventory.release}${quote}`);
+    }
+    if (inventory.commit) {
+        parts.push(`commit ${quote}${inventory.commit}${quote}`);
+    }
+
+    return parts.length > 0 ? ` (${parts.join(', ')})` : '';
+}
+
 /** Inventory text, as given to the agents and appended to the report. */
 export function formatInventory(inventory: Inventory): string {
     const totalBytes = inventory.files.reduce((sum, file) => sum + file.bytes, 0);
     const lines: string[] = [
-        `Repository: ${inventory.name}${inventory.commit ? ` (commit ${inventory.commit})` : ''}`,
+        `Repository: ${inventory.name}${describeRevision(inventory, '')}`,
         `${inventory.files.length} files, ${formatBytes(totalBytes)} in total (excluding .git and node_modules).`,
         '',
         '## Files',

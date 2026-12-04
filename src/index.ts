@@ -10,7 +10,7 @@ import {parseArgs} from 'node:util';
 import Anthropic from '@anthropic-ai/sdk';
 import {runAxisAgent} from './agents.ts';
 import {buildInventory, formatInventory} from './inventory.ts';
-import {numberFindings, renderReport, writeSummary} from './report.ts';
+import {buildRunDirectoryName, numberFindings, renderReport, writeSummary} from './report.ts';
 import {maskSecretsDeep} from './secrets.ts';
 import {AXES, AXIS_LABELS, type Config, type Finding, type Trace} from './types.ts';
 import {checkExtracts, verifyFindings} from './verification.ts';
@@ -25,7 +25,7 @@ const MAX_AGENT_ITERATIONS = 80;
 const HELP = `Usage: npm run audit -- <repository-path> [options]
 
 Options:
-  --output <directory>   Report directory (default: reports/<repository-name>)
+  --output <directory>   Report directory (default: reports/<repository-name>/<date>_<time>[_<release>])
   --model <id>           Claude model (default: ${DEFAULT_MODEL}, or the AUDIT_MODEL variable)
   --effort <level>       low | medium | high | xhigh | max (default: ${DEFAULT_EFFORT})
   --no-verification      Do not run the verifier agent
@@ -69,7 +69,7 @@ async function main(): Promise<void> {
         isNpmAuditEnabled: !values['no-npm-audit'],
         maxIterations: MAX_AGENT_ITERATIONS
     };
-    const startedAt = Date.now();
+    const startedAt = new Date();
     const client = new Anthropic();
 
     console.log(`▶ Inventory of ${root}`);
@@ -79,7 +79,15 @@ async function main(): Promise<void> {
         `  ${inventory.files.length} files, ${inventory.gitleaks.results.length} gitleaks secret(s), ${inventory.npmAudit.results.length} vulnerable dependencies`
     );
 
-    const outputDirectory = path.resolve(values.output ?? path.join(PROJECT_ROOT, 'reports', inventory.name));
+    const outputDirectory = path.resolve(
+        values.output ??
+            path.join(
+                PROJECT_ROOT,
+                'reports',
+                inventory.name,
+                buildRunDirectoryName(startedAt, inventory.release)
+            )
+    );
     const tracesDirectory = path.join(outputDirectory, 'traces');
     // Traces of a previous run are removed: verification traces are named after the files that had findings.
     fs.rmSync(tracesDirectory, {recursive: true, force: true});
@@ -135,13 +143,15 @@ async function main(): Promise<void> {
         axisTraces,
         verificationTraces,
         summaryUsage,
-        date: new Date(),
-        durationMs: Date.now() - startedAt
+        date: startedAt,
+        durationMs: Date.now() - startedAt.getTime()
     });
     fs.writeFileSync(path.join(outputDirectory, 'REPORT.md'), report);
     writeJson(path.join(outputDirectory, 'findings.json'), {
         repository: inventory.name,
         commit: inventory.commit,
+        release: inventory.release,
+        date: startedAt.toISOString(),
         model: config.model,
         retained,
         rejected

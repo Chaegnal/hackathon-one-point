@@ -8,7 +8,10 @@ Built for the Epitech × onepoint hackathon of December 4, 2026.
 
 ## Reports
 
-Each audit writes a `reports/<repository-name>/` directory that contains:
+Each audit writes its own directory, `reports/<repository-name>/<date>_<time>[_<release>]/`, for example
+`reports/audit-finale/2026-12-04_10-32-05Z_v1.2.0/`. The date and time are in UTC. The release is the
+`git describe --tags` of the audited repository, and is left out when the repository has no tag. The
+directory contains:
 
 - `REPORT.md`: the audit report;
 - `findings.json`: the retained and rejected findings, as data;
@@ -72,13 +75,13 @@ export ANTHROPIC_API_KEY=...        # or: ant auth login
 npm run audit -- ../repos/audit-finale
 ```
 
-| Option                 | Effect                                                               |
-| ---------------------- | -------------------------------------------------------------------- |
-| `--output <directory>` | Report directory (default: `reports/<repository-name>`)              |
-| `--model <id>`         | Claude model (default: `claude-opus-5-5`, or `AUDIT_MODEL` variable) |
-| `--effort <level>`     | `low`, `medium`, `high` (default), `xhigh` or `max`                  |
-| `--no-verification`    | Do not run the verifier agent                                        |
-| `--no-npm-audit`       | Do not run `npm audit` (useful offline)                              |
+| Option                 | Effect                                                                            |
+| ---------------------- | --------------------------------------------------------------------------------- |
+| `--output <directory>` | Report directory (default: `reports/<repository-name>/<date>_<time>[_<release>]`) |
+| `--model <id>`         | Claude model (default: `claude-opus-5-5`, or `AUDIT_MODEL` variable)              |
+| `--effort <level>`     | `low`, `medium`, `high` (default), `xhigh` or `max`                               |
+| `--no-verification`    | Do not run the verifier agent                                                     |
+| `--no-npm-audit`       | Do not run `npm audit` (useful offline)                                           |
 
 ## Development
 

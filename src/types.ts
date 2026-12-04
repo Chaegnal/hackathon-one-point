@@ -150,6 +150,8 @@ export interface Inventory {
     root: string;
     name: string;
     commit: string | null;
+    /** Release of the audited commit (`git describe --tags`), or null when the repository has no tag. */
+    release: string | null;
     files: RepoFile[];
     manifests: PackageManifest[];
     gitleaks: ToolResult<SecretLeak>;
