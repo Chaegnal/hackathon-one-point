@@ -6,6 +6,7 @@
  * loop). These facts are measured here and given to the agent as leads: the
  * agent still reads the code and decides whether each one is a real problem.
  */
+import {HEAVY_PACKAGES, describeThirdPartyUrl, formatPageFacts} from './green-pages.ts';
 import {formatBytes, readLines} from './inventory.ts';
 import type {Inventory, RepoFile} from './types.ts';
 
@@ -62,28 +63,48 @@ export function findHeavyAssets(inventory: Inventory): RepoFile[] {
         .sort((a, b) => b.bytes - a.bytes);
 }
 
-/** Identifier bound to a require/import of the package on this line, if any. */
-function boundIdentifier(line: string, packageName: string): string | null {
+/**
+ * Names bound by a require/import of the package on this line: default,
+ * namespace and named imports, and destructured requires. Empty for a
+ * side-effect import (`import "x"`) or a direct call (`require("x").config()`).
+ */
+function boundIdentifiers(line: string, packageName: string): string[] {
     const escaped = packageName.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-    const patterns = [
-        new RegExp(`(?:const|let|var)\\s+(\\w+)\\s*=\\s*require\\(\\s*["']${escaped}["']`),
-        new RegExp(`import\\s+(?:\\*\\s+as\\s+)?(\\w+)[^;]*from\\s+["']${escaped}["']`)
-    ];
-    for (const pattern of patterns) {
-        const match = pattern.exec(line);
-        if (match) {
-            return match[1] ?? null;
-        }
+    const source = `["']${escaped}(?:/[^"']*)?["']`;
+    const named = (list: string) =>
+        list
+            .split(',')
+            .map(
+                (part) =>
+                    part
+                        .trim()
+                        .split(/\s+as\s+|\s*:\s*/)
+                        .pop()
+                        ?.trim() ?? ''
+            )
+            .filter((name) => /^[\w$]+$/.test(name));
+    const importMatch = new RegExp(`import\\s+([^;]*?)\\s+from\\s+${source}`).exec(line);
+    if (importMatch?.[1]) {
+        const clause = importMatch[1];
+        const names = named(/\{([^}]*)\}/.exec(clause)?.[1] ?? '');
+        const defaultName = /^\s*(?:\*\s+as\s+)?([\w$]+)/.exec(clause.replace(/\{[^}]*\}/, ''))?.[1];
+        return defaultName ? [defaultName, ...names] : names;
+    }
+    const requireMatch = new RegExp(
+        `(?:const|let|var)\\s+(\\{[^}]*\\}|[\\w$]+)\\s*=\\s*require\\(\\s*${source}\\s*\\)\\s*;?\\s*$`
+    ).exec(line);
+    if (requireMatch?.[1]) {
+        return requireMatch[1].startsWith('{') ? named(requireMatch[1].slice(1, -1)) : [requireMatch[1]];
     }
 
-    return null;
+    return [];
 }
 
 export interface DependencyUsage {
     name: string;
     manifest: string;
     isDev: boolean;
-    /** uses is null when the import is not bound to a name (`require("x").config()`). */
+    /** uses is null when the import binds no name: side-effect import or direct call (`require("x").config()`). */
     imports: {file: string; line: number; uses: number | null}[];
 }
 
@@ -112,10 +133,14 @@ export function findDependencyUsage(inventory: Inventory): DependencyUsage[] {
                     if (!importPattern.test(line)) {
                         return;
                     }
-                    const identifier = boundIdentifier(line, name);
+                    const identifiers = boundIdentifiers(line, name);
                     let uses: number | null = null;
-                    if (identifier) {
-                        const usePattern = new RegExp(`\\b${identifier}\\b`, 'g');
+                    if (identifiers.length > 0) {
+                        // `$` is not a word character: delimit names by what cannot be part of an identifier.
+                        const usePattern = new RegExp(
+                            `(?<![\\w$.])(${identifiers.map((identifier) => identifier.replace(/\$/g, '\\$')).join('|')})(?![\\w$])`,
+                            'g'
+                        );
                         uses = lines.reduce(
                             (total, other, otherIndex) =>
                                 otherIndex === index ? total : total + (other.match(usePattern)?.length ?? 0),
@@ -147,7 +172,12 @@ export function findThirdPartyResources(inventory: Inventory): GreenFact[] {
                 const shared = SHARED_TEMPLATE.test(file.path)
                     ? ' [shared template: loaded on every page]'
                     : '';
-                facts.push({kind: 'third-party', file: file.path, line: index + 1, text: `${url}${shared}`});
+                facts.push({
+                    kind: 'third-party',
+                    file: file.path,
+                    line: index + 1,
+                    text: `${url}${describeThirdPartyUrl(url)}${shared}`
+                });
             }
         });
     }
@@ -169,10 +199,14 @@ export function findCostlyPatterns(inventory: Inventory): GreenFact[] {
                     .find((candidate) => INTERVAL_DELAY.test(candidate));
                 const delay = closing ? INTERVAL_DELAY.exec(closing)?.[1]?.trim() : undefined;
                 const stopped = lines.some((candidate) => /clearInterval\s*\(/.test(candidate));
+                // A timer in server code runs for every instance, whether anybody uses the site or not.
+                const isServer =
+                    lines.some((candidate) => /require\(|module\.exports|from\s+["']node:/.test(candidate)) &&
+                    !lines.some((candidate) => /\b(document|window)\./.test(candidate));
                 facts.push({
                     kind: 'polling',
                     ...at,
-                    text: `setInterval${delay ? ` every ${delay} ms` : ''}${stopped ? '' : ', no clearInterval in the file'}: ${shorten(line)}`
+                    text: `${isServer ? '[server-side job] ' : ''}setInterval${delay ? ` every ${delay} ms` : ''}${stopped ? '' : ', no clearInterval in the file'}: ${shorten(line)}`
                 });
             }
             if (LOOP_HEADER.test(line) && !/^\s*(\/\/|\*)/.test(line)) {
@@ -222,6 +256,9 @@ export function findCostlyPatterns(inventory: Inventory): GreenFact[] {
             if (SYNC_IO.test(line) && !/^\s*(\/\/|\*)/.test(line)) {
                 facts.push({kind: 'sync-io', ...at, text: shorten(line)});
             }
+            if (/<video\b[^>]*\bautoplay/i.test(line)) {
+                facts.push({kind: 'video-autoplay', ...at, text: shorten(line)});
+            }
             if (/<iframe\b/i.test(line) && !/loading\s*=\s*["']lazy/i.test(line)) {
                 facts.push({kind: 'iframe-eager', ...at, text: shorten(line)});
             }
@@ -229,7 +266,7 @@ export function findCostlyPatterns(inventory: Inventory): GreenFact[] {
                 const noSize = !/\bwidth\s*=/.test(line) || !/\bheight\s*=/.test(line);
                 // A templated src is usually an image repeated in a list: lazy loading matters there.
                 const isListImage =
-                    /src\s*=\s*["'][^"']*(<%|\{\{|\$\{)/.test(line) && !/loading\s*=/i.test(line);
+                    /src\s*=\s*(["'][^"']*(<%|\{\{|\$\{)|\{)/.test(line) && !/loading\s*=/i.test(line);
                 if (noSize || isListImage) {
                     const notes = [
                         noSize ? 'no width/height' : '',
@@ -300,6 +337,7 @@ const PATTERN_TITLES: Record<string, string> = {
     'scroll-listener': 'Scroll/resize/move listeners',
     'page-reload': 'Full page reloads',
     'sync-io': 'Synchronous file system calls',
+    'video-autoplay': 'Videos that start on their own',
     'iframe-eager': 'Iframes without loading="lazy"',
     'img-eager': 'Images without dimensions, or list images without lazy loading'
 };
@@ -330,16 +368,18 @@ export function formatGreenFacts(inventory: Inventory): string[] {
     for (const usage of usages) {
         const scope = usage.isDev ? ' (dev)' : '';
         if (usage.imports.length === 0) {
+            const note = HEAVY_PACKAGES[usage.name] ? ` [${HEAVY_PACKAGES[usage.name]}]` : '';
             lines.push(
-                `- ${usage.name}${scope}: never imported in the code (may still be used indirectly: view engine, CLI, config, plugin — check before reporting)`
+                `- ${usage.name}${scope}: never imported in the code (may still be used indirectly: view engine, CLI, config, plugin, script tag — check before reporting)${note}`
             );
             continue;
         }
         const sites = usage.imports.map(
             (site) =>
-                `${site.file}:${site.line} (${site.uses === null ? 'called directly' : `${site.uses} use${site.uses === 1 ? '' : 's'}`})`
+                `${site.file}:${site.line} (${site.uses === null ? 'whole package, no name bound' : `${site.uses} use${site.uses === 1 ? '' : 's'}`})`
         );
-        lines.push(`- ${usage.name}${scope}: imported at ${sites.join(', ')}`);
+        const note = HEAVY_PACKAGES[usage.name] ? ` [${HEAVY_PACKAGES[usage.name]}]` : '';
+        lines.push(`- ${usage.name}${scope}: imported at ${sites.join(', ')}${note}`);
     }
 
     lines.push('', '### Third-party resources loaded by pages and style sheets');
@@ -359,6 +399,8 @@ export function formatGreenFacts(inventory: Inventory): string[] {
             lines.push('', `### ${title}`, ...formatFacts(ofKind));
         }
     }
+
+    lines.push(...formatPageFacts(inventory));
 
     return lines;
 }

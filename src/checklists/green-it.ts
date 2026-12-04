@@ -16,13 +16,24 @@ Checklist:
 Back every weight-related finding with the figures of the inventory (size in kB/MB, dimensions).
 
 Using the "Green IT facts" section of the inventory:
-- It is computed by code: each line is a lead, not a finding. Open the file, check the line, then decide. Go through every lead; the facts do not replace reading the files.
-- Dependency usage: a large library (moment, axios, lodash, jQuery, request…) imported for 1 or 2 uses is a finding: name the native replacement (Intl.DateTimeFormat, fetch, Array methods, querySelector). A package "never imported" may still be used indirectly (view engine such as ejs, CLI such as eslint, config): check before reporting it.
-- Third-party resources marked "shared template" are loaded on every page. Check whether the pages actually need them: a library whose container is hidden (display: none) or used on one page only is loaded for nothing; an icon library loaded in full for a few icons is a finding.
-- A network, database or await call inside a loop of a request handler is repeated for every item on every request (N+1): critical when it calls an external API without a cache.
-- Polling: compare the delay with how often the data really changes, and check whether it stops (clearInterval, document.hidden / visibilitychange).
+- It is computed by code: each line is a lead, not a finding. Open the file, check the line, then decide. Go through every section of the facts: most sections point at a real problem, but the facts do not replace reading the files.
+- Weight of each page: what one visit downloads from the repository. Use it for the severity of image and asset findings, and quote it.
+- Images much larger than their display size: give the real and the displayed size, and the fix (resize to about 2× the display size, WebP/AVIF, srcset).
+- Dependency usage: a large library (moment, axios, lodash, jQuery, request…) imported for 1 or 2 uses is a finding: name the native replacement (Intl.DateTimeFormat, fetch, Array methods, querySelector). A package "never imported" may still be used indirectly (view engine such as ejs, CLI such as eslint, config, script tag): check before reporting it.
+- Third-party resources marked "shared template" are loaded on every page. Check whether the pages need them: a library whose container is hidden (display: none, see "Elements hidden in CSS") or used on one page only is loaded for nothing; an icon library loaded in full for a few icons, web fonts with many families or weights, trackers and non-minified CDN files are findings.
+- A network, database or await call inside a loop of a request handler or of a scheduled job is repeated for every item (N+1): critical when it calls an external API, or when the job runs every few seconds.
+- Polling: compare the delay with how often the data really changes, and check whether it stops (clearInterval, document.hidden / visibilitychange). A [server-side job] runs whether anybody uses the site or not.
+- Delivery chain: Docker image, web server compression and cache, CI cache, committed build output and source maps, development tools in production dependencies.
+
+One finding per root cause:
+- The same image displayed in several pages, or the same library loaded by several pages, is one finding: list the other places in the description.
+- Anchor a finding on the line of code or configuration that causes it (the <img> of the template, the import, the setInterval), never on a binary file.
+
+Severity (Green IT), from the measured figures:
+- critical: on every visit or every request, several MB that could be avoided (an image of more than 1 MB where a 100 kB one would do, a page of more than 2 MB), work repeated per item against a network service or the database on every request, a request repeated after every render or every few seconds without end, or a scheduled job every few seconds that scans a whole table.
+- major: 100 kB to 1 MB avoidable per visit, a heavy library or tracker or web fonts loaded on every page, polling under 30 s, compression or HTTP cache disabled, a full Docker image with development dependencies, committed build output.
+- minor: a missing attribute (loading, width/height), a small library used once, polling of 60 s or more, a missing index on a small table, a CI without cache, source maps generated in production.
 
 Calibration:
 - Report what is wasteful in this repository, not the absence of every possible optimization. A good practice already in place (compression, HTTP cache with maxAge, pagination with LIMIT, native APIs, light SVG images) is not a finding: mention it in your final summary.
-- A repository that is mostly clean has few Green IT findings, mostly minor. Do not inflate severities to fill the report.
-- Critical is for systematic waste: assets of several MB on a page, an external call per item on every request, polling every few seconds without end. A single missing attribute or a 60 s polling interval is minor.`;
+- A repository that is mostly clean has few Green IT findings, mostly minor. Do not inflate severities to fill the report.`;
