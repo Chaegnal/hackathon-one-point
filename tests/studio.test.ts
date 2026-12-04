@@ -156,13 +156,24 @@ test('readSourceExcerpt: lines around the finding, never outside the repository'
     assert.equal(readSourceExcerpt(repository, 'outside/2026-12-04_10-00-00Z/findings.json', 1), null);
 });
 
-test('advancePipeline: the CLI output becomes CI-like steps, one change at a time', () => {
+test('advancePipeline: the CLI output becomes the four phases of the workflow', () => {
     const pipeline = createPipeline(['accessibility', 'security', 'green-it'], 0);
     const statuses = () => pipeline.steps.map((step) => `${step.key}:${step.status}`).join(' ');
-    assert.equal(
-        statuses(),
-        'inventory:running accessibility:pending security:pending green-it:pending verification:pending report:pending'
+    const step = (key: string) => pipeline.steps.find((candidate) => candidate.key === key)!;
+    assert.deepEqual(
+        pipeline.steps.map((candidate) => `${candidate.phase}/${candidate.kind}`),
+        [
+            'facts/code',
+            'explore/agent',
+            'explore/agent',
+            'explore/agent',
+            'verify/code',
+            'verify/agent',
+            'report/agent',
+            'report/code'
+        ]
     );
+    assert.equal(statuses().split(' ')[0], 'inventory:running');
     const changed = [
         '▶ Inventory of /home/me/repos/site',
         '  9 files, 0 gitleaks secret(s) + 0 removed but still in the git history, 0 vulnerable dependencies',
@@ -171,30 +182,41 @@ test('advancePipeline: the CLI output becomes CI-like steps, one change at a tim
         '  Green IT: API error (Overloaded), restarting the agent in 10 s',
         '  Green IT: 1 finding in 3 turns (69 s, stop: end_turn)'
     ].map((line, index) => advancePipeline(pipeline, line, (index + 1) * 1000));
-    assert.deepEqual(changed, [false, false, true, true, false, true], 'only status changes are reported');
+    assert.deepEqual(changed, [false, false, true, true, false, true], 'only real changes are reported');
     assert.equal(
         statuses(),
-        'inventory:done accessibility:running security:done green-it:done verification:pending report:pending'
+        'inventory:done accessibility:running security:done green-it:done extracts:pending verification:pending summary:pending report:pending'
     );
-    assert.equal(pipeline.steps[0]!.detail, '9 files');
-    assert.equal(pipeline.steps[3]!.detail, '1 finding');
-    assert.equal(pipeline.steps[0]!.endedAt, 3000);
+    assert.equal(step('inventory').detail, '9 files');
+    assert.equal(step('green-it').detail, '1 finding');
+    assert.equal(step('inventory').endedAt, 3000);
 
     for (const line of [
         '  Accessibility: 13 findings in 3 turns (76 s, stop: end_turn)',
-        '▶ Extract check: 0 extract(s) not found out of 24 findings',
+        '▶ Extract check: 1 extract(s) not found out of 18 findings',
         '▶ Verification',
         '  style.css: 3/3 confirmed',
+        '  (repository): verification failed (Overloaded)',
         '  script.js: 4/5 confirmed',
-        '▶ Summary: 23 findings retained, 1 rejected'
+        '▶ Summary: 16 findings retained, 2 rejected'
     ]) {
         advancePipeline(pipeline, line, 10_000);
     }
-    assert.equal(pipeline.steps[4]!.detail, '7/8 confirmed');
-    assert.equal(statuses().split(' ').at(-1), 'report:running');
+    assert.equal(step('extracts').detail, '1 of 18 extracts not found');
+    assert.deepEqual(
+        step('verification').jobs.map((job) => `${job.name} ${job.status} ${job.detail}`),
+        [
+            'style.css done 3/3 confirmed',
+            '(repository) failed verification failed',
+            'script.js done 4/5 confirmed'
+        ]
+    );
+    assert.equal(step('verification').detail, '7/8 confirmed · 3 files');
+    assert.equal(step('summary').status, 'running');
+    assert.equal(step('summary').detail, '16 findings retained, 2 rejected');
     advancePipeline(pipeline, '✔ Report written: reports/site/2026-12-04_14-41-13Z/REPORT.md', 12_000);
     endPipeline(pipeline, true, 12_000);
-    assert.ok(pipeline.steps.every((step) => step.status === 'done'));
+    assert.ok(pipeline.steps.every((candidate) => candidate.status === 'done'));
 });
 
 test('advancePipeline: a failed audit fails its running steps and keeps the error', () => {
@@ -204,12 +226,13 @@ test('advancePipeline: a failed audit fails its running steps and keeps the erro
     endPipeline(pipeline, false, 2000);
     assert.deepEqual(
         pipeline.steps.map((step) => step.status),
-        ['done', 'failed', 'skipped', 'skipped']
+        ['done', 'failed', 'skipped', 'skipped', 'skipped', 'skipped']
     );
     assert.equal(pipeline.error, 'Claude API rate limit reached. Try again in a moment.');
 
     const unverified = createPipeline(['security'], 0);
     advancePipeline(unverified, '▶ Axis agents (m, effort high)', 1);
-    advancePipeline(unverified, '▶ Summary: 0 findings retained, 0 rejected', 2);
-    assert.equal(unverified.steps[2]!.status, 'skipped', 'no finding: nothing to verify');
+    advancePipeline(unverified, '▶ Extract check: 0 extract(s) not found out of 0 findings', 2);
+    advancePipeline(unverified, '▶ Summary: 0 findings retained, 0 rejected', 3);
+    assert.equal(unverified.steps[3]!.status, 'skipped', 'no finding: nothing to verify');
 });
