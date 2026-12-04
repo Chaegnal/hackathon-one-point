@@ -11,7 +11,7 @@ Checklist:
 - Access control: sensitive routes without an authentication or role check; access to an object by identifier without checking the owner (IDOR); check done on the client side only; exposed administration feature.
 - Input validation: parameters used without type or bound validation; mass assignment (req.body passed as is); unchecked upload; open redirect; SSRF.
 - Configuration: CORS open to every origin, especially with credentials; missing security headers (helmet, CSP); error messages or stack traces returned to the client; debug mode; directory listing; container running as root; unpinned base image; TLS disabled; sensitive files served statically.
-- Dependencies and build chain: vulnerable versions (npm audit results of the inventory: report one finding per vulnerable direct dependency, quoting its line in the package.json); abandoned packages; missing lockfile; third-party scripts loaded from a CDN without integrity (SRI); secrets or overly broad permissions in the CI; published source maps or internal files.
+- Dependencies and build chain: vulnerable versions (npm audit results of the inventory: report one finding per vulnerable direct dependency, and one per declared dependency marked "not flagged by npm audit itself" that pulls vulnerable packages, quoting its line in the package.json); abandoned packages; missing lockfile; third-party scripts loaded from a CDN without integrity (SRI); secrets or overly broad permissions in the CI; published source maps or internal files.
 - Data and logs: personal data or secrets written to the logs; sensitive data returned by the API without need (password hash, etc.); exports reachable without a check.
 
 Using the security facts of the inventory (computed by code: leads, not findings):

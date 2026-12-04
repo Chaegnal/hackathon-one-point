@@ -602,3 +602,169 @@ test('personal data fields without autocomplete and links that open a new window
         fs.rmSync(directory, {recursive: true, force: true});
     }
 });
+
+test('a title shared by several pages, a single-page app title, and toggles shown only visually', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-title-'));
+    const write = (files: Record<string, string>) => {
+        fs.rmSync(directory, {recursive: true, force: true});
+        for (const [filePath, content] of Object.entries(files)) {
+            fs.mkdirSync(path.join(directory, path.dirname(filePath)), {recursive: true});
+            fs.writeFileSync(path.join(directory, filePath), content);
+        }
+        return Object.entries(files).map(([filePath, content]) => ({
+            path: filePath,
+            bytes: Buffer.byteLength(content),
+            isBinary: false,
+            lineCount: content.split('\n').length,
+            isGenerated: false,
+            isGitTracked: true
+        }));
+    };
+    const titleFacts = (files: RepoFile[]) =>
+        scanAccessibility(directory, files)
+            .facts.filter((fact) => fact.check === 'same title on several pages')
+            .map((fact) => `${fact.file}:${fact.line}`);
+    const spa = {
+        'index.html':
+            '<html lang="en"><head><title>Agenda</title></head><body><div id="root"></div></body></html>',
+        '404.html': '<html lang="en"><head><title>Not found</title></head><body><h1>404</h1></body></html>',
+        'App.jsx': 'export default () => <main><svg><title>Logo</title></svg></main>;',
+        'data.js': 'export const events = [{title: "Concert"}];'
+    };
+    try {
+        const site = write({
+            'partials/head.ejs': '<html lang="en">\n<head><title>Shop</title></head>\n<body>',
+            'home.ejs': '<%- include("partials/head") %>\n<main><h1>Home</h1></main></body></html>',
+            'cart.ejs': '<%- include("partials/head") %>\n<main><h1>Cart</h1></main></body></html>',
+            'about.html':
+                '<html lang="en"><head><title>About - Shop</title></head><body><h1>About</h1></body></html>',
+            'item.ejs':
+                '<html lang="en"><head><title><%= item.name %></title></head><body><h1>x</h1></body></html>'
+        });
+        assert.deepEqual(
+            titleFacts(site),
+            ['partials/head.ejs:2'],
+            'distinct and template titles are not reported'
+        );
+
+        assert.deepEqual(
+            titleFacts(write(spa)),
+            ['index.html:1'],
+            'a 404 page, a data title and an SVG title do not hide the problem'
+        );
+        assert.deepEqual(
+            titleFacts(write({...spa, 'title.js': 'useEffect(() => { document.title = view; });'})),
+            []
+        );
+        assert.deepEqual(
+            titleFacts(write({...spa, 'router.js': 'const routes = [{path: "/", meta: {title: "Home"}}];'})),
+            [],
+            'a route meta title'
+        );
+
+        const app = write({
+            'App.jsx': [
+                'export default function App() {',
+                '  return <nav>',
+                '    <div className={view === "a" ? "tab active" : "tab"} onClick={() => setView("a")}>A</div>',
+                '    <button className={view === "b" ? "on" : ""} aria-current={view === "b"} onClick={b}>B</button>',
+                '    <IconButton icon={liked ? "fa-solid fa-heart" : "fa-regular fa-heart"} onClick={toggle} />',
+                '    <IconButton icon={liked ? "a" : "b"} aria-pressed={liked} onClick={toggle} />',
+                '    <button className={isMobile ? "btn-sm" : "btn-lg"} onClick={go}>Go</button>',
+                '    <button className={loading ? "btn loading" : "btn"} disabled={loading} onClick={send}>Send</button>',
+                '    <button className={theme?.button ?? "a:b"} onClick={go}>Theme</button>',
+                '    <button className={`tab ${active ? "on" : ""}`} onClick={pick}>Tab</button>',
+                '    <button className={liked ? "on" : "off"} onClick={toggle}>{liked ? "Remove favorite" : "Add favorite"}</button>',
+                '  </nav>;',
+                '}'
+            ].join('\n'),
+            'Like.vue':
+                '<template>\n<button :class="liked ? \'on\' : \'off\'" @click="toggle">Like</button>\n</template>'
+        });
+        const toggles = scanAccessibility(directory, app)
+            .facts.filter((fact) => fact.check === 'toggle state shown only visually')
+            .map((fact) => `${fact.file}:${fact.line}`);
+        assert.deepEqual(
+            toggles.sort(),
+            ['App.jsx:10', 'App.jsx:3', 'App.jsx:5', 'Like.vue:2'],
+            'active tab, icon, template literal and Vue class'
+        );
+    } finally {
+        fs.rmSync(directory, {recursive: true, force: true});
+    }
+});
+
+test('title and toggle checks: cases of the second review', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-a11y-toggle-'));
+    const write = (files: Record<string, string>) => {
+        fs.rmSync(directory, {recursive: true, force: true});
+        for (const [filePath, content] of Object.entries(files)) {
+            fs.mkdirSync(path.join(directory, path.dirname(filePath)), {recursive: true});
+            fs.writeFileSync(path.join(directory, filePath), content);
+        }
+        return Object.entries(files).map(([filePath, content]) => ({
+            path: filePath,
+            bytes: Buffer.byteLength(content),
+            isBinary: false,
+            lineCount: content.split('\n').length,
+            isGenerated: false,
+            isGitTracked: true
+        }));
+    };
+    try {
+        const spa = write({
+            'index.html':
+                '<html lang="en"><head><title>Agenda</title><script>document.documentElement.dataset.theme = "dark";</script></head><body><div id="root"></div></body></html>',
+            'App.jsx': 'export default () => <main />;'
+        });
+        assert.ok(
+            scanAccessibility(directory, spa).facts.some(
+                (fact) => fact.check === 'same title on several pages'
+            ),
+            'the <title> of the page itself does not count as a title set by a script'
+        );
+
+        const app = write({
+            'App.jsx': [
+                'export default function App() {',
+                '  return <nav>',
+                '    <button className={active ? styles.active : styles.tab} onClick={pick}>Tab</button>',
+                '    <i className={liked ? "bi bi-heart-fill" : "bi bi-heart"} onClick={toggle} />',
+                '    <button className={isPrimary ? "btn btn-primary" : "btn btn-outline-primary"} onClick={go}>Go</button>',
+                '    <button className={size === "on" ? "btn-sm" : "btn-lg"} onClick={go}>Go</button>',
+                '    <button className={liked ? "on" : "off"} onClick={() => { toggle(id); }} aria-pressed={liked}><i/></button>',
+                '    <button className={liked ? "on" : "off"} onClick={() => { toggle(id); }}><i/></button>',
+                '    <button className={clsx("tab", {active: isActive})} onClick={pick}>Tab</button>',
+                '    <button className={clsx("tab", active ? "active" : "")} onClick={pick}>Tab</button>',
+                '    <button className={"tab " + (active ? "active" : "")} onClick={pick}>Tab</button>',
+                '  </nav>;',
+                '}'
+            ].join('\n'),
+            'Like.vue': [
+                '<template>',
+                '<button :class="liked ? \'on\' : \'off\'" @click.prevent="toggle">Like</button>',
+                '<button :class="{ active: isActive }" @click.stop="pick">Tab</button>',
+                "<button :class=\"[liked ? 'on' : 'off', 'btn']\" @click=\"toggle\"><i/></button>",
+                '</template>'
+            ].join('\n'),
+            'Tab.svelte': '<button class:active={selected} on:click|preventDefault={pick}>Tab</button>'
+        });
+        const toggles = scanAccessibility(directory, app)
+            .facts.filter((fact) => fact.check === 'toggle state shown only visually')
+            .map((fact) => `${fact.file}:${fact.line}`);
+        assert.deepEqual(toggles.sort(), [
+            'App.jsx:10',
+            'App.jsx:11',
+            'App.jsx:3',
+            'App.jsx:4',
+            'App.jsx:8',
+            'App.jsx:9',
+            'Like.vue:2',
+            'Like.vue:3',
+            'Like.vue:4',
+            'Tab.svelte:1'
+        ]);
+    } finally {
+        fs.rmSync(directory, {recursive: true, force: true});
+    }
+});
