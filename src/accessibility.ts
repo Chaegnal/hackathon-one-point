@@ -64,6 +64,13 @@ const PAGE_FILES = /\.(html?|ejs|hbs|handlebars|njk|twig|php|erb|liquid)$/i;
 const STYLE_FILES = /\.css$/i;
 const SCRIPT_FILES = /\.(js|mjs|cjs|ts|jsx|tsx|vue|svelte)$/i;
 const LIVE_ROLES = /^(status|alert|log|timer|marquee|progressbar)$/;
+// An opening or closing tag, letting EJS expressions contain ">".
+const MARKUP_TAG = /<(\/?)([a-z][\w-]*)\b((?:<%[\s\S]*?%>|[^<>])*)>/gi;
+const VOID_ELEMENTS = /^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/;
+const STYLE_ATTRIBUTE = /\sstyle\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)')/i;
+const BGCOLOR_ATTRIBUTE = /\sbgcolor\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)'|([^\s"'<>]+))/i;
+/** Text at or below this size (0.75rem) is reported as hard to read. */
+const SMALL_TEXT_PX = 12;
 // A script that writes into an element found by its id: getElementById / querySelector('#id') / jQuery('#id').
 const ELEMENT_ALIAS =
     /(?:var|let|const)\s+(\w+)\s*=\s*document\s*\.\s*(?:getElementById\(\s*['"]([\w-]+)['"]|querySelector\(\s*['"]#([\w-]+)['"])\s*\)/g;
@@ -523,7 +530,23 @@ function toHex(color: Rgb): string {
 
 interface CssRule {
     selector: string;
+    /** Offset of the first character after the "{" of the rule. */
+    bodyOffset: number;
     declarations: Map<string, {value: string; offset: number}>;
+}
+
+/** A background set by an enclosing element, with the selector it is reported under. */
+interface InheritedBackground {
+    selector: string;
+    value: string;
+}
+
+/** A style sheet, or a markup file masked down to its <style> blocks and inline style attributes. */
+interface StyleSource {
+    file: string;
+    source: string;
+    /** For inline style attributes: the background of the closest styled ancestor, by rule body offset. */
+    inlineBackgrounds?: Map<number, InheritedBackground>;
 }
 
 function parseCss(source: string): {rules: CssRule[]; text: string} {
@@ -538,7 +561,7 @@ function parseCss(source: string): {rules: CssRule[]; text: string} {
                 offset: bodyOffset + declaration.index
             });
         }
-        rules.push({selector: match[1].trim().replace(/\s+/g, ' '), declarations});
+        rules.push({selector: match[1].trim().replace(/\s+/g, ' '), bodyOffset, declarations});
     }
 
     return {rules, text};
@@ -566,9 +589,6 @@ function backgroundColor(value: string): Rgb | null {
     return tokens.map(parseColor).find((color): color is Rgb => color !== null) ?? null;
 }
 
-/** Text at or below this size (0.75rem) is reported as hard to read. */
-const SMALL_TEXT_PX = 12;
-
 /** Size in pixels of a font-size or font value, with a 16px base for rem, em and %. */
 function fontSizeInPixels(value: string): number | null {
     const match = /(?:^|\s)([\d.]+)(px|rem|em|pt|%)(?=$|\s|\/)/.exec(value.replace(/!important/, '').trim());
@@ -594,12 +614,16 @@ function isLargeText(declarations: CssRule['declarations']): boolean {
 
 const PAGE_SELECTOR = /(^|,)\s*(html|body|:root)\s*(,|$)/;
 
-function scanCss(files: Array<{file: string; source: string}>): {
+function scanCss(files: StyleSource[]): {
     contrasts: ContrastFact[];
     facts: AccessibilityFact[];
     checked: number;
 } {
-    const parsed = files.map(({file, source}) => ({file, ...parseCss(source)}));
+    const parsed = files.map(({file, source, inlineBackgrounds}) => ({
+        file,
+        inlineBackgrounds,
+        ...parseCss(source)
+    }));
     const variables = new Map<string, string>();
     for (const {rules} of parsed) {
         for (const rule of rules) {
@@ -658,7 +682,7 @@ function scanCss(files: Array<{file: string; source: string}>): {
     const contrasts: ContrastFact[] = [];
     const facts: AccessibilityFact[] = [];
     let checked = 0;
-    for (const {file, rules, text} of parsed) {
+    for (const {file, rules, text, inlineBackgrounds} of parsed) {
         for (const rule of rules) {
             const colorDeclaration = rule.declarations.get('color');
             const backgroundDeclaration =
@@ -671,8 +695,17 @@ function scanCss(files: Array<{file: string; source: string}>): {
                     ? backgroundColor(resolveVariables(backgroundDeclaration.value, variables))
                     : null;
                 const isPageRule = PAGE_SELECTOR.test(rule.selector);
+                // An inline style attribute takes the background of the element that encloses it in the markup.
+                const inherited = inlineBackgrounds?.get(rule.bodyOffset);
                 const ancestor =
-                    ownBackground || backgroundDeclaration ? null : ancestorBackground(rule.selector);
+                    ownBackground || backgroundDeclaration
+                        ? null
+                        : inherited
+                          ? {
+                                selector: inherited.selector,
+                                color: backgroundColor(resolveVariables(inherited.value, variables))
+                            }
+                          : ancestorBackground(rule.selector);
                 // A background declared but not readable (gradient, image): no reliable pair.
                 const hasUnreadableBackground =
                     (Boolean(backgroundDeclaration) && !ownBackground) ||
@@ -707,12 +740,12 @@ function scanCss(files: Array<{file: string; source: string}>): {
             }
             const size = rule.declarations.get('font-size') ?? rule.declarations.get('font');
             const pixels = size ? fontSizeInPixels(size.value) : null;
-            if (size && pixels !== null && pixels <= SMALL_TEXT_PX) {
+            if (size && pixels !== null && pixels > 0 && pixels <= SMALL_TEXT_PX) {
                 facts.push({
                     file,
                     line: lineAt(text, size.offset),
                     check: 'small text',
-                    detail: `"${rule.selector}" sets a font size of ${size.value}${/^[\d.]+px/.test(size.value) ? '' : ` (${Math.round(pixels * 10) / 10}px with a 16px base)`}: text this small is hard to read for people with low vision, use at least 0.875rem (14px)`
+                    detail: `"${rule.selector}" sets a font size of ${size.value}${/(^|\s)[\d.]+px\b/.test(size.value) ? '' : ` (${Math.round(pixels * 10) / 10}px with a 16px base)`}: text this small is hard to read for people with low vision, use at least 0.875rem (14px)`
                 });
             }
             for (const property of ['outline', 'outline-style', 'outline-width']) {
@@ -919,6 +952,69 @@ function scanMotion(
 // Entry point and text rendering
 // ---------------------------------------------------------------------------
 
+interface InlineStyle {
+    tag: string;
+    tagOffset: number;
+    value: string;
+    valueOffset: number;
+    /** Background set by the attributes of the element itself (bgcolor), or of the closest one around it. */
+    inherited: InheritedBackground | null;
+}
+
+/**
+ * Inline style="…" attributes of a markup source (comments already blanked out). The tags are followed as
+ * they open and close, so that text colored inside `<td style="background:#222">` or `<td bgcolor="#222">`
+ * is compared with that background and not with the page.
+ */
+function inlineStyles(text: string): InlineStyle[] {
+    const styles: InlineStyle[] = [];
+    const open: Array<{name: string; background: InheritedBackground | null}> = [];
+    for (const match of text.matchAll(MARKUP_TAG)) {
+        const name = match[2].toLowerCase();
+        if (match[1]) {
+            const index = open.map((element) => element.name).lastIndexOf(name);
+            if (index >= 0) {
+                open.length = index;
+            }
+            continue;
+        }
+        const attributes = match[3];
+        const style = STYLE_ATTRIBUTE.exec(attributes);
+        const value = style ? (style[1] ?? style[2]) : null;
+        const declared =
+            value === null
+                ? []
+                : [...value.matchAll(/(?:^|;)\s*background(?:-color)?\s*:\s*([^;]+)/gi)].map((found) =>
+                      found[1].trim()
+                  );
+        const bgcolor = BGCOLOR_ATTRIBUTE.exec(attributes);
+        const background: InheritedBackground | null =
+            declared.length > 0
+                ? {selector: `${name}[style]`, value: declared[declared.length - 1]}
+                : bgcolor
+                  ? {selector: `${name}[bgcolor]`, value: bgcolor[1] ?? bgcolor[2] ?? bgcolor[3]}
+                  : null;
+        if (style && value !== null) {
+            const attributesOffset = match.index + 1 + match[1].length + match[2].length;
+            styles.push({
+                tag: name,
+                tagOffset: match.index,
+                value,
+                valueOffset: attributesOffset + style.index + style[0].length - value.length - 1,
+                inherited:
+                    background ??
+                    [...open].reverse().find((element) => element.background)?.background ??
+                    null
+            });
+        }
+        if (!VOID_ELEMENTS.test(name) && !attributes.trimEnd().endsWith('/')) {
+            open.push({name, background});
+        }
+    }
+
+    return styles;
+}
+
 export function scanAccessibility(root: string, files: RepoFile[]): AccessibilityScan {
     const candidates = files.filter((file) => !file.isBinary && !file.isGenerated && file.lineCount !== null);
     const known = new Set(candidates.map((file) => file.path));
@@ -953,14 +1049,13 @@ export function scanAccessibility(root: string, files: RepoFile[]): Accessibilit
         .filter((outline): outline is PageOutline => outline !== null);
 
     // Style sheets and <style> blocks of the markup (kept at their position to preserve line numbers).
-    const styles = candidates
+    const styles: StyleSource[] = candidates
         .filter((file) => STYLE_FILES.test(file.path))
         .map((file) => ({file: file.path, source: read(file.path)!}));
     for (const file of markup) {
         const source = read(file.path)!;
         const blocks = [...source.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)];
-        // Inline style="…" attributes become a rule "tag[style] { … }" written over the tag, at the same offsets.
-        const inline = [...source.matchAll(/<([a-z][\w-]*)\b[^<>]*?\sstyle\s*=\s*(["'])([^"'<>]*)\2/gi)];
+        const inline = inlineStyles(source.replace(COMMENT, blankOut));
         if (blocks.length > 0 || inline.length > 0) {
             let masked = blankOut(source);
             const write = (offset: number, value: string) =>
@@ -968,12 +1063,16 @@ export function scanAccessibility(root: string, files: RepoFile[]): Accessibilit
             for (const block of blocks) {
                 write(block.index + block[0].indexOf('>') + 1, block[1]);
             }
+            // An inline style becomes a rule "tag[style] { … }" written over its tag, at the same offsets.
+            const inlineBackgrounds = new Map<number, InheritedBackground>();
             for (const attribute of inline) {
-                const valueStart = attribute.index + attribute[0].length - attribute[3].length - 1;
-                write(attribute.index, `${attribute[1].toLowerCase()}[style]`);
-                write(valueStart - 1, `{${attribute[3].replace(/[{}]/g, ' ')}}`);
+                write(attribute.tagOffset, `${attribute.tag}[style]`);
+                write(attribute.valueOffset - 1, `{${attribute.value.replace(/[{}]/g, ' ')}}`);
+                if (attribute.inherited) {
+                    inlineBackgrounds.set(attribute.valueOffset, attribute.inherited);
+                }
             }
-            styles.push({file: file.path, source: masked});
+            styles.push({file: file.path, source: masked, inlineBackgrounds});
         }
     }
     const css = scanCss(styles);
