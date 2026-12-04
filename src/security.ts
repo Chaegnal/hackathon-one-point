@@ -444,6 +444,8 @@ export interface Route {
     middleware: string[];
     /** The handler reads the logged-in user (req.session, req.user…). */
     readsCurrentUser: boolean;
+    /** The handler is a reference (`ctrl.getOrder`): its body was not read, so `readsCurrentUser` says nothing. */
+    handlerReference?: string;
 }
 
 interface Mount {
@@ -536,18 +538,28 @@ function middlewareLabel(argument: string): string {
 /**
  * Middleware of a route or of a `use`, from the arguments after the path.
  * A route ends with its handler: written in place, or a reference
- * (`router.get("/", ctrl.list)`), which is then dropped, but only when the
- * whole call was read. A `use` has no handler.
+ * (`router.get("/", ctrl.list)`), which is then dropped and returned, but only
+ * when the whole call was read. A `use` has no handler.
  */
-function middlewareNames(argumentsText: string, endsWithHandler: boolean): string[] {
+function middlewareNames(
+    argumentsText: string,
+    endsWithHandler: boolean
+): {middleware: string[]; handlerReference?: string} {
     const {parts, isClosed} = splitCallArguments(argumentsText);
     const handlerIndex = parts.findIndex(isInlineHandler);
-    const middleware = handlerIndex === -1 ? parts : parts.slice(0, handlerIndex);
-    if (handlerIndex === -1 && endsWithHandler && isClosed) {
-        middleware.pop();
-    }
+    if (handlerIndex !== -1 || !endsWithHandler) {
+        const middleware = handlerIndex === -1 ? parts : parts.slice(0, handlerIndex);
 
-    return middleware.map(middlewareLabel);
+        return {middleware: middleware.map(middlewareLabel)};
+    }
+    const middleware = parts.map(middlewareLabel);
+    // Cut before its end, the call may still have its handler written in place on the next lines.
+    if (!isClosed) {
+        return {middleware};
+    }
+    const handlerReference = middleware.pop();
+
+    return handlerReference === undefined ? {middleware} : {middleware, handlerReference};
 }
 
 /**
@@ -667,7 +679,7 @@ function parseUse(expressFile: ExpressFile, index: number): {prefix: string | nu
     const prefix = /^\s*(["'`])([^"'`]*)\1\s*,?/.exec(argumentsText);
     const rest = prefix ? argumentsText.slice(prefix[0].length) : argumentsText;
 
-    return {prefix: prefix?.[2] ?? null, names: middlewareNames(rest, false)};
+    return {prefix: prefix?.[2] ?? null, names: middlewareNames(rest, false).middleware};
 }
 
 /**
@@ -748,7 +760,10 @@ export function findRoutes(inventory: Inventory): Route[] {
             const body = lines.slice(index, index + HANDLER_LINES);
             const nextRoute = body.findIndex((line, offset) => offset > 0 && ROUTE_DECLARATION.test(line));
             const handler = (nextRoute === -1 ? body : body.slice(0, nextRoute)).join('\n');
-            const own = middlewareNames(readCallArguments(lines, index, firstLineRest), true);
+            const {middleware: own, handlerReference} = middlewareNames(
+                readCallArguments(lines, index, firstLineRest),
+                true
+            );
             const fromUse = applied
                 .filter(({prefix}) => prefix === null || isUnder(localPath, prefix))
                 .flatMap(({names}) => names);
@@ -756,7 +771,8 @@ export function findRoutes(inventory: Inventory): Route[] {
                 method: method.toUpperCase(),
                 file: file.path,
                 line: index + 1,
-                readsCurrentUser: currentUser.test(handler)
+                readsCurrentUser: handlerReference === undefined && currentUser.test(handler),
+                ...(handlerReference === undefined ? {} : {handlerReference})
             };
             if (fileMounts.length === 0) {
                 const isApp = /^\s*app\./.test(text);
@@ -794,16 +810,27 @@ export function describeRouteRisks(route: Route): string[] {
     const isPublicByDesign = PUBLIC_ROUTE.test(action) && !/admin/i.test(route.path);
     // A public GET (home page, catalogue, health check) is normal: warn on changes and on private-looking paths.
     const mayNeedAuth = !isPublicByDesign && (route.method !== 'GET' || PRIVATE_ROUTE.test(route.path));
+    // A handler defined elsewhere was not read: say so instead of claiming what it does.
+    const elsewhere =
+        route.handlerReference === undefined
+            ? null
+            : `handler \`${route.handlerReference}\` defined elsewhere`;
     if (!hasAuth && mayNeedAuth) {
         risks.push(
-            route.readsCurrentUser
-                ? 'no authentication middleware (the handler reads the user: check it refuses anonymous calls)'
-                : 'no authentication middleware or check'
+            elsewhere
+                ? `no authentication middleware (${elsewhere}: check it refuses anonymous calls)`
+                : route.readsCurrentUser
+                  ? 'no authentication middleware (the handler reads the user: check it refuses anonymous calls)'
+                  : 'no authentication middleware or check'
         );
     }
     // Without authentication, "no authentication" already says it all.
     if (takesId && hasAuth && !route.readsCurrentUser) {
-        risks.push('takes an id but never reads the logged-in user: possible IDOR');
+        risks.push(
+            elsewhere
+                ? `takes an id, ${elsewhere}: not checked whether it reads the logged-in user (possible IDOR)`
+                : 'takes an id but never reads the logged-in user: possible IDOR'
+        );
     }
     // The callee only, and never plumbing: `bodyParser.json({ limit: "50mb" })` is not a rate limit.
     const hasRateLimit = route.middleware.some(

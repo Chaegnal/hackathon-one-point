@@ -437,3 +437,50 @@ test('a command run straight on require("child_process") is found', () => {
         cleanup();
     }
 });
+
+test('a handler defined elsewhere is not said to ignore the logged-in user', () => {
+    const {inventory: repo, cleanup} = inventoryOf({
+        'server.js': [
+            'const express = require("express");',
+            'const ctrl = require("./controllers/orders");',
+            'const app = express();',
+            'app.get("/orders/:id", requireAuth, ctrl.getOrder);',
+            'app.delete("/orders/:id", ctrl.deleteOrder);',
+            'app.put("/orders/:id", requireAuth, function (req, res) { res.json(req.params.id); });'
+        ].join('\n'),
+        'controllers/orders.js': 'exports.getOrder = (req, res) => res.json(req.user);',
+        // A call longer than the lines read for it: its handler, written in place, is still read.
+        'routes/long.js': [
+            'const express = require("express");',
+            'const router = express.Router();',
+            'router.patch("/:id",',
+            '  requireAuth,',
+            '  validate("id"),',
+            '  validate("body"),',
+            '  upload.single("file"),',
+            '  audit("patch"),',
+            '  function (req, res) { res.json(req.user); });'
+        ].join('\n')
+    });
+    try {
+        const routes = findRoutes(repo);
+        const get = routeOf(routes, 'GET', '/orders/:id');
+        assert.deepEqual(get.middleware, ['requireAuth']);
+        assert.equal(get.handlerReference, 'ctrl.getOrder');
+        assert.deepEqual(describeRouteRisks(get), [
+            'takes an id, handler `ctrl.getOrder` defined elsewhere: not checked whether it reads the logged-in user (possible IDOR)'
+        ]);
+        assert.deepEqual(describeRouteRisks(routeOf(routes, 'DELETE', '/orders/:id')), [
+            'no authentication middleware (handler `ctrl.deleteOrder` defined elsewhere: check it refuses anonymous calls)'
+        ]);
+        const long = routeOf(routes, 'PATCH', '/:id (mount not found)');
+        assert.equal(long.handlerReference, undefined);
+        assert.equal(long.readsCurrentUser, true);
+        // Written in place, the handler is read: the plain IDOR warning stays.
+        assert.deepEqual(describeRouteRisks(routeOf(routes, 'PUT', '/orders/:id')), [
+            'takes an id but never reads the logged-in user: possible IDOR'
+        ]);
+    } finally {
+        cleanup();
+    }
+});
